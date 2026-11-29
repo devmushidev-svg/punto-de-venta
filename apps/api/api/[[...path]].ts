@@ -1,5 +1,12 @@
-import type { VercelRequest, VercelResponse } from "@vercel/node";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { app } from "../src/index.js";
+
+type VercelRequest = IncomingMessage & { body?: unknown };
+type VercelResponse = ServerResponse & {
+  status(code: number): VercelResponse;
+  json(body: unknown): VercelResponse;
+  send(body: Uint8Array): VercelResponse;
+};
 
 const MAX_REQUEST_BYTES = 20 * 1024 * 1024;
 

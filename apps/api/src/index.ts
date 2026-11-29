@@ -15,7 +15,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { createMiddleware } from "hono/factory";
 import { prisma } from "./lib/prisma.js";
-import { signToken, verifyToken, verifyPassword, hashPassword } from "./lib/auth.js";
+import { signToken, verifyToken, verifyPassword, hashPassword, normalizeUsername } from "./lib/auth.js";
 import {
   clearLoginFailures,
   clearLoginKeyFailures,
@@ -187,7 +187,7 @@ const DEFAULT_CORS_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"];
 function parseCorsOrigins(): string[] {
   const raw = process.env.CORS_ORIGINS?.trim();
   if (!raw) return DEFAULT_CORS_ORIGINS;
-  const list = raw.split(",").map((s) => s.trim()).filter(Boolean);
+  const list = raw.split(",").map((s) => s.trim()).filter((origin) => origin && origin !== "*");
   return list.length ? list : DEFAULT_CORS_ORIGINS;
 }
 
@@ -333,8 +333,8 @@ app.post("/admin/bootstrap-org", async (c) => {
   }
   const body = await c.req.json<{ name?: string; slug?: string; adminUsername?: string; adminPassword?: string }>();
   const name = strOrEmpty(body.name);
-  const adminUsername = strOrEmpty(body.adminUsername).toUpperCase();
-  const adminPassword = body.adminPassword ?? "";
+  const adminUsername = normalizeUsername(body.adminUsername);
+  const adminPassword = typeof body.adminPassword === "string" ? body.adminPassword : "";
   if (!name || !adminUsername || adminPassword.length < 6) {
     return c.json({ error: "name, adminUsername y adminPassword (mín. 6 caracteres) requeridos" }, 400);
   }
@@ -375,7 +375,6 @@ app.get("/auth/organizations", async (c) => {
   return c.json(orgs);
 });
 
-const LOGIN_USERNAME_RE = /^[A-Z0-9._@-]{1,64}$/;
 const LOGIN_GENERIC_ERROR = "Usuario o contraseña inválidos";
 const LOGIN_DUMMY_HASH = "$2a$10$7HcxKQf4J7wAJ3ImNmLk3uYkUmNSWHWVrHbWKw0JQxmtr8jKnFH2S"; // "invalid-login"
 
@@ -389,6 +388,7 @@ function loginSubjectKey(ip: string, orgId: string, username: string): string {
 }
 
 app.post("/auth/login", async (c) => {
+  c.header("Cache-Control", "private, no-store");
   const loginIp = clientIpFromHeaders((name) => c.req.header(name));
   if (isLoginBlocked(loginIp)) {
     return c.json({ error: "Demasiados intentos fallidos. Intente de nuevo más tarde." }, 429);
@@ -405,11 +405,15 @@ app.post("/auth/login", async (c) => {
   } catch {
     return c.json({ error: LOGIN_GENERIC_ERROR }, 400);
   }
-  const username = normalizeLoginText(body.username, 64).toUpperCase();
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    registerLoginFailure(loginIp);
+    return c.json({ error: LOGIN_GENERIC_ERROR }, 400);
+  }
+  const username = normalizeUsername(body.username);
   const password = typeof body.password === "string" ? body.password.slice(0, 256) : "";
   const organizationIdInput = normalizeLoginText(body.organizationId, 80);
   const organizationSlugInput = normalizeLoginText(body.organizationSlug, 80).toLowerCase();
-  if (!username || !password || !LOGIN_USERNAME_RE.test(username)) {
+  if (!username || !password) {
     registerLoginFailure(loginIp);
     return c.json({ error: LOGIN_GENERIC_ERROR }, 401);
   }
@@ -419,7 +423,14 @@ app.post("/auth/login", async (c) => {
     const org = await prisma.organization.findUnique({
       where: { slug: organizationSlugInput },
     });
-    orgId = org?.id ?? "";
+    if (!org) {
+      await verifyPassword(password, LOGIN_DUMMY_HASH);
+      const blocked = registerLoginFailure(loginIp);
+      return blocked
+        ? c.json({ error: "Demasiados intentos fallidos. Intente de nuevo más tarde." }, 429)
+        : c.json({ error: LOGIN_GENERIC_ERROR }, 401);
+    }
+    orgId = org.id;
   }
   if (!orgId) {
     await ensureDemoSeedWhenEmpty();
@@ -493,6 +504,8 @@ app.post("/auth/login", async (c) => {
 });
 
 const requireAuth = createMiddleware<{ Variables: Variables }>(async (c, next) => {
+  c.header("Vary", "Authorization", { append: true });
+  c.header("Cache-Control", "private, no-store");
   const h = c.req.header("Authorization");
   const m = h?.match(/^Bearer\s+(.+)$/i);
   if (!m) return c.json({ error: "No autorizado" }, 401);
@@ -597,6 +610,10 @@ function requireAnyPermission(...required: PermissionKey[]) {
 }
 
 const api = new Hono<{ Variables: Variables }>();
+api.use("*", async (c, next) => {
+  await next();
+  c.header("Cache-Control", "private, no-store");
+});
 api.use("*", requireAuth);
 /**
  * Niega por defecto: una ruta de /api que no este declarada en el manifiesto se
@@ -904,15 +921,16 @@ api.post("/users", requireAdmin, async (c) => {
     active?: boolean;
     permissionsJson?: string | Record<string, unknown>;
   }>();
-  const username = strOrEmpty(body.username).toUpperCase();
+  const rawUsername = strOrEmpty(body.username);
+  const username = normalizeUsername(rawUsername);
   const password = typeof body.password === "string" ? body.password : "";
   const displayName = strOrEmpty(body.displayName);
-  if (!username || !password || !displayName) {
+  if (!rawUsername || !password || !displayName) {
     return c.json({ error: "Usuario, contraseña y nombre requeridos" }, 400);
   }
   // El login solo acepta este formato: un usuario creado con otro no podria entrar nunca.
-  if (!LOGIN_USERNAME_RE.test(username)) {
-    return c.json({ error: "Usuario inválido: use letras, números y . _ @ - (sin espacios)" }, 400);
+  if (!username) {
+    return c.json({ error: "Usuario inválido: use hasta 64 caracteres, con letras A–Z, números y . _ @ -" }, 400);
   }
   if (password.length < 6) return c.json({ error: "La contraseña debe tener al menos 6 caracteres" }, 400);
   const role = (body.role ?? "cajero").toLowerCase();

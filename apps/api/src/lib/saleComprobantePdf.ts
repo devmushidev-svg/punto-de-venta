@@ -38,37 +38,32 @@ function safeLine(s: string, max = 120): string {
   return s.replace(/\r\n/g, "\n").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, "").slice(0, max);
 }
 
-const LOGO_FETCH_MS = 8000;
+const MAX_PDF_LOGO_BYTES = 5 * 1024 * 1024;
 const LOGO_FIT_W = 120;
 const LOGO_FIT_H = 52;
 const LEFT_COL_GAP = 8;
 
-/** Carga PNG/JPEG (URL https o data URL) para incrustar en PDF. Falla en silencio si no aplica. */
-async function loadLogoBufferForPdf(logoUrl: string | null | undefined): Promise<Buffer | null> {
-  const raw = logoUrl?.trim();
+/** Lee el logo subido por la empresa o una imagen incrustada. */
+async function loadLogoBufferForPdf(org: Organization): Promise<Buffer | null> {
+  const raw = org.logoUrl?.trim();
   if (!raw) return null;
   try {
-    if (raw.startsWith("/uploads/")) {
-      const rel = raw.replace(/^\//, "");
-      const full = join(process.cwd(), rel);
-      const buf = await readFile(full);
-      return buf;
-    }
-    if (raw.startsWith("data:image/")) {
-      const m = raw.match(/^data:image\/[\w+.-]+;base64,(.+)$/i);
+    if (raw.startsWith("data:image/") && raw.length <= Math.ceil(MAX_PDF_LOGO_BYTES / 3) * 4 + 32) {
+      const m = raw.match(/^data:image\/(?:png|jpe?g);base64,([A-Za-z0-9+/]+={0,2})$/i);
       if (!m) return null;
-      return Buffer.from(m[1], "base64");
+      const data = Buffer.from(m[1], "base64");
+      return data.length <= MAX_PDF_LOGO_BYTES ? data : null;
     }
-    if (raw.startsWith("http://") || raw.startsWith("https://")) {
-      const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), LOGO_FETCH_MS);
-      const res = await fetch(raw, { signal: ctrl.signal, redirect: "follow" });
-      clearTimeout(t);
-      if (!res.ok) return null;
-      const ct = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
-      if (!ct.startsWith("image/")) return null;
-      if (ct === "image/svg+xml") return null;
-      return Buffer.from(await res.arrayBuffer());
+
+    const publicBase = process.env.API_PUBLIC_URL?.replace(/\/$/, "") ?? "";
+    const filename = raw.split("/").pop() ?? "";
+    const allowedNames = ["png", "jpg", "jpeg"].map((ext) => `${org.id}.${ext}`);
+    if (/^[A-Za-z0-9_-]+$/.test(org.id) && allowedNames.includes(filename)) {
+      const relative = `/uploads/logos/${filename}`;
+      if (raw === relative || raw === `${publicBase}${relative}`) {
+        const data = await readFile(join(process.cwd(), "uploads", "logos", filename));
+        return data.length <= MAX_PDF_LOGO_BYTES ? data : null;
+      }
     }
   } catch {
     return null;
@@ -91,7 +86,7 @@ export async function buildSaleComprobantePdf(
   const docNo = sale.invoiceNumber ?? sale.id.slice(0, 8);
   const addrLine = [org.address, org.city, org.department, org.zip].filter(Boolean).join(", ");
 
-  const logoBuf = await loadLogoBufferForPdf(org.logoUrl);
+  const logoBuf = await loadLogoBufferForPdf(org);
 
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ margin: 48, size: "LETTER", bufferPages: true });
