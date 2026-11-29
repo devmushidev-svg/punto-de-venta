@@ -334,10 +334,12 @@ export function TouchSalePage() {
     let sub = 0;
     let tax = 0;
     for (const l of lines) {
-      const base = l.unitPrice * l.qty * (1 - l.discountPercent / 100);
-      const t = base * (l.product.taxPercent / 100);
-      sub += base;
-      tax += t;
+      // El precio de catálogo ya incluye ISV, igual que en la venta normal y la API.
+      const gross = l.unitPrice * l.qty * (1 - l.discountPercent / 100);
+      const rate = l.product.taxPercent;
+      const includedTax = Number.isFinite(rate) && rate > 0 ? gross * rate / (100 + rate) : 0;
+      sub += gross - includedTax;
+      tax += includedTax;
     }
     const rawTotal = sub + tax;
     if (!posBehavior.roundTotals) return { subtotal: sub, tax, total: rawTotal };
@@ -434,7 +436,7 @@ export function TouchSalePage() {
   }, []);
 
   async function confirmCheckout() {
-    if (!token || lines.length === 0 || busy) return;
+    if (!token || !user || !organization || lines.length === 0 || busy) return;
     setErr("");
     if (!lines.some((l) => l.qty > 0)) {
       setErr("Indique una cantidad mayor que cero en al menos una línea.");
@@ -477,7 +479,7 @@ export function TouchSalePage() {
             discountPercent: l.discountPercent,
           })),
       };
-      const res = await submitSale<Sale>(body, token);
+      const res = await submitSale<Sale>(body, { token, userId: user.id, organizationId: organization.id });
 
       setCheckoutOpen(false);
       setShowCart(false);
@@ -510,7 +512,7 @@ export function TouchSalePage() {
           setCustomers(list);
           const def = list.find((x) => /consumidor/i.test(x.name)) ?? list[0];
           if (def) applyCustomer(def);
-        });
+        }).catch(() => {});
       }
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Error");
@@ -890,11 +892,11 @@ export function TouchSalePage() {
             <div className="mt-5 flex flex-col justify-center gap-2 sm:flex-row">
               {user?.role === "admin" && !cashSessionError && (
                 <Button type="button" className="min-h-12" disabled={openingCashSession} onClick={() => void openAdminCashSession()}>
-                  {openingCashSession ? "Verificando caja…" : "Usar una caja administrativa"}
+                  {openingCashSession ? "Verificando caja…" : `Abrir mi caja con ${formatMoney(sym, 0)}`}
                 </Button>
               )}
               <Button type="button" className="min-h-12" onClick={() => navigate("/caja")}>
-                {user?.role === "admin" ? "Ver y controlar otras cajas" : "Abrir caja"}
+                {user?.role === "admin" ? "Ir al módulo de caja" : "Abrir caja"}
               </Button>
               <Button type="button" variant="secondary" className="min-h-12" onClick={refreshCashSession}>
                 Ya abrí caja, verificar

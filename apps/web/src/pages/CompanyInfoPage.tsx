@@ -133,20 +133,7 @@ export function CompanyInfoPage() {
     try {
       const fd = new FormData();
       fd.append("file", file);
-      const headers = new Headers();
-      headers.set("Authorization", `Bearer ${token}`);
-      const res = await fetch(apiUrl("/api/org/logo"), { method: "POST", body: fd, headers });
-      if (!res.ok) {
-        let m = res.statusText;
-        try {
-          const j = (await res.json()) as { error?: string };
-          if (j.error) m = j.error;
-        } catch {
-          /* */
-        }
-        throw new Error(m);
-      }
-      const data = (await res.json()) as { logoUrl?: string | null };
+      const data = await apiFetch<{ logoUrl?: string | null }>("/api/org/logo", { method: "POST", body: fd, token });
       if (data.logoUrl != null) setForm((f) => ({ ...f, logoUrl: data.logoUrl ?? null }));
       setMsg("Logo subido correctamente.");
       await refreshMe();

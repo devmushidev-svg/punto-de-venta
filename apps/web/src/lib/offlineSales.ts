@@ -1,6 +1,6 @@
 // Offline real para ventas: si no hay internet, la venta se guarda en IndexedDB y se reenvía
 // al reconectar. El servidor deduplica por `clientRef` (idempotencia), así que un reenvío nunca duplica.
-import { apiUrl } from "../api/client";
+import { getApiBase, getSessionToken } from "../api/client";
 import { classifyDrainStatus, isOfflineError } from "./offlineSalesPolicy";
 
 export { isOfflineError } from "./offlineSalesPolicy";
@@ -18,6 +18,7 @@ export type SaleBody = {
   sellerName?: string;
   paid?: number;
   saleDate?: string;
+  cashSessionId?: string | null;
   lines: { productId: string; qty: number; unitPrice?: number; discountPercent?: number }[];
 };
 
@@ -27,7 +28,14 @@ type OutboxItem = {
   createdAt: number;
   status: "pending" | "failed";
   error?: string;
+  owner?: string;
 };
+
+type SaleSession = { token: string; organizationId: string; userId: string };
+
+const salesEndpoint = (apiBase = getApiBase()) => new URL(`${apiBase}/api/sales`, window.location.href).href;
+const ownerKey = (session: SaleSession, endpoint: string) =>
+  JSON.stringify([endpoint, session.organizationId, session.userId]);
 
 export type OfflineSale = { id: string; invoiceNumber: null; _offline: true };
 
@@ -53,9 +61,10 @@ async function withStore<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) =>
   const db = await openDb();
   try {
     return await new Promise<T>((resolve, reject) => {
-      const req = fn(db.transaction(STORE, mode).objectStore(STORE));
-      req.onsuccess = () => resolve(req.result as T);
-      req.onerror = () => reject(req.error);
+      const transaction = db.transaction(STORE, mode);
+      const req = fn(transaction.objectStore(STORE));
+      transaction.oncomplete = () => resolve(req.result as T);
+      transaction.onabort = () => reject(transaction.error ?? req.error);
     });
   } finally {
     db.close();
@@ -70,10 +79,9 @@ function emit() {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(OUTBOX_EVENT));
 }
 
-async function postSale(body: SaleBody, token: string | null): Promise<{ status: number; data: unknown }> {
-  const headers = new Headers({ "Content-Type": "application/json" });
-  if (token) headers.set("Authorization", `Bearer ${token}`);
-  const res = await fetch(apiUrl("/api/sales"), { method: "POST", headers, body: JSON.stringify(body) });
+async function postSale(endpoint: string, body: SaleBody, token: string): Promise<{ status: number; data: unknown }> {
+  const headers = { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
+  const res = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify(body) });
   let data: unknown = null;
   try {
     data = await res.json();
@@ -94,65 +102,67 @@ function errMsg(data: unknown, status: number): string {
  */
 export async function submitSale<T>(
   body: SaleBody,
-  token: string | null
+  session: SaleSession
 ): Promise<{ offline: false; sale: T } | { offline: true; sale: OfflineSale }> {
+  const apiBase = getApiBase();
+  if (getSessionToken(apiBase) !== session.token) throw new Error("La sesión cambió. Inicia sesión antes de registrar una venta.");
   const clientRef = body.clientRef ?? newRef();
   const withRef = { ...body, clientRef };
+  const endpoint = salesEndpoint(apiBase);
+  let result: Awaited<ReturnType<typeof postSale>>;
   try {
-    const { status, data } = await postSale(withRef, token);
-    if (status >= 200 && status < 300) return { offline: false, sale: data as T };
-    throw new Error(errMsg(data, status)); // servidor accesible pero rechazó: no encolar
+    result = await postSale(endpoint, withRef, session.token);
   } catch (e) {
     if (!isOfflineError(e)) throw e;
-    await putItem({ clientRef, body: withRef, createdAt: Date.now(), status: "pending" });
+    await putItem({ clientRef, body: withRef, createdAt: Date.now(), status: "pending", owner: ownerKey(session, endpoint) });
     emit();
     return { offline: true, sale: { id: `offline:${clientRef}`, invoiceNumber: null, _offline: true } };
   }
+  if (result.status >= 200 && result.status < 300) return { offline: false, sale: result.data as T };
+  throw new Error(errMsg(result.data, result.status));
 }
 
-/** Ventas pendientes de enviar (no incluye las marcadas como fallidas). */
-export async function outboxCount(): Promise<number> {
-  return (await allItems()).filter((i) => i.status === "pending").length;
-}
-
-/** Ventas offline que el servidor rechazó al reenviar (requieren atención del usuario). */
-export async function failedItems(): Promise<OutboxItem[]> {
-  return (await allItems()).filter((i) => i.status === "failed");
+export async function outboxStatus(session: SaleSession) {
+  const owner = ownerKey(session, salesEndpoint());
+  const items = await allItems();
+  return {
+    pending: items.filter((item) => item.owner === owner && item.status === "pending").length,
+    failed: items.filter((item) => item.owner === owner && item.status === "failed").length,
+    unassigned: items.filter((item) => !item.owner).length,
+  };
 }
 
 /** Reenvía las ventas pendientes. Se detiene si vuelve a fallar la red; marca las rechazadas por negocio. */
-export async function drainOutbox(token: string | null): Promise<{ sent: number; failed: number }> {
-  const pending = (await allItems()).filter((i) => i.status === "pending");
-  let sent = 0;
-  let failed = 0;
-  for (const item of pending) {
-    try {
-      const { status, data } = await postSale(item.body, token);
-      const action = classifyDrainStatus(status, data);
-      if (action === "sent") {
-        await delItem(item.clientRef);
-        sent++;
-      } else if (action === "failed") {
-        await putItem({ ...item, status: "failed", error: errMsg(data, status) });
-        failed++;
-      } else {
-        break; // retry: 401/403/5xx, reintentar luego (tras re-login o cuando el servidor se recupere)
+export async function drainOutbox(session: SaleSession): Promise<void> {
+  const endpoint = salesEndpoint();
+  const owner = ownerKey(session, endpoint);
+  const pending = (await allItems()).filter((item) => item.status === "pending" && item.owner === owner);
+  let changed = false;
+  try {
+    for (const item of pending) {
+      if (getSessionToken() !== session.token || endpoint !== salesEndpoint()) break;
+      let result: Awaited<ReturnType<typeof postSale>>;
+      try {
+        result = await postSale(endpoint, item.body, session.token);
+      } catch (error) {
+        if (isOfflineError(error)) break;
+        throw error;
       }
-    } catch (e) {
-      if (isOfflineError(e)) break; // sigue sin red
-      await putItem({ ...item, status: "failed", error: e instanceof Error ? e.message : "Error" });
-      failed++;
+      const action = classifyDrainStatus(result.status, result.data);
+      if (action === "retry") break;
+      if (action === "sent") await delItem(item.clientRef);
+      else await putItem({ ...item, status: "failed", error: errMsg(result.data, result.status) });
+      changed = true;
     }
+  } finally {
+    if (changed) emit();
   }
-  if (sent || failed) emit();
-  return { sent, failed };
 }
 
 /** Arranca el reenvío automático: al cargar, al volver la conexión y cada 30 s. Devuelve un limpiador. */
-export function startOfflineSync(getToken: () => string | null): () => void {
+export function startOfflineSync(session: SaleSession): () => void {
   const run = () => {
-    const t = getToken();
-    if (t && navigator.onLine) void drainOutbox(t);
+    if (navigator.onLine) void drainOutbox(session).catch(() => {});
   };
   window.addEventListener("online", run);
   const id = window.setInterval(run, 30000);

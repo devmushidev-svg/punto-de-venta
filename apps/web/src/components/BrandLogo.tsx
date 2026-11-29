@@ -1,5 +1,3 @@
-import { useId } from "react";
-
 type BrandLogoProps = {
   /** Tamaño en px (cuadrado) */
   size?: number;
@@ -15,9 +13,6 @@ type BrandLogoProps = {
  * Para usar un logo de Photoshop: sustituye `public/brand-logo.svg` o cambia este componente a `<img src="/brand-logo.svg" alt="..." />`.
  */
 export function BrandLogo({ size = 40, className = "", title, withShadow = false }: BrandLogoProps) {
-  const uid = useId().replace(/:/g, "");
-  const gradId = `pf-logo-grad-${uid}`;
-
   return (
     <svg
       width={size}
@@ -28,13 +23,7 @@ export function BrandLogo({ size = 40, className = "", title, withShadow = false
       aria-label={title}
     >
       {title ? <title>{title}</title> : null}
-      <defs>
-        <linearGradient id={gradId} x1="8" y1="4" x2="42" y2="46" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#f8b890" />
-          <stop offset="1" stopColor="#e8955a" />
-        </linearGradient>
-      </defs>
-      <rect width="48" height="48" rx="14" fill={`url(#${gradId})`} />
+      <rect width="48" height="48" rx="14" fill="#b4502f" />
       <circle cx="16" cy="24" r="5" fill="#fffdf9" />
       <path
         d="M24 18h12a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H24M24 26h10a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H24"

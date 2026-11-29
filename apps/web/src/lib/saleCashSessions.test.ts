@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SESSION_KEY } from "../api/client";
 import { loadSaleCashSessions, openSaleCashSession } from "./saleCashSessions";
 
 const admin = { role: "admin", displayName: "Administrador", username: "admin" };
@@ -9,7 +10,9 @@ const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body)
 
 beforeEach(() => {
   fetchMock.mockReset();
-  vi.stubGlobal("localStorage", { getItem: () => null });
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => key === SESSION_KEY ? JSON.stringify({ apiBase: "", token: "token" }) : null,
+  });
   vi.stubGlobal("fetch", fetchMock);
 });
 afterEach(() => vi.unstubAllGlobals());

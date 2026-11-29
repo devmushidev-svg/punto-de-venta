@@ -5,6 +5,7 @@ import { apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { Button, Card, Field, Input, Select } from "../components/ui";
 import { formatDate, formatDateOnly, formatMoney } from "../lib/format";
+import { calendarDateLocal } from "../lib/dateOnly";
 import { hasPermission, PERMISSION_KEYS } from "../lib/permissions";
 import type { Product, Supplier } from "../types";
 
@@ -57,8 +58,8 @@ function startOfToday(): number {
 /** Dias de retraso respecto de la entrega esperada; null si no hay fecha. */
 function daysLate(expectedDate: string | null): number | null {
   if (!expectedDate) return null;
-  const d = new Date(expectedDate);
-  if (Number.isNaN(d.getTime())) return null;
+  const d = calendarDateLocal(expectedDate);
+  if (!d) return null;
   d.setHours(0, 0, 0, 0);
   return Math.round((startOfToday() - d.getTime()) / DAY_MS);
 }
@@ -321,7 +322,9 @@ export function SupplierOrdersPage() {
                           {delivery.text}
                         </span>
                         {o.expectedDate && isOpen(o.status) ? (
-                          <span className="mt-0.5 block text-xs text-pf-muted">{formatDateOnly(o.expectedDate)}</span>
+                          <span className="mt-0.5 block text-xs text-pf-muted">
+                            {formatDateOnly(calendarDateLocal(o.expectedDate) ?? o.expectedDate)}
+                          </span>
                         ) : null}
                       </td>
                       <td className="px-4 py-3">

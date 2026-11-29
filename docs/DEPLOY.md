@@ -24,10 +24,8 @@ Vercel (web, gratis)  ──►  Railway (API Node, ~$5/mes)  ──►  Supabas
 ## 2. API — Railway
 
 1. [railway.app](https://railway.app) → **New Project → Deploy from GitHub repo** → este repo.
-2. En el servicio, **Settings → Root Directory** = `apps/api`.
-3. **Settings → Deploy**:
-   - Build Command: `npm run build`
-   - Start Command: `npm run start:cloud`  *(corre `prisma db push` y luego arranca; la primera vez crea las tablas)*
+2. Usa la raíz del repositorio para que Railway encuentre `railway.toml` y el lockfile de los workspaces.
+3. `railway.toml` define la compilación de la API, el arranque y la comprobación por `/health`. El arranque aplica el esquema con `prisma db push`.
 4. **Variables** (Settings → Variables):
    | Variable | Valor |
    |---|---|
@@ -37,19 +35,15 @@ Vercel (web, gratis)  ──►  Railway (API Node, ~$5/mes)  ──►  Supabas
    | `API_PUBLIC_URL` | la URL pública de esta API en Railway |
    | `NODE_ENV` | `production` |
 5. Deploy. Railway te da una URL: `https://tu-api.up.railway.app`.
-6. **Crear el primer usuario**: en la pestaña *Shell* de Railway (o local apuntando a la misma `DATABASE_URL`):
-   ```
-   npm run db:seed -w apps/api
-   ```
-   Crea la organización demo con `ADMIN/admin` y `CAJERO/cajero`. Cambia la contraseña al entrar.
+6. **Crear la primera empresa y su administrador**: configura un `BOOTSTRAP_SECRET` aleatorio y temporal en la API. Envía `POST /admin/bootstrap-org` por HTTPS con la cabecera `X-Bootstrap-Secret` y un JSON con `name`, `adminUsername` y un `adminPassword` único. Retira `BOOTSTRAP_SECRET` después de verificar el acceso. Mantén `SEED_DEMO=false` en la instalación real.
 
 ---
 
 ## 3. Frontend — Vercel
 
 1. [vercel.com](https://vercel.com) → **Add New → Project** → este repo.
-2. **Root Directory** = `apps/web`.
-3. Framework: Vite (autodetectado). Build: `npm run build`, Output: `dist`.
+2. Usa la raíz del repositorio para que Vercel encuentre `vercel.json` y el lockfile.
+3. El archivo `vercel.json` instala las dependencias, compila el workspace web y publica `apps/web/dist`.
 4. **Environment Variables**:
    | Variable | Valor |
    |---|---|
@@ -61,9 +55,39 @@ Vercel (web, gratis)  ──►  Railway (API Node, ~$5/mes)  ──►  Supabas
 
 ## Verificación
 
-- Abre el dominio de Vercel → login con `ADMIN/admin`.
+Antes de publicar cada versión ejecute desde la raíz:
+
+```bash
+npm ci
+npm run verify:production
+```
+
+El comando compila API y web, ejecuta todas las pruebas y falla si una dependencia
+que llega al servidor de producción tiene una vulnerabilidad conocida. Las alertas
+que solo pertenecen a herramientas de compilación se revisan aparte con `npm audit`.
+
+La API también se niega a arrancar con `NODE_ENV=production` cuando falta
+`DATABASE_URL` de PostgreSQL, `CORS_ORIGINS` o `API_PUBLIC_URL`; cuando un host
+público usa HTTP; cuando CORS permite `*`; o cuando quedan activadas semillas o
+contraseñas de demostración. HTTP sigue permitido para `localhost` en Docker local.
+
+Lista mínima antes de habilitar usuarios reales:
+
+- `SEED_DEMO=false` y `AUTO_SEED_DEMO_ON_EMPTY=false`.
+- `BOOTSTRAP_SECRET` eliminado después de crear el primer administrador.
+- Respaldo de PostgreSQL programado y restauración ensayada en otra base.
+- HTTPS activo en frontend y API; ambos dominios coinciden con CORS.
+- Impresora, lector, numeración fiscal e impuestos aprobados por la empresa.
+- Prueba piloto de apertura, ventas, abonos y cierre con al menos dos terminales.
+
+- Abre el dominio de Vercel e inicia sesión con el administrador de la empresa.
 - Crea un producto, búscalo en mayúsculas/minúsculas (búsqueda insensible a may/min ✓).
 - Instala la PWA desde el navegador (móvil o escritorio).
+
+Si ya existen ventas con términos de 15, 30, 45 o 60 días creadas antes de la corrección
+del vencimiento, haz un respaldo y ejecuta una vez `npm run db:backfill-sale-due-dates -w apps/api`
+con `DATABASE_URL` de esa instalación. El comando solo completa fechas faltantes en esos
+plazos; puedes repetirlo sin volver a modificar las ventas ya actualizadas.
 
 ## Offline real (Fase 2 — ya implementado)
 

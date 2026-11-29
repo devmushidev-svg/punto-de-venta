@@ -1,12 +1,14 @@
 import { AlertTriangle, ArrowRight, PackageX, PlusCircle, TrendingDown, TrendingUp, Wallet } from "lucide-react";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
-import { SalesTrend, type DailySale } from "../components/SalesTrend";
+import type { DailySale } from "../components/SalesTrend";
 import { formatMoney } from "../lib/format";
 import { hasPermission, PERMISSION_KEYS } from "../lib/permissions";
 import type { ExpenseRow, PaginatedResponse, Sale } from "../types";
+
+const SalesTrend = lazy(() => import("../components/SalesTrend").then((m) => ({ default: m.SalesTrend })));
 
 type CashSession = {
   id: string;
@@ -248,7 +250,9 @@ export function DashboardPage() {
                 </p>
               </div>
               <div className="rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated py-3 pr-3">
-                <SalesTrend data={daily} sym={sym} />
+                <Suspense fallback={<p className="py-4 text-sm text-pf-muted" role="status">Cargando gráfico…</p>}>
+                  <SalesTrend data={daily} sym={sym} />
+                </Suspense>
               </div>
             </section>
           ) : null}

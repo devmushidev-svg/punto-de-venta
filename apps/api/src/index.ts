@@ -8,6 +8,7 @@ import {
   allocateSaleInvoiceNumber,
   assertValidUnitPrice,
   lockAndAssertSaleStock,
+  lockOrganizationSettings,
   lockRows,
   resolveSaleDate,
 } from "./lib/saleIntegrity.js";
@@ -32,6 +33,7 @@ import {
   isImmediateSaleTerm,
   normalizeSaleTerms,
   resolveSalePaid,
+  saleDueDate,
   SALE_TERMS_VALUES,
 } from "./lib/saleTerms.js";
 import {
@@ -81,6 +83,9 @@ import { replaceFullOrganizationFromBackup } from "./lib/backupReplaceFull.js";
 import { buildCashCloseReportHtml } from "./lib/cashCloseReportHtml.js";
 import { buildStockTransferPrintHtml } from "./lib/stockTransferPrintHtml.js";
 import { seedDemoData } from "./lib/demoSeeder.js";
+import { assertProductionConfig } from "./lib/productionConfig.js";
+
+assertProductionConfig();
 
 const PRODUCT_TYPES = ["PRODUCTO", "SERVICIO", "INSUMO", "KIT"] as const;
 
@@ -196,6 +201,7 @@ app.use(
   cors({
     origin: parseCorsOrigins(),
     allowHeaders: ["Content-Type", "Authorization"],
+    exposeHeaders: ["Vary"],
     allowMethods: ["GET", "POST", "PATCH", "DELETE", "PUT", "OPTIONS"],
     credentials: true,
   })
@@ -226,7 +232,7 @@ app.use("*", async (c, next) => {
       } catch {
         return c.json({ error: "El cuerpo de la solicitud no es JSON válido" }, 400);
       }
-      if (parsed === null || typeof parsed !== "object") {
+      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
         return c.json({ error: "El cuerpo de la solicitud debe ser un objeto JSON" }, 400);
       }
     }
@@ -389,6 +395,7 @@ function loginSubjectKey(ip: string, orgId: string, username: string): string {
 }
 
 app.post("/auth/login", async (c) => {
+  c.header("Cache-Control", "private, no-store");
   const loginIp = clientIpFromHeaders((name) => c.req.header(name));
   if (isLoginBlocked(loginIp)) {
     return c.json({ error: "Demasiados intentos fallidos. Intente de nuevo más tarde." }, 429);
@@ -493,6 +500,8 @@ app.post("/auth/login", async (c) => {
 });
 
 const requireAuth = createMiddleware<{ Variables: Variables }>(async (c, next) => {
+  c.header("Vary", "Authorization", { append: true });
+  c.header("Cache-Control", "private, no-store");
   const h = c.req.header("Authorization");
   const m = h?.match(/^Bearer\s+(.+)$/i);
   if (!m) return c.json({ error: "No autorizado" }, 401);
@@ -597,6 +606,10 @@ function requireAnyPermission(...required: PermissionKey[]) {
 }
 
 const api = new Hono<{ Variables: Variables }>();
+api.use("*", async (c, next) => {
+  await next();
+  c.header("Cache-Control", "private, no-store");
+});
 api.use("*", requireAuth);
 /**
  * Niega por defecto: una ruta de /api que no este declarada en el manifiesto se
@@ -1841,6 +1854,7 @@ api.post("/sales", async (c) => {
         paid,
         cashSessionId,
         saleDate: saleDateResolved,
+        dueDate: saleDueDate(terms, saleDateResolved),
         clientRef,
         syncStatus: "PENDING",
         lines: { create: saleLines },
@@ -2215,6 +2229,7 @@ api.patch("/sales/:id", requireAdmin, async (c) => {
           total,
           paid,
           ...(saleDatePatch ? { saleDate: saleDatePatch } : {}),
+          dueDate: saleDueDate(terms, finalSaleDate),
           lines: { create: saleLines },
         },
       });
@@ -2427,7 +2442,9 @@ api.post("/purchases", requirePermission(PERMISSION_KEYS.PURCHASES_RECORD), asyn
     let paid = body.paid !== undefined && body.paid !== null ? Number(body.paid) : terms === "CONTADO" ? total : 0;
     if (paid > total) paid = total;
     if (terms === "CONTADO" && paid < total) paid = total;
-    if (paid > 0) await requireOpenCashSession(tx, jwt.orgId, jwt.sub, undefined, isAdminJwt(jwt));
+    const session = paid > 0
+      ? await requireOpenCashSession(tx, jwt.orgId, jwt.sub, undefined, isAdminJwt(jwt))
+      : null;
 
     const p = await tx.purchase.create({
       data: {
@@ -2444,6 +2461,19 @@ api.post("/purchases", requirePermission(PERMISSION_KEYS.PURCHASES_RECORD), asyn
       },
       include: { lines: { include: { product: true } }, supplier: true },
     });
+
+    if (session) {
+      await tx.cashMovement.create({
+        data: {
+          organizationId: jwt.orgId,
+          sessionId: session.id,
+          userId: jwt.sub,
+          category: "GASTO",
+          amount: paid,
+          note: `Pago de compra ${p.reference || p.id}`,
+        },
+      });
+    }
 
     for (const line of linesData) {
       await adjustProductStock(tx, jwt.orgId, line.productId, line.qty);
@@ -2487,40 +2517,40 @@ api.get(
 
 api.post("/cash-sessions/open", async (c) => {
   const jwt = c.get("jwt");
-  const open = await prisma.cashSession.findFirst({
-    where: { organizationId: jwt.orgId, userId: jwt.sub, closedAt: null },
-  });
-  if (open && open.openedAt < currentDayStart()) {
-    const yesterdayEnd = new Date(currentDayStart().getTime() - 1);
-    const diary = await buildCashDiaryForSession(jwt.orgId, jwt.sub, open, yesterdayEnd);
-    await prisma.cashSession.update({
-      where: { id: open.id },
-      data: {
-        closedAt: yesterdayEnd,
-        expectedCash: diary.efectivoCajaSugerido,
-        closingCash: diary.efectivoCajaSugerido,
-        notes: open.notes ? `${open.notes}\nCierre automático por cambio de día.` : "Cierre automático por cambio de día.",
-      },
-    });
-  } else if (open) {
-    // Abrir caja es idempotente: evita que una doble pulsación o una
-    // verificación desde una venta deje al usuario bloqueado aunque la caja
-    // ya estuviera abierta.
-    return c.json(open);
-  }
   const body = await c.req.json<{ openingCash?: number }>().catch(() => ({} as { openingCash?: number }));
   const openingCash = body.openingCash === undefined || body.openingCash === null ? 0 : Number(body.openingCash);
-  if (!Number.isFinite(openingCash) || openingCash < 0) {
-    return c.json({ error: "El fondo inicial debe ser un número mayor o igual a cero" }, 400);
-  }
-  const session = await prisma.cashSession.create({
-    data: {
-      organizationId: jwt.orgId,
-      userId: jwt.sub,
-      openingCash,
-    },
+
+  const result = await prisma.$transaction(async (tx) => {
+    // Sin una caja todavía, la fila de usuario serializa las aperturas del mismo cajero.
+    await lockRows(tx, "User", [jwt.sub]);
+    const today = currentDayStart();
+    const open = await tx.cashSession.findFirst({
+      where: { organizationId: jwt.orgId, userId: jwt.sub, closedAt: null },
+      orderBy: { openedAt: "desc" },
+    });
+    if (open && open.openedAt >= today) return { session: open, created: false };
+    if (!Number.isFinite(openingCash) || openingCash < 0) return null;
+
+    if (open) {
+      const yesterdayEnd = new Date(today.getTime() - 1);
+      const diary = await buildCashDiaryForSession(jwt.orgId, jwt.sub, open, yesterdayEnd, tx);
+      await tx.cashSession.update({
+        where: { id: open.id },
+        data: {
+          closedAt: yesterdayEnd,
+          expectedCash: diary.efectivoCajaSugerido,
+          closingCash: diary.efectivoCajaSugerido,
+          notes: open.notes ? `${open.notes}\nCierre automático por cambio de día.` : "Cierre automático por cambio de día.",
+        },
+      });
+    }
+    const session = await tx.cashSession.create({
+      data: { organizationId: jwt.orgId, userId: jwt.sub, openingCash },
+    });
+    return { session, created: true };
   });
-  return c.json(session, 201);
+  if (!result) return c.json({ error: "El fondo inicial debe ser un número mayor o igual a cero" }, 400);
+  return c.json(result.session, result.created ? 201 : 200);
 });
 
 // El administrador puede elegir en qué caja abierta registrar un cobro.
@@ -2608,6 +2638,12 @@ const emptyCashDiary = () => ({
   }[],
 });
 
+const RECEIVABLE_PAYMENT_NOTE_PREFIX = "Abono CxC ";
+
+function receivablePaymentNote(sale: { id: string; invoiceNumber: string | null }) {
+  return RECEIVABLE_PAYMENT_NOTE_PREFIX + (sale.invoiceNumber ?? sale.id);
+}
+
 async function buildCashDiaryForSession(
   orgId: string,
   userId: string,
@@ -2619,9 +2655,10 @@ async function buildCashDiaryForSession(
     closingCash: number | null;
     expectedCash?: number | null;
   },
-  end: Date
+  end: Date,
+  db: Prisma.TransactionClient = prisma,
 ) {
-  const sales = await prisma.sale.findMany({
+  const sales = await db.sale.findMany({
     where: {
       organizationId: orgId,
       OR: [
@@ -2638,6 +2675,21 @@ async function buildCashDiaryForSession(
   let efectivoVentasTotal = 0;
   let creditoTotal = 0;
   let creditoCobrado = 0;
+  let cobradoEfectivoCredito = 0;
+
+  // Sale.paid acumula los abonos posteriores. El diario registra cada uno
+  // en la caja donde se recibió y conserva aquí únicamente el pago inicial.
+  const creditSales = sales.filter((sale) => isCreditSaleTerm(sale.terms));
+  const subsequentPayments = creditSales.length === 0 ? [] : await db.cashMovement.groupBy({
+    by: ["note"],
+    where: {
+      organizationId: orgId,
+      category: "PAGO_ABONO",
+      note: { in: creditSales.map(receivablePaymentNote) },
+    },
+    _sum: { amount: true },
+  });
+  const paidAfterSale = new Map(subsequentPayments.map((payment) => [payment.note, payment._sum.amount ?? 0]));
 
   for (const s of sales) {
     if (isImmediateSaleTerm(s.terms)) {
@@ -2648,6 +2700,7 @@ async function buildCashDiaryForSession(
     } else if (isCreditSaleTerm(s.terms)) {
       creditoTotal += s.total;
       creditoCobrado += s.paid;
+      cobradoEfectivoCredito += Math.max(0, s.paid - (paidAfterSale.get(receivablePaymentNote(s)) ?? 0));
     } else {
       contadoTotal += s.total;
       efectivoVentasTotal += s.total;
@@ -2656,7 +2709,7 @@ async function buildCashDiaryForSession(
 
   const ventasTotal = sales.reduce((acc, s) => acc + s.total, 0);
 
-  const gastosAgg = await prisma.expense.aggregate({
+  const gastosAgg = await db.expense.aggregate({
     where: {
       organizationId: orgId,
       userId,
@@ -2666,11 +2719,7 @@ async function buildCashDiaryForSession(
   });
   const gastosSesion = gastosAgg._sum.amount ?? 0;
 
-  const cobradoEfectivoCredito = sales
-    .filter((s) => isCreditSaleTerm(s.terms))
-    .reduce((acc, s) => acc + s.paid, 0);
-
-  const movements = await prisma.cashMovement.findMany({
+  const movements = await db.cashMovement.findMany({
     where: { sessionId: session.id },
     orderBy: { createdAt: "asc" },
     select: {
@@ -2879,6 +2928,10 @@ api.post("/cash-movements", async (c) => {
   }
   const amt = Number(body.amount);
   if (!Number.isFinite(amt) || amt <= 0) return c.json({ error: "Monto inválido" }, 400);
+  const note = typeof body.note === "string" ? body.note.trim().slice(0, 500) || null : null;
+  if (note?.startsWith(RECEIVABLE_PAYMENT_NOTE_PREFIX)) {
+    return c.json({ error: "Esta referencia la asigna el sistema a los abonos de clientes." }, 400);
+  }
   const sess = await prisma.cashSession.findFirst({
     where: { id: body.sessionId, organizationId: jwt.orgId, userId: jwt.sub, closedAt: null },
   });
@@ -2891,7 +2944,7 @@ api.post("/cash-movements", async (c) => {
       category: body.category,
       amount: amt,
       hasVoucher: !!body.hasVoucher,
-      note: typeof body.note === "string" ? body.note.trim().slice(0, 500) || null : null,
+      note,
     },
   });
   return c.json(row, 201);
@@ -2903,6 +2956,9 @@ api.patch("/cash-movements/:id", requireAdmin, async (c) => {
   const body = await c.req.json<{ category?: string; note?: string | null }>();
   const row = await prisma.cashMovement.findFirst({ where: { id, organizationId: jwt.orgId } });
   if (!row) return c.json({ error: "No encontrado" }, 404);
+  if (row.category === "PAGO_ABONO" && row.note?.startsWith(RECEIVABLE_PAYMENT_NOTE_PREFIX)) {
+    return c.json({ error: "El diario conserva la referencia de los abonos de clientes." }, 400);
+  }
   const data: { category?: string; note?: string | null } = {};
   if (body.category !== undefined) {
     if (!isCashMovementCategory(body.category)) return c.json({ error: "Categoría inválida" }, 400);
@@ -2910,6 +2966,9 @@ api.patch("/cash-movements/:id", requireAdmin, async (c) => {
   }
   if (body.note !== undefined) {
     data.note = body.note === null || body.note === "" ? null : String(body.note).trim().slice(0, 500) || null;
+    if (data.note?.startsWith(RECEIVABLE_PAYMENT_NOTE_PREFIX)) {
+      return c.json({ error: "Esta referencia la asigna el sistema a los abonos de clientes." }, 400);
+    }
   }
   if (data.category === undefined && data.note === undefined) {
     return c.json({ error: "Sin cambios" }, 400);
@@ -3208,7 +3267,7 @@ api.post("/accounts/receivable/:saleId/pay", requirePermission(PERMISSION_KEYS.A
         userId: jwt.sub,
         category: "PAGO_ABONO",
         amount,
-        note: `Abono CxC ${sale.invoiceNumber ?? saleId}`,
+        note: receivablePaymentNote(sale),
       },
     });
     return u;
@@ -3636,6 +3695,7 @@ api.post("/quotes/:id/convert-to-sale", async (c) => {
         paid,
         cashSessionId,
         saleDate,
+        dueDate: saleDueDate(terms, saleDate),
         syncStatus: "PENDING",
         lines: { create: saleLines },
       },
@@ -4702,30 +4762,61 @@ api.patch("/payroll-periods/:id", requireAdmin, async (c) => {
 
 api.get("/settings", async (c) => {
   const jwt = c.get("jwt");
-  let s = await prisma.organizationSettings.findUnique({ where: { organizationId: jwt.orgId } });
-  if (!s) {
-    s = await prisma.organizationSettings.create({ data: { organizationId: jwt.orgId } });
-  }
+  const s = await prisma.organizationSettings.findUnique({ where: { organizationId: jwt.orgId } });
   return c.json({
-    general: JSON.parse(s.generalJson || "{}"),
-    invoice: JSON.parse(s.invoiceJson || "{}"),
+    general: JSON.parse(s?.generalJson || "{}"),
+    invoice: JSON.parse(s?.invoiceJson || "{}"),
   });
 });
 
 api.patch("/settings", requireAdmin, async (c) => {
   const jwt = c.get("jwt");
   const body = await c.req.json<{ general?: Record<string, unknown>; invoice?: Record<string, unknown> }>();
-  let s = await prisma.organizationSettings.findUnique({ where: { organizationId: jwt.orgId } });
-  if (!s) s = await prisma.organizationSettings.create({ data: { organizationId: jwt.orgId } });
-  const prevG = JSON.parse(s.generalJson || "{}") as Record<string, unknown>;
-  const prevI = JSON.parse(s.invoiceJson || "{}") as Record<string, unknown>;
-  const general =
-    body.general != null ? JSON.stringify({ ...prevG, ...body.general }) : s.generalJson;
-  const invoice =
-    body.invoice != null ? JSON.stringify({ ...prevI, ...body.invoice }) : s.invoiceJson;
-  const updated = await prisma.organizationSettings.update({
-    where: { organizationId: jwt.orgId },
-    data: { generalJson: general, invoiceJson: invoice },
+  const isObject = (value: unknown): value is Record<string, unknown> =>
+    value !== null && typeof value === "object" && !Array.isArray(value);
+  if ([body.general, body.invoice].some((value) => value !== undefined && !isObject(value))) {
+    return c.json({ error: "La configuración debe ser un objeto JSON." }, 400);
+  }
+  const sarPatch = body.invoice?.sar;
+  if (sarPatch !== undefined && !isObject(sarPatch)) {
+    return c.json({ error: "La configuración fiscal debe ser un objeto JSON." }, 400);
+  }
+  const updated = await prisma.$transaction(async (tx) => {
+    const where = { organizationId: jwt.orgId };
+    let current = await tx.organizationSettings.findUnique({ where });
+    if (!current) {
+      await tx.organizationSettings.createMany({ data: where, skipDuplicates: true });
+    }
+    await lockOrganizationSettings(tx, jwt.orgId);
+    current = await tx.organizationSettings.findUniqueOrThrow({ where });
+    const general = JSON.parse(current.generalJson) as Record<string, unknown>;
+    const previousInvoice = JSON.parse(current.invoiceJson) as Record<string, unknown>;
+    const invoice = { ...previousInvoice, ...body.invoice };
+    if (isObject(sarPatch)) {
+      const previousSar = isObject(previousInvoice.sar) ? previousInvoice.sar : {};
+      const sar = { ...previousSar, ...sarPatch };
+      if (sarPatch.rangeEnd !== undefined && sarPatch.rangeEnd !== null &&
+          (typeof sarPatch.rangeEnd !== "number" || !Number.isSafeInteger(sarPatch.rangeEnd) || sarPatch.rangeEnd < 1 || sarPatch.rangeEnd > 99999999)) {
+        throw new HttpInputError("El fin del rango fiscal debe ser un entero entre 1 y 99999999.");
+      }
+      if (sarPatch.nextNum !== undefined) {
+        if (typeof sar.nextNum !== "number" || !Number.isSafeInteger(sar.nextNum) || sar.nextNum < 1 || sar.nextNum > 99999999) {
+          throw new HttpInputError("El siguiente número fiscal debe ser un entero entre 1 y 99999999.");
+        }
+        if (String(sar.series ?? "").trim() === String(previousSar.series ?? "").trim() &&
+            sar.nextNum < Number(previousSar.nextNum ?? 1)) {
+          throw new HttpInputError("El siguiente número fiscal ya avanzó. Recarga Configuración antes de editarlo.");
+        }
+      }
+      invoice.sar = sar;
+    }
+    return tx.organizationSettings.update({
+      where,
+      data: {
+        generalJson: JSON.stringify({ ...general, ...body.general }),
+        invoiceJson: JSON.stringify(invoice),
+      },
+    });
   });
   return c.json({
     general: JSON.parse(updated.generalJson),
@@ -4823,7 +4914,8 @@ api.get("/backup/export", requireAdmin, async (c) => {
     prisma.customer.findMany({ where: { organizationId: orgId } }),
     prisma.supplier.findMany({ where: { organizationId: orgId } }),
     prisma.sale.findMany({
-      where: { organizationId: orgId },
+      // El respaldo incluye también las ventas anuladas y su bitácora.
+      where: { organizationId: orgId, deletedAt: undefined },
       include: { lines: true, receivableSurcharges: true },
     }),
     prisma.purchase.findMany({
@@ -4984,5 +5076,5 @@ app.route("/api", api);
 if (process.env.VERCEL !== "1") {
   const port = Number(process.env.PORT) || 3001;
   console.log(`API http://localhost:${port}`);
-  serve({ fetch: app.fetch, port });
+  serve({ fetch: app.fetch, port, hostname: process.env.HOST });
 }

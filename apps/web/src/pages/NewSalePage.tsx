@@ -1435,7 +1435,7 @@ export function NewSalePage() {
 
   const saveSale = useCallback(
     async (opts?: SaveSaleOptions) => {
-      if (!token || lines.length === 0) return;
+      if (!token || !user || !organization || lines.length === 0) return;
       if (cashRequiredBlocked || cashRequiredLoading) {
         setErr("Abra una caja antes de cobrar o guardar esta venta.");
         return;
@@ -1516,7 +1516,7 @@ export function NewSalePage() {
             token,
           });
         } else {
-          const res = await submitSale<Sale>(body, token);
+          const res = await submitSale<Sale>(body, { token, userId: user.id, organizationId: organization.id });
           offline = res.offline;
           if (!res.offline) sale = res.sale;
         }
@@ -1596,6 +1596,7 @@ export function NewSalePage() {
     },
     [
       token,
+      cashSessionId,
       cashRequiredBlocked,
       cashRequiredLoading,
       lines,
@@ -1614,8 +1615,8 @@ export function NewSalePage() {
       editSaleId,
       navigate,
       showToast,
-      user?.displayName,
-      user?.username,
+      user,
+      organization?.id,
       canOverridePrice,
       allowedSaleTermOptions,
       posBehavior,
@@ -1819,7 +1820,7 @@ export function NewSalePage() {
                 aria-label="Caja para registrar la venta"
                 value={cashSessionId}
                 onChange={(e) => setCashSessionId(e.target.value)}
-                className="!h-7 !min-h-7 min-w-[9rem] border-0 bg-transparent px-1 py-0 text-xs shadow-none focus:ring-0"
+                className="!h-7 !min-h-7 !px-1 !py-0 min-w-[9rem] border-0 bg-transparent text-xs shadow-none focus:ring-0"
               >
                 {cashSessions.map((session) => (
                   <option key={session.id} value={session.id}>
@@ -2053,11 +2054,11 @@ export function NewSalePage() {
             <div className="mt-5 flex flex-col justify-center gap-2 sm:flex-row">
               {admin && !cashSessionError && (
                 <Button type="button" className="min-h-12" disabled={openingCashSession} onClick={() => void openAdminCashSession()}>
-                  {openingCashSession ? "Verificando caja…" : "Usar una caja administrativa"}
+                  {openingCashSession ? "Verificando caja…" : `Abrir mi caja con ${formatMoney(sym, 0)}`}
                 </Button>
               )}
               <Button type="button" className="min-h-12" onClick={() => navigate("/caja")}>
-                {admin ? "Ver y controlar otras cajas" : "Abrir caja"}
+                {admin ? "Ir al módulo de caja" : "Abrir caja"}
               </Button>
               <Button type="button" variant="secondary" className="min-h-12" onClick={refreshCashSession}>
                 Ya abrí caja, verificar
@@ -2832,6 +2833,7 @@ export function NewSalePage() {
                     <button
                       type="button"
                       className="min-h-[44px] min-w-[44px] rounded-xl px-2 text-xs font-semibold text-pf-danger transition hover:bg-pf-danger-soft active:scale-95 touch-manipulation"
+                      aria-label={`Quitar ${l.product.name}`}
                       onClick={(e) => {
                         e.stopPropagation();
                         removeLine(i);

@@ -6,6 +6,7 @@ import { useAuth } from "../auth/AuthContext";
 import { hasPermission, PERMISSION_KEYS } from "../lib/permissions";
 import { Button, Card, Field, Input, Select, Textarea } from "../components/ui";
 import { formatDate, formatMoney } from "../lib/format";
+import { localDateInputValue } from "../lib/dateOnly";
 import type { ExpenseRow } from "../types";
 import "./admin-workspace.css";
 
@@ -72,9 +73,7 @@ export function ExpensesPage() {
   const [newCategoryName, setNewCategoryName] = useState("");
   const [structureBusy, setStructureBusy] = useState(false);
   const [amount, setAmount] = useState("");
-  const [expenseDate, setExpenseDate] = useState(() =>
-    new Date().toISOString().slice(0, 10),
-  );
+  const [expenseDate, setExpenseDate] = useState(() => localDateInputValue());
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");

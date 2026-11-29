@@ -69,6 +69,7 @@ export function NewQuotePage({
   const { quoteId } = useParams<{ quoteId?: string }>();
   const isEdit = Boolean(quoteId);
   const title = isEdit ? titleEdit ?? titleNew : titleNew;
+  const isPreSale = titleNew.toLowerCase().includes("preventa");
 
   const { token, organization } = useAuth();
   const sym = organization?.currencySymbol ?? "L";
@@ -293,7 +294,7 @@ export function NewQuotePage({
       ) : null}
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="space-y-4 p-4 shadow-lg lg:col-span-2 md:p-5">
+        <Card className="min-w-0 space-y-4 p-4 shadow-lg lg:col-span-2 md:p-5">
           <Field label="Buscar producto">
             <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Nombre o SKU" />
           </Field>
@@ -378,7 +379,7 @@ export function NewQuotePage({
           </div>
         </Card>
 
-        <Card className="h-fit space-y-3 border-white/50 p-4 shadow-lg lg:sticky lg:top-4 md:p-5">
+        <Card className="h-fit min-w-0 space-y-3 border-white/50 p-4 shadow-lg lg:sticky lg:top-4 md:p-5">
           <Field label="Cliente">
             <Select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
               <option value="">Sin cliente</option>
@@ -425,7 +426,7 @@ export function NewQuotePage({
             onClick={submit}
             disabled={busy || lines.length === 0 || Boolean(loadErr) || editLoading}
           >
-            {busy ? "Guardando…" : isEdit ? "Guardar cambios" : "Guardar cotización"}
+            {busy ? "Guardando…" : isEdit ? "Guardar cambios" : isPreSale ? "Guardar PreVenta" : "Guardar cotización"}
           </Button>
         </Card>
       </div>

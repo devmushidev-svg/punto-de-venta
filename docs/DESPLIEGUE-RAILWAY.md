@@ -2,6 +2,10 @@
 
 La interfaz se publica en Vercel y la API se ejecuta como un servicio separado en Railway. Nunca suba archivos `.env` ni secretos al repositorio.
 
+Antes de cada despliegue ejecute `npm run verify:production` desde la raíz. La API
+rechazará al arrancar una configuración pública sin PostgreSQL, HTTPS, CORS explícito
+o con datos de demostración habilitados.
+
 ## 1. Crear el proyecto
 
 1. En Railway, cree un proyecto desde el repositorio `devmushidev-svg/punto-de-venta`.
@@ -19,11 +23,10 @@ Configure estas variables en el servicio de API:
 | `NODE_ENV` | `production` |
 | `CORS_ORIGINS` | URL de producción de Vercel, sin barra final. |
 | `API_PUBLIC_URL` | Dominio público HTTPS de este servicio API, sin barra final. |
-| `SEED_DEMO` | `true` solo si desea cargar datos de demostración. |
-| `DEMO_ADMIN_PASSWORD` | Contraseña nueva y privada para el usuario `ADMIN` si `SEED_DEMO=true`. |
-| `DEMO_CASHIER_PASSWORD` | Contraseña nueva y privada para el usuario `CAJERO` si `SEED_DEMO=true`. |
+| `SEED_DEMO` | `false` en la instalación real. |
 
-Las dos contraseñas de demostración son obligatorias en producción. El despliegue falla cerrado si faltan, para no exponer `ADMIN/admin` públicamente.
+No defina contraseñas `DEMO_*` en la instalación real. Cree la empresa y el primer
+administrador mediante el alta inicial descrita en [DEPLOY.md](DEPLOY.md).
 
 ## 3. Conectar la interfaz
 

@@ -1,6 +1,6 @@
 import { FilterX, History, PackagePlus, PackageSearch, Pencil, Plus, Printer, RefreshCw, Save, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { apiFetch, apiUrl } from "../api/client";
+import { apiDownload, apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { Button, Card, EmptyState, Field, Input, Modal, PaginationBar, Select, Textarea } from "../components/ui";
 import { formatDateOnly, formatMoney } from "../lib/format";
@@ -279,24 +279,7 @@ export function ProductsPage() {
       return;
     }
     try {
-      const headers = new Headers();
-      headers.set("Authorization", `Bearer ${token}`);
-      const res = await fetch(
-        apiUrl(`/api/products/labels/preview?ids=${encodeURIComponent(ids.slice(0, 200).join(","))}`),
-        { headers }
-      );
-      if (!res.ok) {
-        let err = res.statusText;
-        try {
-          const j = (await res.json()) as { error?: string };
-          if (j.error) err = j.error;
-        } catch {
-          /* ignore */
-        }
-        throw new Error(err);
-      }
-      const html = await res.text();
-      const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+      const blob = await apiDownload(`/api/products/labels/preview?ids=${encodeURIComponent(ids.slice(0, 200).join(","))}`, token);
       const url = URL.createObjectURL(blob);
       const w = window.open(url, "_blank", "noopener,noreferrer");
       if (!w) setLabelsErr("Permita ventanas emergentes para ver la vista previa de etiquetas.");
