@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "sh -c 'DATABASE_URL=\"${DATABASE_URL:-$POSTGRES_PRISMA_URL}\" tsx watch src/index.ts'",
+    "dev": "tsx watch --env-file=.env src/index.ts",
     "build": "prisma generate && tsc",
     "start": "node dist/index.js",
     "start:cloud": "prisma db push --skip-generate && if [ \"$SEED_DEMO\" = \"true\" ]; then npm run db:seed; fi && node dist/index.js",
@@ -18,14 +18,14 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@hono/node-server": "^1.13.7",
-    "@prisma/client": "^6.3.1",
-    "@vercel/node": "^13.0.1",
+    "@hono/node-server": "^2.1.11",
+    "@prisma/client": "^6.12.0",
     "bcryptjs": "^2.4.3",
     "exceljs": "^4.4.0",
     "hono": "^4.6.16",
     "jsonwebtoken": "^9.0.2",
-    "pdfkit": "^0.18.0"
+    "pdfkit": "^0.18.0",
+    "uuid": "^11.1.1"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
@@ -35,9 +35,9 @@
     "@types/jsonwebtoken": "^9.0.7",
     "@types/node": "^22.10.5",
     "@types/pdfkit": "^0.17.5",
-    "prisma": "^6.3.1",
+    "prisma": "^6.12.0",
     "tsx": "^4.19.2",
     "typescript": "^5.7.3",
-    "vitest": "^3.0.5"
+    "vitest": "^5.1.1"
   }
 }

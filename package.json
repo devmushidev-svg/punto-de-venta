@@ -8,6 +8,8 @@
     "dev": "concurrently -n api,web -c blue,green \"npm run dev -w apps/api\" \"npm run dev -w apps/web\"",
     "build": "npm run build -w apps/api && npm run build -w apps/web",
     "verify": "npm run build && npm test",
+    "verify:production": "npm run build && npm test && npm run audit:production",
+    "audit:production": "npm audit --omit=dev --audit-level=low",
     "test": "npm test -w apps/api && npm test -w apps/web",
     "db:push": "npm run db:push -w apps/api",
     "db:seed": "npm run db:seed -w apps/api",
@@ -16,7 +18,13 @@
     "manual:extract": "node scripts/extract-manual-pdf.cjs"
   },
   "devDependencies": {
+    "@electric-sql/pglite-socket": "^0.2.11",
     "concurrently": "^9.1.2",
     "pdf-parse": "^1.1.1"
+  },
+  "overrides": {
+    "exceljs": {
+      "uuid": "^11.1.1"
+    }
   }
 }

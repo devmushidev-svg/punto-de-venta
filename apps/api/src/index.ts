@@ -7,7 +7,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { createMiddleware } from "hono/factory";
 import { prisma } from "./lib/prisma.js";
-import { signToken, verifyToken, verifyPassword, hashPassword } from "./lib/auth.js";
+import { signToken, verifyToken, verifyPassword, hashPassword, normalizeUsername } from "./lib/auth.js";
 import {
   clearLoginFailures,
   clientIpFromHeaders,
@@ -168,24 +168,26 @@ type Variables = { jwt: JwtPayload };
 
 export const app = new Hono<{ Variables: Variables }>();
 
-const DEFAULT_CORS_ORIGINS = [
-  "http://localhost:5173",
-  "http://127.0.0.1:5173",
-  "https://pos-system-with-supabase.vercel.app",
-];
-
 function parseCorsOrigins(): string[] {
-  const raw = process.env.CORS_ORIGINS?.trim();
-  if (!raw) return DEFAULT_CORS_ORIGINS;
-  const list = raw.split(",").map((s) => s.trim()).filter(Boolean);
-  return list.length ? list : DEFAULT_CORS_ORIGINS;
+  const defaults = [
+    "https://pos-system-with-supabase.vercel.app",
+    "https://web-eta-eight-8jfa197mh0.vercel.app",
+  ];
+  if (process.env.NODE_ENV !== "production") {
+    defaults.push("http://localhost:5173", "http://127.0.0.1:5173");
+  }
+  const configured = (process.env.CORS_ORIGINS ?? "")
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter((origin) => origin && origin !== "*");
+  return [...new Set([...defaults, ...configured])];
 }
 
 app.use(
   "*",
   cors({
       // Authentication uses Bearer tokens, so the public API does not need cookies.
-      origin: "*",
+      origin: parseCorsOrigins(),
       allowHeaders: ["Content-Type", "Authorization"],
       allowMethods: ["GET", "POST", "PATCH", "DELETE", "PUT", "OPTIONS"],
       credentials: false,
@@ -200,7 +202,15 @@ app.use("*", async (c, next) => {
   c.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
 });
 
-app.get("/health", (c) => c.json({ ok: true }));
+app.get("/health", async (c) => {
+  c.header("Cache-Control", "no-store");
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    return c.json({ ok: true, db: "ok" });
+  } catch {
+    return c.json({ ok: false, db: "unreachable" }, 503);
+  }
+});
 
 app.get("/uploads/logos/:file", async (c) => {
   const file = c.req.param("file");
@@ -253,8 +263,8 @@ app.post("/admin/bootstrap-org", async (c) => {
   }
   const body = await c.req.json<{ name?: string; slug?: string; adminUsername?: string; adminPassword?: string }>();
   const name = body.name?.trim();
-  const adminUsername = body.adminUsername?.trim().toUpperCase();
-  const adminPassword = body.adminPassword ?? "";
+  const adminUsername = normalizeUsername(body.adminUsername);
+  const adminPassword = typeof body.adminPassword === "string" ? body.adminPassword : "";
   if (!name || !adminUsername || adminPassword.length < 6) {
     return c.json({ error: "name, adminUsername y adminPassword (mín. 6 caracteres) requeridos" }, 400);
   }
@@ -294,7 +304,10 @@ app.get("/auth/organizations", async (c) => {
   return c.json(orgs);
 });
 
+const LOGIN_DUMMY_HASH = "$2a$10$7HcxKQf4J7wAJ3ImNmLk3uYkUmNSWHWVrHbWKw0JQxmtr8jKnFH2S";
+
 app.post("/auth/login", async (c) => {
+  c.header("Cache-Control", "private, no-store");
   const loginIp = clientIpFromHeaders((name) => c.req.header(name));
   if (isLoginBlocked(loginIp)) {
     return c.json({ error: "Demasiados intentos fallidos. Intente de nuevo más tarde." }, 429);
@@ -305,19 +318,27 @@ app.post("/auth/login", async (c) => {
     organizationId?: string;
     username: string;
     password: string;
-  }>();
-  const username = body.username?.trim().toUpperCase();
-  const password = body.password ?? "";
+  }>().catch(() => null);
+  const username = normalizeUsername(body?.username);
+  const password = typeof body?.password === "string" ? body.password.slice(0, 256) : "";
   if (!username || !password) {
-    return c.json({ error: "Usuario y contraseña requeridos" }, 400);
+    registerLoginFailure(loginIp);
+    return c.json({ error: "Usuario y contraseña inválidos" }, 400);
   }
 
-  let orgId = body.organizationId;
-  if (!orgId && body.organizationSlug) {
+  let orgId = typeof body?.organizationId === "string" ? body.organizationId : undefined;
+  if (!orgId && typeof body?.organizationSlug === "string" && body.organizationSlug.trim()) {
     const org = await prisma.organization.findUnique({
       where: { slug: body.organizationSlug.trim().toLowerCase() },
     });
-    orgId = org?.id;
+    if (!org) {
+      await verifyPassword(password, LOGIN_DUMMY_HASH);
+      const blocked = registerLoginFailure(loginIp);
+      return blocked
+        ? c.json({ error: "Demasiados intentos fallidos. Intente de nuevo más tarde." }, 429)
+        : c.json({ error: "Credenciales inválidas" }, 401);
+    }
+    orgId = org.id;
   }
   if (!orgId) {
     const first = await prisma.organization.findFirst();
@@ -329,7 +350,8 @@ app.post("/auth/login", async (c) => {
     where: { organizationId: orgId, username, active: true },
     include: { organization: true },
   });
-  if (!user || !(await verifyPassword(password, user.passwordHash))) {
+  const passwordOk = await verifyPassword(password, user?.passwordHash ?? LOGIN_DUMMY_HASH);
+  if (!user || !passwordOk) {
     const nowLocked = registerLoginFailure(loginIp);
     if (nowLocked) {
       return c.json({ error: "Demasiados intentos fallidos. Intente de nuevo más tarde." }, 429);
@@ -379,16 +401,23 @@ app.post("/auth/login", async (c) => {
 });
 
 const requireAuth = createMiddleware<{ Variables: Variables }>(async (c, next) => {
+  c.header("Vary", "Authorization", { append: true });
+  c.header("Cache-Control", "private, no-store");
   const h = c.req.header("Authorization");
   const m = h?.match(/^Bearer\s+(.+)$/i);
   if (!m) return c.json({ error: "No autorizado" }, 401);
   try {
     const jwt = verifyToken(m[1]);
+    const active = await prisma.user.findFirst({
+      where: { id: jwt.sub, organizationId: jwt.orgId, active: true },
+      select: { id: true },
+    });
+    if (!active) return c.json({ error: "Sesión no válida" }, 401);
     c.set("jwt", jwt);
-    await next();
   } catch {
     return c.json({ error: "Token inválido" }, 401);
   }
+  await next();
 });
 
 const PERM_STALE_BODY = {
@@ -778,8 +807,8 @@ api.post("/users", requireAdmin, async (c) => {
     active?: boolean;
     permissionsJson?: string | Record<string, unknown>;
   }>();
-  const username = body.username?.trim().toUpperCase();
-  const password = body.password ?? "";
+  const username = normalizeUsername(body.username);
+  const password = typeof body.password === "string" ? body.password : "";
   const displayName = body.displayName?.trim();
   if (!username || !password || !displayName) {
     return c.json({ error: "Usuario, contraseña y nombre requeridos" }, 400);
