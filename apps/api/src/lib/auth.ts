@@ -48,26 +48,36 @@ export function validateJwtSecret(raw: string | undefined, nodeEnv: string | und
 }
 
 const SECRET = validateJwtSecret(process.env.JWT_SECRET, process.env.NODE_ENV);
+const TOKEN_ALGORITHM = "HS256" as const;
+const USERNAME_PATTERN = /^[A-Za-z0-9._@-]{1,64}$/;
+
+export function normalizeUsername(value: unknown): string {
+  const username = typeof value === "string" ? value.trim() : "";
+  return USERNAME_PATTERN.test(username) ? username.toUpperCase() : "";
+}
 
 export type JwtPayload = {
   sub: string;
   orgId: string;
   role: string;
-  /** Copia de `User.permissionsRev` al firmar; si no coincide con BD, hay que volver a iniciar sesión. */
+  /** Versión de la sesión al firmar; se invalida si cambia el acceso o la contraseña. */
   permRev?: number;
   /** Permisos efectivos al firmar (P6); ausente en tokens antiguos. */
   perms?: string[];
 };
 
 export function signToken(payload: JwtPayload): string {
-  return jwt.sign(payload, SECRET, { expiresIn: "7d" });
+  return jwt.sign(payload, SECRET, { expiresIn: "7d", algorithm: TOKEN_ALGORITHM });
 }
 
 export function verifyToken(token: string): JwtPayload {
-  const decoded = jwt.verify(token, SECRET) as Record<string, unknown>;
-  const sub = String(decoded.sub ?? "");
-  const orgId = String(decoded.orgId ?? "");
-  const role = String(decoded.role ?? "");
+  const decoded = jwt.verify(token, SECRET, { algorithms: [TOKEN_ALGORITHM] });
+  if (typeof decoded !== "object" || typeof decoded.sub !== "string" || !decoded.sub ||
+      typeof decoded.orgId !== "string" || !decoded.orgId ||
+      typeof decoded.role !== "string" || !decoded.role || typeof decoded.exp !== "number") {
+    throw new Error("Sesión inválida");
+  }
+  const { sub, orgId, role } = decoded;
   const permRev = typeof decoded.permRev === "number" ? decoded.permRev : undefined;
   const rawPerms = decoded.perms;
   const perms = Array.isArray(rawPerms) ? rawPerms.filter((x): x is string => typeof x === "string") : undefined;

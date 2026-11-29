@@ -32,23 +32,12 @@ export default defineConfig({
         scope: "/",
       },
       workbox: {
+        importScripts: ["remove-legacy-catalog-cache.js"],
         // SPA: rutas de cliente sirven index.html offline; las del backend nunca caen aquí.
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [/^\/api/, /^\/auth/, /^\/uploads/, /^\/health/],
-        // Catálogo (productos/clientes): última respuesta cacheada para vender offline.
-        runtimeCaching: [
-          {
-            urlPattern: /\/api\/(products|customers)(\b|\/|\?)/,
-            handler: "NetworkFirst",
-            method: "GET",
-            options: {
-              cacheName: "pf-api-catalog",
-              networkTimeoutSeconds: 5,
-              expiration: { maxEntries: 300, maxAgeSeconds: 604800 },
-              cacheableResponse: { statuses: [0, 200] },
-            },
-          },
-        ],
+        // La navegación offline solo conserva archivos públicos del frontend.
+        // Las respuestas de la API pueden pertenecer a empresas distintas en el mismo navegador.
       },
     }),
   ],
