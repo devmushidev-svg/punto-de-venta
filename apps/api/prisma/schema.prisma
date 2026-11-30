@@ -39,6 +39,7 @@ model Organization {
   quotes           Quote[]
   supplierOrders   SupplierOrder[]
   settings         OrganizationSettings?
+  trial            OrganizationTrial?
   stockLocations   StockLocation[]
   stockTransfers   StockTransfer[]
   stockAdjustments StockAdjustment[]
@@ -53,6 +54,15 @@ model Organization {
   documentSeries   DocumentSeries[]
   syncBatches      SyncBatch[]
   syncEvents       SyncEvent[]
+}
+
+model OrganizationTrial {
+  id             String       @id @default(cuid())
+  organizationId String       @unique
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contactEmail   String       @unique
+  createdAt      DateTime     @default(now())
+  expiresAt      DateTime
 }
 
 model Branch {
@@ -211,6 +221,8 @@ model User {
   /// Favoritos de venta tactil por usuario (JSON de ids). null = nunca los
   /// configuro; se hereda una vez la lista antigua de la empresa.
   touchFavoritesJson   String?
+  /// Fondo sugerido para la próxima apertura de caja, guardado a petición del usuario.
+  rememberedOpeningCash Float?
   cashSessions         CashSession[]
   sales                Sale[]
   salesDeleted         Sale[]                @relation("SaleDeletedBy")

@@ -25,8 +25,9 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { apiFetch } from "../api/client";
-import { loadSaleCashSessions, openSaleCashSession, type CashSessionOption } from "../lib/saleCashSessions";
+import { ApiError, apiFetch } from "../api/client";
+import { SaleCashOpening } from "../components/CashOpeningForm";
+import { loadSaleCashSessions, type CashSessionOption } from "../lib/saleCashSessions";
 import { submitSale, isOfflineError } from "../lib/offlineSales";
 import { useAuth } from "../auth/AuthContext";
 import { useSaleDocumentToolbarSetter } from "../layouts/SaleDocumentToolbarContext";
@@ -352,6 +353,8 @@ export function NewSalePage() {
   });
   const [creditFullPaymentConfirmOpen, setCreditFullPaymentConfirmOpen] =
     useState(false);
+  const [authorizedEdit, setAuthorizedEdit] = useState<SaveSaleOptions | null>(null);
+  const [editPassword, setEditPassword] = useState("");
   const checkoutAmountInputRef = useRef<HTMLInputElement | null>(null);
   /** Fecha/hora del documento (nueva venta editable; en editar venta viene del API). */
   const [documentSaleDate, setDocumentSaleDate] = useState(() => new Date());
@@ -394,7 +397,6 @@ export function NewSalePage() {
   const [cashSessions, setCashSessions] = useState<CashSessionOption[]>([]);
   const [cashSessionId, setCashSessionId] = useState("");
   const [cashSessionError, setCashSessionError] = useState("");
-  const [openingCashSession, setOpeningCashSession] = useState(false);
   const cashRequiredBlocked = !isEditMode && cashSessionChecked && !cashSessionOpen;
   const cashRequiredLoading = !isEditMode && !cashSessionChecked;
 
@@ -419,24 +421,6 @@ export function NewSalePage() {
     }
   }, [isEditMode, token, user]);
 
-  const openAdminCashSession = useCallback(async () => {
-    if (!token || !admin || !user || openingCashSession) return;
-    setErr("");
-    setOpeningCashSession(true);
-    try {
-      const sessions = await openSaleCashSession(token, user);
-      setCashSessions(sessions);
-      setCashSessionId(sessions[0].id);
-      setCashSessionOpen(true);
-      setCashSessionChecked(true);
-      setCashSessionError("");
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "No se pudo abrir la caja administrativa.");
-    } finally {
-      setOpeningCashSession(false);
-    }
-  }, [admin, openingCashSession, token, user]);
-
   const allowedSaleTermOptions = useMemo(() => {
     const allowed = new Set(posBehavior.allowedSaleTerms);
     return SALE_TERMS_OPTIONS.filter((option) => allowed.has(option.value));
@@ -450,6 +434,13 @@ export function NewSalePage() {
   }, [allowedSaleTermOptions, terms]);
 
   const rememberProduct = useCallback((p: Product) => {
+    const previous = productCacheRef.current.get(p.id);
+    if (previous) {
+      for (const key of [previous.sku, previous.barcode, previous.quickCode]) {
+        const normalized = normProductLookup(key);
+        if (productLookupCacheRef.current.get(normalized) === p.id) productLookupCacheRef.current.delete(normalized);
+      }
+    }
     productCacheRef.current.set(p.id, p);
     for (const key of [p.sku, p.barcode, p.quickCode]) {
       const normalized = normProductLookup(key);
@@ -741,6 +732,7 @@ export function NewSalePage() {
   );
 
   const refreshLinesWithProduct = useCallback((p: Product) => {
+    rememberProduct(p);
     const tier = priceTierRef.current;
     setLines((prev) =>
       prev.map((l) =>
@@ -753,7 +745,7 @@ export function NewSalePage() {
           : l,
       ),
     );
-  }, []);
+  }, [rememberProduct]);
 
   const startEditProductFlow = useCallback(() => {
     if (!admin || lines.length === 0) return;
@@ -788,6 +780,18 @@ export function NewSalePage() {
     [admin, lines],
   );
 
+  const changePriceTier = useCallback((tier: number) => {
+    const current = priceTierRef.current;
+    if (current === tier) return;
+    priceTierRef.current = tier;
+    setPriceTier(tier);
+    setLines((prev) => prev.map((line) => {
+      const oldPrice = resolveProductUnitPrice(line.product, line.qty, current);
+      if (line.unitPrice !== oldPrice) return line;
+      return { ...line, unitPrice: resolveProductUnitPrice(line.product, line.qty, tier) };
+    }));
+  }, []);
+
   const applyCustomer = useCallback((c: Customer) => {
     setCustomerId(c.id);
     setCustomerName(c.name);
@@ -798,17 +802,9 @@ export function NewSalePage() {
     setCustomerTaxId(c.taxId ?? "");
     const dt = c.defaultPriceTier;
     if (dt != null && dt >= 1 && dt <= 4) {
-      const tier = Math.trunc(dt);
-      setPriceTier(tier);
-      priceTierRef.current = tier;
-      setLines((prev) =>
-        prev.map((l) => ({
-          ...l,
-          unitPrice: resolveProductUnitPrice(l.product, l.qty, tier),
-        })),
-      );
+      changePriceTier(Math.trunc(dt));
     }
-  }, []);
+  }, [changePriceTier]);
 
   useEffect(() => {
     if (!customerSearchOpen || !token) return;
@@ -893,13 +889,13 @@ export function NewSalePage() {
   }, [customerPickList, customerSearchQ]);
 
   const customerCreateInitialValues = useMemo(
-    () => ({
+    () => customerId ? undefined : ({
       name: customerName.trim(),
       address: customerAddress.trim(),
       phone: customerPhone.trim(),
       taxId: customerTaxId.trim(),
     }),
-    [customerAddress, customerName, customerPhone, customerTaxId],
+    [customerAddress, customerId, customerName, customerPhone, customerTaxId],
   );
 
   const customerSearchHasQuery = customerSearchQ.trim().length >= 2;
@@ -1434,7 +1430,7 @@ export function NewSalePage() {
   }, [paid, sym, totals.total]);
 
   const saveSale = useCallback(
-    async (opts?: SaveSaleOptions) => {
+    async (opts?: SaveSaleOptions, adminPassword?: string) => {
       if (!token || !user || !organization || lines.length === 0) return;
       if (cashRequiredBlocked || cashRequiredLoading) {
         setErr("Abra una caja antes de cobrar o guardar esta venta.");
@@ -1442,13 +1438,6 @@ export function NewSalePage() {
       }
       const saleTerms = opts?.termsOverride ?? terms;
       setErr("");
-      const adminPassword = isEditMode && posBehavior.requireAdminPasswordForSaleChanges
-        ? window.prompt("Ingrese la contraseña de un administrador para editar esta factura") ?? ""
-        : undefined;
-      if (isEditMode && posBehavior.requireAdminPasswordForSaleChanges && !adminPassword) {
-        setErr("La edición fue cancelada: se necesita autorización de administrador.");
-        return;
-      }
       if (!posBehavior.allowedSaleTerms.includes(saleTerms)) {
         setErr("Este tipo de venta no está permitido en configuración.");
         return;
@@ -1466,6 +1455,10 @@ export function NewSalePage() {
         ? opts?.paidOverride ?? validateInitialPayment()
         : 0;
       if (initialPayment === null) return;
+      if (isEditMode && posBehavior.requireAdminPasswordForSaleChanges && !adminPassword) {
+        setAuthorizedEdit(opts ?? {});
+        return;
+      }
       setBusy(true);
       try {
         if (customerId.trim()) {
@@ -1522,6 +1515,8 @@ export function NewSalePage() {
         }
 
         if (isEditMode) {
+          setAuthorizedEdit(null);
+          setEditPassword("");
           showToast("Factura actualizada correctamente", "success");
           navigate("/ventas");
         } else if (offline) {
@@ -1572,24 +1567,20 @@ export function NewSalePage() {
           setDocumentSaleDate(new Date());
           saleDraftReadyRef.current = true;
 
-          if (token) {
-            apiFetch<Customer[]>("/api/customers", { token })
-              .then((list) => {
-                const def =
-                  list.find((x) => /consumidor/i.test(x.name)) ?? list[0];
-                if (def) {
-                  setCustomerId(def.id);
-                  setCustomerName(def.name);
-                  setCustomerAddress(def.address ?? "");
-                  setCustomerPhone(def.phone ?? "");
-                  setCustomerTaxId(def.taxId ?? "");
-                }
-              })
-              .catch(() => {}); // sin red: se conserva el cliente actual
-          }
+          const def = customerPickList.find((customer) => /consumidor/i.test(customer.name)) ?? customerPickList[0];
+          setCustomerId(def?.id ?? "");
+          setCustomerName(def?.name ?? "");
+          setCustomerAddress(def?.address ?? "");
+          setCustomerPhone(def?.phone ?? "");
+          setCustomerTaxId(def?.taxId ?? "");
+          setCustomerSuggestionsOpen(false);
         }
       } catch (e) {
+        if (isEditMode) setEditPassword("");
         setErr(e instanceof Error ? e.message : "Error");
+        if (!isEditMode && e instanceof ApiError && e.code === "CASH_SESSION_REQUIRED") {
+          void refreshCashSession();
+        }
       } finally {
         setBusy(false);
       }
@@ -1597,6 +1588,7 @@ export function NewSalePage() {
     [
       token,
       cashSessionId,
+      refreshCashSession,
       cashRequiredBlocked,
       cashRequiredLoading,
       lines,
@@ -1605,6 +1597,7 @@ export function NewSalePage() {
       customerAddress,
       customerPhone,
       customerTaxId,
+      customerPickList,
       terms,
       priceTier,
       paid,
@@ -1645,6 +1638,10 @@ export function NewSalePage() {
         setErr("Las ventas a crédito requieren un cliente registrado.");
         return;
       }
+      if (isEditMode && !isCreditSaleTerm(terms)) {
+        void saveSale(opts);
+        return;
+      }
       setCheckoutOpts(opts);
       setCheckoutAmountReceived(isCreditSaleTerm(terms) ? paid.trim() : "");
       setCheckoutOpen(true);
@@ -1659,11 +1656,13 @@ export function NewSalePage() {
       customerId,
       posBehavior,
       paid,
+      isEditMode,
+      saveSale,
     ],
   );
 
   const confirmCheckout = useCallback(() => {
-    const received = Number(checkoutAmountReceived);
+    const received = terms === "TARJETA" ? totals.total : Number(checkoutAmountReceived);
     if (!Number.isFinite(received) || received < 0) {
       setErr("Ingrese una cantidad recibida válida.");
       return;
@@ -1676,7 +1675,7 @@ export function NewSalePage() {
     }
     setCheckoutOpen(false);
     void saveSale(checkoutOpts);
-  }, [checkoutAmountReceived, checkoutOpts, saveSale, sym, totals.total]);
+  }, [checkoutAmountReceived, checkoutOpts, saveSale, sym, terms, totals.total]);
 
   const confirmCreditCheckout = useCallback(() => {
     const amount = validateInitialPayment(checkoutAmountReceived);
@@ -2044,29 +2043,14 @@ export function NewSalePage() {
           <p className="text-sm font-bold text-pf-text">Verificando caja abierta…</p>
           <p className="mt-1 text-sm text-pf-muted">Un momento antes de iniciar la venta.</p>
         </div>
-      ) : cashRequiredBlocked ? (
-        <div className="rounded-xl border border-pf-warning-soft bg-pf-warning-soft p-6 shadow-sm">
-          <div className="mx-auto max-w-xl text-center">
-            <p className="text-lg font-black text-pf-text">{cashSessionError ? "No se pudo verificar la caja" : "Caja requerida"}</p>
-            <p className="mt-2 text-sm leading-6 text-pf-text-secondary">
-              {cashSessionError ? `Intente verificar nuevamente. ${cashSessionError}` : "Para vender, cobrar o recibir abonos debe haber una caja abierta. Así cada entrada o salida de dinero queda registrada en una caja."}
-            </p>
-            <div className="mt-5 flex flex-col justify-center gap-2 sm:flex-row">
-              {admin && !cashSessionError && (
-                <Button type="button" className="min-h-12" disabled={openingCashSession} onClick={() => void openAdminCashSession()}>
-                  {openingCashSession ? "Verificando caja…" : `Abrir mi caja con ${formatMoney(sym, 0)}`}
-                </Button>
-              )}
-              <Button type="button" className="min-h-12" onClick={() => navigate("/caja")}>
-                {admin ? "Ir al módulo de caja" : "Abrir caja"}
-              </Button>
-              <Button type="button" variant="secondary" className="min-h-12" onClick={refreshCashSession}>
-                Ya abrí caja, verificar
-              </Button>
-            </div>
-            {err && <p className="mt-3 text-sm font-semibold text-pf-danger" role="alert">{err}</p>}
-          </div>
-        </div>
+      ) : cashRequiredBlocked && token ? (
+        <SaleCashOpening
+          token={token}
+          symbol={sym}
+          error={cashSessionError}
+          retry={refreshCashSession}
+          onOpened={() => void refreshCashSession()}
+        />
       ) : null}
       {cashRequiredLoading || cashRequiredBlocked ? null : (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-0">
@@ -2413,7 +2397,7 @@ export function NewSalePage() {
                     <Select
                       ref={salePriceTierRef}
                       value={priceTier}
-                      onChange={(e) => setPriceTier(Number(e.target.value))}
+                      onChange={(e) => changePriceTier(Number(e.target.value))}
                       onKeyDown={handleSalePriceTierKeyDown}
                       className="w-full min-w-0 shrink-0 !h-auto !max-h-none !min-h-[2.375rem]"
                       title="↑↓←→ cabecera · Alt+↑↓ líneas · F2…F11"
@@ -3085,7 +3069,10 @@ export function NewSalePage() {
               : undefined
           }
           onClose={() => setCustomerCatalogModal({ kind: "closed" })}
-          onSaved={applyCustomer}
+          onSaved={(customer) => {
+            setCustomerPickList((list) => [...list.filter((item) => item.id !== customer.id), customer]);
+            applyCustomer(customer);
+          }}
         />
 
         <Modal
@@ -3357,7 +3344,7 @@ export function NewSalePage() {
 
         <Modal
           open={checkoutOpen}
-          title={isCreditSaleTerm(terms) ? "Abono inicial" : "Cobrar Factura"}
+          title={isCreditSaleTerm(terms) ? "Abono inicial" : terms === "TARJETA" ? "Cobrar con tarjeta" : "Cobrar Factura"}
           onClose={() => {
             setCheckoutOpen(false);
             setErr("");
@@ -3366,6 +3353,7 @@ export function NewSalePage() {
         >
           {(() => {
             const creditCheckout = isCreditSaleTerm(terms);
+            const cardCheckout = terms === "TARJETA";
             const total = totals.total;
             const received = Number(checkoutAmountReceived) || 0;
             const cambio = Math.max(0, received - total);
@@ -3383,7 +3371,9 @@ export function NewSalePage() {
                     </span>
                   </div>
 
-                  <div className="flex items-center justify-between gap-4 rounded-xl border-2 border-pf-primary/40 bg-white px-4 py-3">
+                  {cardCheckout ? (
+                    <p className="text-sm text-pf-text-secondary">Confirma cuando la terminal haya aprobado el importe.</p>
+                  ) : <div className="flex items-center justify-between gap-4 rounded-xl border-2 border-pf-primary/40 bg-white px-4 py-3">
                     <label
                       htmlFor="checkout-amount"
                       className="text-sm font-bold uppercase tracking-wide text-pf-text-tertiary"
@@ -3414,9 +3404,9 @@ export function NewSalePage() {
                       placeholder="0.00"
                       autoComplete="off"
                     />
-                  </div>
+                  </div>}
 
-                  {creditCheckout ? null : (
+                  {!creditCheckout && !cardCheckout && (
                     <div
                       className={`flex items-center justify-between gap-4 rounded-xl border px-4 py-3 ${
                         cambio > 0
@@ -3435,7 +3425,7 @@ export function NewSalePage() {
                     </div>
                   )}
 
-                  <div
+                  {!cardCheckout && <div
                     className={`flex items-center justify-between gap-4 rounded-xl border px-4 py-3 ${
                       saldo > 0
                         ? "border-pf-warning-soft bg-pf-warning-soft"
@@ -3450,7 +3440,7 @@ export function NewSalePage() {
                     >
                       {formatMoney(sym, saldo)}
                     </span>
-                  </div>
+                  </div>}
 
                   {creditCheckout && received === total && total > 0 ? (
                     <p className="rounded-xl border border-pf-info-soft bg-pf-info-soft px-3 py-2 text-sm font-medium text-pf-info">
@@ -3479,7 +3469,9 @@ export function NewSalePage() {
                     className="h-5 w-5 shrink-0"
                     strokeWidth={2.5}
                   />
-                  {busy ? "Guardando…" : creditCheckout ? "Guardar con abono" : "Cobrar Factura"}
+                  {busy ? "Guardando…" : creditCheckout
+                    ? received > 0 ? "Guardar con abono" : "Guardar a crédito"
+                    : cardCheckout ? "Confirmar cobro con tarjeta" : "Cobrar Factura"}
                 </Button>
 
                 {checkoutOpts.autoPrintTicket && (
@@ -3492,6 +3484,38 @@ export function NewSalePage() {
               </div>
             );
           })()}
+        </Modal>
+
+        <Modal
+          open={authorizedEdit !== null}
+          title="Autorizar edición"
+          onClose={() => {
+            if (busy) return;
+            setAuthorizedEdit(null);
+            setEditPassword("");
+            setErr("");
+          }}
+        >
+          <form className="space-y-4" onSubmit={(e) => {
+            e.preventDefault();
+            if (authorizedEdit && editPassword && !busy) void saveSale(authorizedEdit, editPassword);
+          }}>
+            <label className="block space-y-1 text-sm">
+              <span>Contraseña de administrador</span>
+              <Input
+                type="password"
+                autoComplete="current-password"
+                autoFocus
+                required
+                value={editPassword}
+                onChange={(e) => setEditPassword(e.target.value)}
+              />
+            </label>
+            {err ? <p role="alert" className="text-sm text-pf-danger">{err}</p> : null}
+            <Button type="submit" disabled={busy || !editPassword} className="w-full">
+              {busy ? "Guardando…" : "Autorizar y guardar"}
+            </Button>
+          </form>
         </Modal>
 
         <Modal

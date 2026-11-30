@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validateJwtSecret } from "../src/lib/auth.js";
+import { normalizeUsername, signToken, validateJwtSecret, verifyToken } from "../src/lib/auth.js";
 
 /**
  * Pruebas NEGATIVAS: casi todas afirman un rechazo. Un secreto de ejemplo
@@ -51,4 +51,21 @@ describe("validateJwtSecret", () => {
     expect(validateJwtSecret(undefined, "development")).toBe("dev-secret-change-me");
     expect(validateJwtSecret("corto", undefined)).toBe("corto");
   });
+});
+
+it("firma sesiones HS256 y devuelve sus datos validados", () => {
+  const session = { sub: "usuario-qa", orgId: "empresa-qa", role: "cajero", permRev: 2 };
+  const token = signToken(session);
+  const header = JSON.parse(Buffer.from(token.split(".")[0], "base64url").toString());
+  expect(header.alg).toBe("HS256");
+  expect(verifyToken(token)).toMatchObject(session);
+});
+
+it("valida longitud y caracteres antes de normalizar el usuario", () => {
+  expect(normalizeUsername("  ana.perez-02  ")).toBe("ANA.PEREZ-02");
+  expect(normalizeUsername("a".repeat(52))).toBe("A".repeat(52));
+  expect(normalizeUsername("a".repeat(64))).toBe("A".repeat(64));
+  expect(normalizeUsername("a".repeat(65))).toBe("");
+  expect(normalizeUsername("María")).toBe("");
+  expect(normalizeUsername("Werner Groß")).toBe("");
 });

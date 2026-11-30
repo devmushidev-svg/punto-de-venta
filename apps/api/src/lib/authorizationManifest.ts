@@ -52,6 +52,7 @@ export const AUTHORIZATION_MANIFEST: Record<string, string> = {
   "GET /api/purchases": "auth",
   "POST /api/cash-sessions/open": "auth",
   "GET /api/cash-sessions/open": "auth",
+  "GET /api/cash-sessions/opening-preference": "auth",
   "GET /api/cash-sessions/current": "auth",
   "POST /api/cash-sessions/:id/close": "auth",
   "GET /api/cash-sessions/current/diary": "auth",

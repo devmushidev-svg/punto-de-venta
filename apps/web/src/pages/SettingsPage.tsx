@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, Cloud, CloudOff, Download, Eye, EyeOff, RefreshCw, Save, UploadCloud } from "lucide-react";
+import { Cloud, CloudOff, Download, RefreshCw, Save, UploadCloud } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import {
@@ -28,7 +28,6 @@ const SETTINGS_SECTIONS = [
   { id: "ticket", label: "Facturación" },
   { id: "sync", label: "Conexión" },
   { id: "respaldo", label: "Respaldo" },
-  { id: "avanzado", label: "Avanzado" },
 ] as const;
 
 type TicketSettings = {
@@ -141,10 +140,8 @@ export function SettingsPage() {
   const [sarRangeEndLabel, setSarRangeEndLabel] = useState("");
   const [exemptBuyerLabels, setExemptBuyerLabels] = useState("N. ORDEN DE COMPRA EXENTA:\nN. CONST. REGISTRO EXONERADO:\nN. REGISTRO SAG:");
 
-  const [generalJson, setGeneralJson] = useState("{}");
   const [salesWorkflow, setSalesWorkflow] = useState<SalesWorkflow>("mixed");
   const [posBehavior, setPosBehavior] = useState<PosBehavior>({ ...DEFAULT_POS_BEHAVIOR });
-  const [showRawInvoice, setShowRawInvoice] = useState(false);
   const [connectionMode, setConnectionModeState] = useState<ConnectionMode>(() => getConnectionMode());
   const [cloudApiBase, setCloudApiBaseState] = useState(() => getCloudApiBase());
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
@@ -169,7 +166,6 @@ export function SettingsPage() {
       const gen = (data.general ?? {}) as Record<string, unknown>;
       setSalesWorkflow(normalizeSalesWorkflow(gen.salesWorkflow));
       setPosBehavior(parsePosBehavior(gen.posBehavior));
-      setGeneralJson(JSON.stringify(gen, null, 2));
       setTicket({
           headerLine: data.invoice?.ticket?.headerLine ?? DEFAULT_TICKET.headerLine,
           footerLine: data.invoice?.ticket?.footerLine ?? DEFAULT_TICKET.footerLine,
@@ -268,18 +264,7 @@ export function SettingsPage() {
     if (!token || !admin || settingsState !== "ready") return;
     setErr("");
     setOk("");
-    let general: Record<string, unknown> | undefined;
-    if (tab === "ventas") general = { salesWorkflow, posBehavior };
-    if (tab === "avanzado") {
-      try {
-        const value: unknown = JSON.parse(generalJson);
-        if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error();
-        general = value as Record<string, unknown>;
-      } catch {
-        setErr("Escribe un objeto JSON válido antes de guardar.");
-        return;
-      }
-    }
+    const general = tab === "ventas" ? { salesWorkflow, posBehavior } : undefined;
     const fiscalInteger = (value: string) => /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 99999999;
     if (tab === "ticket" && ((sarNextNumEdited && !fiscalInteger(sarNextNum)) ||
         (sarRangeEnd && !fiscalInteger(sarRangeEnd)))) {
@@ -318,7 +303,6 @@ export function SettingsPage() {
         token,
       });
       if (general) {
-        setGeneralJson(JSON.stringify(saved.general, null, 2));
         setSalesWorkflow(normalizeSalesWorkflow(saved.general.salesWorkflow));
         setPosBehavior(parsePosBehavior(saved.general.posBehavior));
       }
@@ -470,7 +454,7 @@ export function SettingsPage() {
 
   if (!admin) return <Navigate to="/" replace />;
 
-  const needsSave = tab === "ventas" || tab === "ticket" || tab === "avanzado";
+  const needsSave = tab === "ventas" || tab === "ticket";
 
   return (
     <div className="mx-auto max-w-5xl space-y-5 pf-safe-page">
@@ -805,42 +789,6 @@ export function SettingsPage() {
               </Field>
             </Card>
 
-            <button
-              type="button"
-              onClick={() => setShowRawInvoice(!showRawInvoice)}
-              className="flex items-center gap-1.5 text-xs font-medium text-pf-muted hover:text-pf-text-tertiary transition touch-manipulation"
-            >
-              {showRawInvoice ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-              {showRawInvoice ? "Ocultar JSON" : "Ver JSON generado"}
-              {showRawInvoice ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-            </button>
-            {showRawInvoice && (
-              <Card className="p-4">
-                <pre className="overflow-x-auto rounded-lg bg-pf-surface-muted/60 p-3 text-xs font-mono text-pf-text-tertiary">
-                  {JSON.stringify(
-                    {
-                      ticket,
-                      comprobante,
-                      kitchen: { kitchenPrintEnabled, kitchenPrinterName },
-                      sar: {
-                        autoNumber: sarAutoNumber,
-                        series: sarSeries,
-                        nextNum: sarNextNum,
-                        rangeEnd: sarRangeEnd,
-                        rangeValidUntil: sarRangeValidUntil,
-                        footerSar: sarFooter,
-                        cai: sarCai,
-                        rangeStartLabel: sarRangeStartLabel,
-                        rangeEndLabel: sarRangeEndLabel,
-                        exemptBuyerLabels: exemptBuyerLabels.split("\n").filter(Boolean),
-                      },
-                    },
-                    null,
-                    2
-                  )}
-                </pre>
-              </Card>
-            )}
           </>
         )}
 
@@ -951,25 +899,6 @@ export function SettingsPage() {
           </>
         )}
 
-        {/* ─── Avanzado ─── */}
-        {tab === "avanzado" && (
-            <Card className="space-y-4 p-4 md:p-5">
-              <div>
-                <h2 className="text-base font-semibold text-pf-text">Configuración general (JSON)</h2>
-                <p className="mt-0.5 text-xs text-pf-text-tertiary">
-                  Edita los ajustes de la empresa como un objeto JSON. Los campos omitidos conservan su valor.
-                </p>
-              </div>
-              <Textarea
-                aria-label="Configuración general en JSON"
-                className="font-mono text-xs min-h-[240px]"
-                value={generalJson}
-                onChange={(e) => setGeneralJson(e.target.value)}
-                spellCheck={false}
-              />
-            </Card>
-        )}
-
         {tab === "respaldo" && (
           <>
             <Card className="space-y-4 p-4 md:p-5">
@@ -1005,8 +934,7 @@ export function SettingsPage() {
               <div className="border-t border-pf-danger-soft/80 bg-pf-danger-soft/40 pt-4">
                 <p className="text-sm font-bold text-pf-danger">Restauración total (peligro)</p>
                 <p className="mt-0.5 text-xs text-pf-danger/80">
-                  Solo si descargó un JSON de respaldo <strong>nuevo</strong> (incluye <code className="text-[11px]">passwordHash</code> en
-                  usuarios). El archivo debe ser de <strong>esta misma</strong> organización.
+                  Usa una copia de seguridad reciente de esta misma empresa. La restauración reemplaza también sus usuarios.
                 </p>
                 <Input
                   type="file"
@@ -1106,7 +1034,7 @@ export function SettingsPage() {
 
         <Button type="button" className="min-h-11 w-full sm:w-auto" onClick={save} disabled={busy || settingsState !== "ready"}>
           <Save className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-          {busy ? "Guardando…" : `Guardar ${tab === "ticket" ? "facturación" : tab === "ventas" ? "ajustes de ventas" : "JSON"}`}
+          {busy ? "Guardando…" : tab === "ticket" ? "Guardar facturación" : "Guardar ajustes de ventas"}
         </Button>
         </div>
       )}

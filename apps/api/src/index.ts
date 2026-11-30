@@ -16,7 +16,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { createMiddleware } from "hono/factory";
 import { prisma } from "./lib/prisma.js";
-import { signToken, verifyToken, verifyPassword, hashPassword } from "./lib/auth.js";
+import { signToken, verifyToken, verifyPassword, hashPassword, normalizeUsername } from "./lib/auth.js";
 import {
   clearLoginFailures,
   clearLoginKeyFailures,
@@ -43,7 +43,7 @@ import {
   type KitLineInput,
 } from "./lib/kit.js";
 import { cashMovementDelta, isCashMovementCategory } from "./lib/cashMovementMath.js";
-import { adjustProductStock, migrateOrgProductStocks } from "./lib/productStockLocation.js";
+import { adjustProductStock, getDefaultLocationId, migrateOrgProductStocks, setLocationQtyDelta } from "./lib/productStockLocation.js";
 import { normalizeVolumePricesPayload, resolveProductUnitPrice } from "./lib/volumePrice.js";
 import { authorizedLinePrice } from "./lib/salePricing.js";
 import { DECLARED_ROUTES } from "./lib/authorizationManifest.js";
@@ -339,8 +339,8 @@ app.post("/admin/bootstrap-org", async (c) => {
   }
   const body = await c.req.json<{ name?: string; slug?: string; adminUsername?: string; adminPassword?: string }>();
   const name = strOrEmpty(body.name);
-  const adminUsername = strOrEmpty(body.adminUsername).toUpperCase();
-  const adminPassword = body.adminPassword ?? "";
+  const adminUsername = normalizeUsername(body.adminUsername);
+  const adminPassword = typeof body.adminPassword === "string" ? body.adminPassword : "";
   if (!name || !adminUsername || adminPassword.length < 6) {
     return c.json({ error: "name, adminUsername y adminPassword (mín. 6 caracteres) requeridos" }, 400);
   }
@@ -381,7 +381,6 @@ app.get("/auth/organizations", async (c) => {
   return c.json(orgs);
 });
 
-const LOGIN_USERNAME_RE = /^[A-Z0-9._@-]{1,64}$/;
 const LOGIN_GENERIC_ERROR = "Usuario o contraseña inválidos";
 const LOGIN_DUMMY_HASH = "$2a$10$7HcxKQf4J7wAJ3ImNmLk3uYkUmNSWHWVrHbWKw0JQxmtr8jKnFH2S"; // "invalid-login"
 
@@ -412,11 +411,15 @@ app.post("/auth/login", async (c) => {
   } catch {
     return c.json({ error: LOGIN_GENERIC_ERROR }, 400);
   }
-  const username = normalizeLoginText(body.username, 64).toUpperCase();
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    registerLoginFailure(loginIp);
+    return c.json({ error: LOGIN_GENERIC_ERROR }, 400);
+  }
+  const username = normalizeUsername(body.username);
   const password = typeof body.password === "string" ? body.password.slice(0, 256) : "";
   const organizationIdInput = normalizeLoginText(body.organizationId, 80);
   const organizationSlugInput = normalizeLoginText(body.organizationSlug, 80).toLowerCase();
-  if (!username || !password || !LOGIN_USERNAME_RE.test(username)) {
+  if (!username || !password) {
     registerLoginFailure(loginIp);
     return c.json({ error: LOGIN_GENERIC_ERROR }, 401);
   }
@@ -427,6 +430,13 @@ app.post("/auth/login", async (c) => {
       where: { slug: organizationSlugInput },
     });
     orgId = org?.id ?? "";
+    if (!orgId) {
+      await verifyPassword(password, LOGIN_DUMMY_HASH);
+      const blocked = registerLoginFailure(loginIp);
+      return blocked
+        ? c.json({ error: "Demasiados intentos fallidos. Intente de nuevo más tarde." }, 429)
+        : c.json({ error: LOGIN_GENERIC_ERROR }, 401);
+    }
   }
   if (!orgId) {
     await ensureDemoSeedWhenEmpty();
@@ -499,6 +509,11 @@ app.post("/auth/login", async (c) => {
   });
 });
 
+const PERM_STALE_BODY = {
+  error: "La sesión cambió. Inicie sesión de nuevo.",
+  code: "PERM_STALE" as const,
+};
+
 const requireAuth = createMiddleware<{ Variables: Variables }>(async (c, next) => {
   c.header("Vary", "Authorization", { append: true });
   c.header("Cache-Control", "private, no-store");
@@ -511,59 +526,27 @@ const requireAuth = createMiddleware<{ Variables: Variables }>(async (c, next) =
   } catch {
     return c.json({ error: "Token inválido" }, 401);
   }
-  // Un token dura 7 dias: sin esto, desactivar a un usuario no le cerraba la sesion.
-  const active = await prisma.user.findFirst({
+  const user = await prisma.user.findFirst({
     where: { id: jwt.sub, organizationId: jwt.orgId, active: true },
-    select: { id: true },
+    select: { role: true, permissionsJson: true, permissionsRev: true },
   });
-  if (!active) return c.json({ error: "Sesión no válida: el usuario fue desactivado o eliminado." }, 401);
-  c.set("jwt", jwt);
+  if (!user || jwt.permRev !== user.permissionsRev || jwt.role !== user.role) {
+    return c.json(PERM_STALE_BODY, 401);
+  }
+  c.set("jwt", { ...jwt, role: user.role, perms: effectivePermissionList(user.role, user.permissionsJson) });
   await next();
 });
 
-const PERM_STALE_BODY = {
-  error: "Permisos o rol actualizados. Inicie sesión de nuevo.",
-  code: "PERM_STALE" as const,
-};
-
 const requireAdmin = createMiddleware<{ Variables: Variables }>(async (c, next) => {
-  const jwt = c.get("jwt");
-  const row = await prisma.user.findFirst({
-    where: { id: jwt.sub, organizationId: jwt.orgId },
-    select: { role: true },
-  });
-  if (!row || row.role !== "admin") return c.json({ error: "Solo administradores" }, 403);
+  if (c.get("jwt").role !== "admin") return c.json({ error: "Solo administradores" }, 403);
   await next();
 });
 
 function requirePermission(...required: PermissionKey[]) {
   return createMiddleware<{ Variables: Variables }>(async (c, next) => {
     const jwt = c.get("jwt");
-    const row = await prisma.user.findFirst({
-      where: { id: jwt.sub, organizationId: jwt.orgId },
-      select: { role: true, permissionsJson: true, permissionsRev: true },
-    });
-    if (!row) return c.json({ error: "No autorizado" }, 401);
-    if (row.role === "admin") {
-      await next();
-      return;
-    }
-    if (jwt.permRev !== undefined && jwt.perms !== undefined) {
-      if (row.permissionsRev !== jwt.permRev) {
-        return c.json(PERM_STALE_BODY, 401);
-      }
-      for (const key of required) {
-        if (!jwt.perms.includes(key)) {
-          return c.json({ error: "Sin permiso para esta operación" }, 403);
-        }
-      }
-      await next();
-      return;
-    }
-    for (const key of required) {
-      if (!userHasPermission(row.role, row.permissionsJson, key)) {
-        return c.json({ error: "Sin permiso para esta operación" }, 403);
-      }
+    if (!required.every((key) => jwt.perms?.includes(key))) {
+      return c.json({ error: "Sin permiso para esta operación" }, 403);
     }
     await next();
   });
@@ -577,30 +560,13 @@ function parseClientSaleDate(raw: unknown): Date | null {
   return d;
 }
 
-/** Al menos uno de los permisos (JWT `perms` o BD). */
+/** Al menos uno de los permisos vigentes de la cuenta. */
 function requireAnyPermission(...required: PermissionKey[]) {
   return createMiddleware<{ Variables: Variables }>(async (c, next) => {
     const jwt = c.get("jwt");
-    const row = await prisma.user.findFirst({
-      where: { id: jwt.sub, organizationId: jwt.orgId },
-      select: { role: true, permissionsJson: true, permissionsRev: true },
-    });
-    if (!row) return c.json({ error: "No autorizado" }, 401);
-    if (row.role === "admin") {
-      await next();
-      return;
+    if (!required.some((key) => jwt.perms?.includes(key))) {
+      return c.json({ error: "Sin permiso para esta operación" }, 403);
     }
-    if (jwt.permRev !== undefined && jwt.perms !== undefined) {
-      if (row.permissionsRev !== jwt.permRev) {
-        return c.json(PERM_STALE_BODY, 401);
-      }
-      const ok = required.some((key) => jwt.perms!.includes(key));
-      if (!ok) return c.json({ error: "Sin permiso para esta operación" }, 403);
-      await next();
-      return;
-    }
-    const ok = required.some((key) => userHasPermission(row.role, row.permissionsJson, key));
-    if (!ok) return c.json({ error: "Sin permiso para esta operación" }, 403);
     await next();
   });
 }
@@ -917,15 +883,16 @@ api.post("/users", requireAdmin, async (c) => {
     active?: boolean;
     permissionsJson?: string | Record<string, unknown>;
   }>();
-  const username = strOrEmpty(body.username).toUpperCase();
+  const rawUsername = strOrEmpty(body.username);
+  const username = normalizeUsername(rawUsername);
   const password = typeof body.password === "string" ? body.password : "";
   const displayName = strOrEmpty(body.displayName);
-  if (!username || !password || !displayName) {
+  if (!rawUsername || !password || !displayName) {
     return c.json({ error: "Usuario, contraseña y nombre requeridos" }, 400);
   }
   // El login solo acepta este formato: un usuario creado con otro no podria entrar nunca.
-  if (!LOGIN_USERNAME_RE.test(username)) {
-    return c.json({ error: "Usuario inválido: use letras, números y . _ @ - (sin espacios)" }, 400);
+  if (!username) {
+    return c.json({ error: "Usuario inválido: use hasta 64 caracteres, con letras A–Z, números y . _ @ -" }, 400);
   }
   if (password.length < 6) return c.json({ error: "La contraseña debe tener al menos 6 caracteres" }, 400);
   const role = (body.role ?? "cajero").toLowerCase();
@@ -970,8 +937,6 @@ api.patch("/users/:id", requireAdmin, async (c) => {
     password?: string;
     permissionsJson?: string | Record<string, unknown>;
   }>();
-  const existing = await prisma.user.findFirst({ where: { id, organizationId: jwt.orgId } });
-  if (!existing) return c.json({ error: "No encontrado" }, 404);
   const data: {
     displayName?: string;
     role?: string;
@@ -990,17 +955,7 @@ api.patch("/users/:id", requireAdmin, async (c) => {
     if (String(body.password).length < 6) return c.json({ error: "La contraseña debe tener al menos 6 caracteres" }, 400);
     data.passwordHash = await hashPassword(String(body.password));
   }
-  // Nunca dejar la empresa sin un administrador activo (antes el unico admin
-  // podia quitarse el rol o desactivarse y nadie podia volver a administrar).
-  const losesAdmin =
-    existing.role === "admin" && existing.active && ((data.role !== undefined && data.role !== "admin") || data.active === false);
-  if (losesAdmin) {
-    const otherAdmins = await prisma.user.count({
-      where: { organizationId: jwt.orgId, role: "admin", active: true, id: { not: existing.id } },
-    });
-    if (otherAdmins === 0) return c.json({ error: "Debe quedar al menos un administrador activo en la empresa." }, 400);
-  }
-  if (existing.id === jwt.sub && data.active === false) {
+  if (id === jwt.sub && data.active === false) {
     return c.json({ error: "No puede desactivar su propio usuario." }, 400);
   }
   if (body.permissionsJson !== undefined) {
@@ -1010,21 +965,40 @@ api.patch("/users/:id", requireAdmin, async (c) => {
         : (body.permissionsJson as { allow?: string[]; deny?: string[] });
     data.permissionsJson = serializePermissionsPayload(raw);
   }
-  const bumpPermRev =
-    (data.role !== undefined && data.role !== existing.role) ||
-    (data.permissionsJson !== undefined && data.permissionsJson !== existing.permissionsJson);
-  await prisma.user.update({
-    where: { id },
-    data: {
-      ...data,
-      ...(bumpPermRev ? { permissionsRev: { increment: 1 } } : {}),
-    },
+  return prisma.$transaction(async (tx) => {
+    // Serializa cambios de administradores de una empresa antes de contar quién queda activo.
+    await lockRows(tx, "Organization", [jwt.orgId]);
+    const actor = await tx.user.findFirst({
+      where: { id: jwt.sub, organizationId: jwt.orgId, active: true, role: "admin", permissionsRev: jwt.permRev },
+      select: { id: true },
+    });
+    if (!actor) return c.json(PERM_STALE_BODY, 401);
+    const existing = await tx.user.findFirst({ where: { id, organizationId: jwt.orgId } });
+    if (!existing) return c.json({ error: "No encontrado" }, 404);
+    const losesAdmin =
+      existing.role === "admin" && existing.active && ((data.role !== undefined && data.role !== "admin") || data.active === false);
+    if (losesAdmin) {
+      const otherAdmins = await tx.user.count({
+        where: { organizationId: jwt.orgId, role: "admin", active: true, id: { not: id } },
+      });
+      if (otherAdmins === 0) return c.json({ error: "Debe quedar al menos un administrador activo en la empresa." }, 400);
+    }
+
+    const bumpPermRev =
+      data.passwordHash !== undefined ||
+      (data.active !== undefined && data.active !== existing.active) ||
+      (data.role !== undefined && data.role !== existing.role) ||
+      (data.permissionsJson !== undefined && data.permissionsJson !== serializePermissionsPayload(parsePermissionsJson(existing.permissionsJson)));
+    const updated = await tx.user.update({
+      where: { id },
+      data: {
+        ...data,
+        ...(bumpPermRev ? { permissionsRev: { increment: 1 } } : {}),
+      },
+      select: userListSelect,
+    });
+    return c.json(updated);
   });
-  const user = await prisma.user.findUnique({
-    where: { id },
-    select: userListSelect,
-  });
-  return c.json(user);
 });
 
 api.get("/products", async (c) => {
@@ -1385,6 +1359,28 @@ api.patch("/products/:id", requireAdmin, async (c) => {
   const kitLinesBody = body.kitLines as KitLineInput[] | undefined;
   try {
     const updated = await prisma.$transaction(async (tx) => {
+      if (typeof data.stock === "number") {
+        await lockRows(tx, "Product", [id]);
+        const previous = await tx.product.findFirst({ where: { id, organizationId: jwt.orgId }, select: { stock: true } });
+        if (!previous) return null;
+        const targetStock = data.stock;
+        const quantityChange = targetStock - previous.stock;
+        const locations = await tx.productStock.findMany({ where: { productId: id }, select: { locationId: true, qty: true } });
+        if (locations.length) {
+          const locationDelta = targetStock - locations.reduce((sum, location) => sum + location.qty, 0);
+          if (locationDelta !== 0) {
+            const locationId = await getDefaultLocationId(tx, jwt.orgId);
+            const current = locations.find((location) => location.locationId === locationId)?.qty ?? 0;
+            if (current + locationDelta < -0.00001) throw new Error("CATALOG_STOCK_REQUIRES_LOCATION_ADJUSTMENT");
+            await setLocationQtyDelta(tx, jwt.orgId, id, locationId, locationDelta);
+          }
+        }
+        if (quantityChange !== 0) {
+          await recordStockAdjustment(tx, jwt.orgId, jwt.sub, "Edición de existencia desde el catálogo", null, [
+            { productId: id, qtyDelta: quantityChange },
+          ]);
+        }
+      }
       const u = await tx.product.updateMany({ where: { id, organizationId: jwt.orgId }, data });
       if (u.count === 0) return null;
       const fresh = await tx.product.findUnique({ where: { id } });
@@ -1420,6 +1416,9 @@ api.patch("/products/:id", requireAdmin, async (c) => {
     return c.json(updated);
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
+    if (msg === "CATALOG_STOCK_REQUIRES_LOCATION_ADJUSTMENT") {
+      return c.json({ error: "La reducción supera la existencia de la bodega principal. Revise las existencias por bodega." }, 400);
+    }
     if (msg === "KIT_EMPTY" || msg === "KIT_BAD_LINE") {
       return c.json({ error: "El kit debe incluir al menos un producto con cantidad válida" }, 400);
     }
@@ -1612,10 +1611,19 @@ function assertSarRangeValidUntil(invParsed: Record<string, unknown>, saleDate: 
   if (saleDate.getTime() > limit.getTime()) throw new Error("SAR_AUTH_EXPIRED");
 }
 
+const cashCalendar = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/Tegucigalpa",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  timeZoneName: "longOffset",
+});
+
 function currentDayStart(): Date {
-  const start = new Date();
-  start.setHours(0, 0, 0, 0);
-  return start;
+  const { year, month, day, timeZoneName } = Object.fromEntries(
+    cashCalendar.formatToParts(new Date()).map(({ type, value }) => [type, value]),
+  );
+  return new Date(`${year}-${month}-${day}T00:00:00${timeZoneName.slice(3)}`);
 }
 
 async function requireOpenCashSession(
@@ -1651,6 +1659,13 @@ async function requireOpenCashSession(
 
 function isAdminJwt(jwt: JwtPayload) {
   return jwt.role === "admin";
+}
+
+async function requireSaleCashSession(tx: Prisma.TransactionClient, jwt: JwtPayload, requestedId?: string | null) {
+  const own = await requireOpenCashSession(tx, jwt.orgId, jwt.sub);
+  if (!requestedId || requestedId === own.id) return own;
+  if (!isAdminJwt(jwt)) throw new Error("CASH_SESSION_REQUIRED");
+  return requireOpenCashSession(tx, jwt.orgId, jwt.sub, requestedId, true);
 }
 
 /** Numero >= 0 opcional: undefined = no viene; null = borrar; otro = validar. */
@@ -1819,17 +1834,7 @@ api.post("/sales", async (c) => {
 
     const total = subtotal + tax;
     const paid = resolveSalePaid(total, terms, body.paid);
-    let cashSessionId: string | null = null;
-    if (paid > 0) {
-      const cashSession = await requireOpenCashSession(
-        tx,
-        jwt.orgId,
-        jwt.sub,
-        body.cashSessionId,
-        isAdminJwt(jwt),
-      );
-      cashSessionId = cashSession.id;
-    }
+    const { id: cashSessionId } = await requireSaleCashSession(tx, jwt, body.cashSessionId);
 
     const stSet = await tx.organizationSettings.findUnique({ where: { organizationId: jwt.orgId } });
     assertSarRangeValidUntil(JSON.parse(stSet?.invoiceJson || "{}") as Record<string, unknown>, saleDateResolved);
@@ -1897,7 +1902,7 @@ api.post("/sales", async (c) => {
     if (msg === "PRICE_OVERRIDE_FORBIDDEN")
       return c.json({ error: "No tiene permiso para vender a un precio distinto del catalogo ni aplicar descuentos." }, 403);
     if (msg === "INSUFFICIENT_STOCK") return c.json({ error: "Stock insuficiente" }, 400);
-    if (msg === "CASH_SESSION_REQUIRED") return c.json({ error: "Abra una caja antes de registrar ventas o abonos con pago." }, 400);
+    if (msg === "CASH_SESSION_REQUIRED") return c.json({ error: "Abra su caja del día antes de registrar la venta.", code: "CASH_SESSION_REQUIRED" }, 400);
     if (msg === "KIT_EMPTY") return c.json({ error: "El kit no tiene componentes configurados" }, 400);
     if (msg === "KIT_BAD_COMPONENT") return c.json({ error: "Error en componentes del kit" }, 400);
     if (msg === "INSUMO_NOT_SALEABLE") return c.json({ error: "Los insumos no se venden en POS" }, 400);
@@ -1934,14 +1939,7 @@ api.get("/sales", async (c) => {
 
   const immediateTerms = ["CONTADO", "TARJETA", "EFECTIVO"] as const;
 
-  const where: {
-    organizationId: string;
-    saleDate?: { gte?: Date; lte?: Date };
-    OR?: ({ invoiceNumber?: InsContains } | { customer?: { name: InsContains } })[];
-    customerId?: string;
-    terms?: string | { in: string[] };
-    NOT?: { terms: { in: string[] } };
-  } = { organizationId: jwt.orgId };
+  const where: Prisma.SaleWhereInput = { organizationId: jwt.orgId };
 
   if (from || to) {
     where.saleDate = {};
@@ -1953,7 +1951,8 @@ api.get("/sales", async (c) => {
     }
   }
   if (q) {
-    where.OR = [{ invoiceNumber: insContains(q) }, { customer: { name: insContains(q) } }];
+    const search = insContains(q);
+    where.OR = [{ invoiceNumber: search }, { customer: { name: search } }, { customer: { taxId: search } }];
   }
   if (customerId) where.customerId = customerId;
   if (termsGroup === "credit") {
@@ -2517,8 +2516,16 @@ api.get(
 
 api.post("/cash-sessions/open", async (c) => {
   const jwt = c.get("jwt");
-  const body = await c.req.json<{ openingCash?: number }>().catch(() => ({} as { openingCash?: number }));
-  const openingCash = body.openingCash === undefined || body.openingCash === null ? 0 : Number(body.openingCash);
+  const body = await c.req.json<{ openingCash?: number; rememberOpeningCash?: boolean }>()
+    .catch((): { openingCash?: number; rememberOpeningCash?: boolean } => ({}));
+  const { openingCash, rememberOpeningCash } = body ?? {};
+  if (typeof openingCash !== "number" || !Number.isFinite(openingCash) || openingCash < 0 ||
+      !Number.isSafeInteger(Math.round(openingCash * 100)) || Number(openingCash.toFixed(2)) !== openingCash) {
+    return c.json({ error: "Indique el fondo inicial de caja con un máximo de dos decimales." }, 400);
+  }
+  if (rememberOpeningCash !== undefined && typeof rememberOpeningCash !== "boolean") {
+    return c.json({ error: "La opción de recordar el fondo inicial no es válida." }, 400);
+  }
 
   const result = await prisma.$transaction(async (tx) => {
     // Sin una caja todavía, la fila de usuario serializa las aperturas del mismo cajero.
@@ -2529,8 +2536,6 @@ api.post("/cash-sessions/open", async (c) => {
       orderBy: { openedAt: "desc" },
     });
     if (open && open.openedAt >= today) return { session: open, created: false };
-    if (!Number.isFinite(openingCash) || openingCash < 0) return null;
-
     if (open) {
       const yesterdayEnd = new Date(today.getTime() - 1);
       const diary = await buildCashDiaryForSession(jwt.orgId, jwt.sub, open, yesterdayEnd, tx);
@@ -2547,10 +2552,24 @@ api.post("/cash-sessions/open", async (c) => {
     const session = await tx.cashSession.create({
       data: { organizationId: jwt.orgId, userId: jwt.sub, openingCash },
     });
+    if (rememberOpeningCash !== undefined) {
+      await tx.user.update({
+        where: { id: jwt.sub, organizationId: jwt.orgId },
+        data: { rememberedOpeningCash: rememberOpeningCash ? openingCash : null },
+      });
+    }
     return { session, created: true };
   });
-  if (!result) return c.json({ error: "El fondo inicial debe ser un número mayor o igual a cero" }, 400);
   return c.json(result.session, result.created ? 201 : 200);
+});
+
+api.get("/cash-sessions/opening-preference", async (c) => {
+  const jwt = c.get("jwt");
+  const user = await prisma.user.findFirst({
+    where: { id: jwt.sub, organizationId: jwt.orgId },
+    select: { rememberedOpeningCash: true },
+  });
+  return c.json({ rememberedOpeningCash: user?.rememberedOpeningCash ?? null });
 });
 
 // El administrador puede elegir en qué caja abierta registrar un cobro.
@@ -3668,10 +3687,7 @@ api.post("/quotes/:id/convert-to-sale", async (c) => {
     }
     const total = subtotal + tax;
     const paid = resolveSalePaid(total, terms, convertBody.paid);
-    // Antes la venta convertida no quedaba en ninguna caja: el efectivo no
-    // aparecia en el cierre. Ahora exige caja abierta igual que /sales.
-    const cashSessionId =
-      paid > 0 ? (await requireOpenCashSession(tx, jwt.orgId, jwt.sub, undefined, isAdminJwt(jwt))).id : null;
+    const { id: cashSessionId } = await requireSaleCashSession(tx, jwt);
     const saleDate = new Date();
     const stSet = await tx.organizationSettings.findUnique({ where: { organizationId: jwt.orgId } });
     assertSarRangeValidUntil(JSON.parse(stSet?.invoiceJson || "{}") as Record<string, unknown>, saleDate);
@@ -3725,7 +3741,7 @@ api.post("/quotes/:id/convert-to-sale", async (c) => {
     if (msg === "QUOTE_ALREADY_CONVERTED") return c.json({ error: "Ya convertida" }, 400);
     if (msg === "QUOTE_NOT_FOUND") return c.json({ error: "No encontrado" }, 404);
     if (msg === "INSUFFICIENT_STOCK") return c.json({ error: "Stock insuficiente" }, 400);
-    if (msg === "CASH_SESSION_REQUIRED") return c.json({ error: "Abra una caja antes de convertir con pago." }, 400);
+    if (msg === "CASH_SESSION_REQUIRED") return c.json({ error: "Abra su caja del día antes de generar la factura.", code: "CASH_SESSION_REQUIRED" }, 400);
     if (msg === "SAR_RANGE_EXHAUSTED") return c.json({ error: "Rango de facturación SAR agotado; actualice configuración" }, 400);
     if (msg === "SAR_AUTH_EXPIRED") return c.json({ error: "Autorización SAR vencida; revise configuración" }, 400);
     if (["PRODUCT_NOT_FOUND", "INSUMO_NOT_SALEABLE", "KIT_EMPTY", "KIT_BAD_COMPONENT"].includes(msg)) {
@@ -4189,6 +4205,22 @@ const adjustmentInclude = {
   lines: { include: { product: { select: { id: true, sku: true, name: true } } } },
 } as const;
 
+async function recordStockAdjustment(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  userId: string,
+  reason: string,
+  notes: string | null,
+  lines: { productId: string; qtyDelta: number }[],
+) {
+  const adjustmentNumber = await allocateDocumentNumber(tx, organizationId, "STOCK_ADJUSTMENT", "ADJ-", 5, () =>
+    tx.stockAdjustment.count({ where: { organizationId } })
+  );
+  return tx.stockAdjustment.create({
+    data: { organizationId, userId, reason, notes, adjustmentNumber, lines: { create: lines } },
+  });
+}
+
 api.get("/stock-adjustments", requireAdmin, async (c) => {
   const jwt = c.get("jwt");
   const list = await prisma.stockAdjustment.findMany({
@@ -4227,24 +4259,10 @@ api.post("/stock-adjustments", requireAdmin, async (c) => {
         if (!p) throw new Error("PRODUCT_NOT_FOUND");
         if (p.stock + d < -0.00001) throw new Error("INSUFFICIENT_STOCK");
       }
-      const adjustmentNumber = await allocateDocumentNumber(tx, jwt.orgId, "STOCK_ADJUSTMENT", "ADJ-", 5, () =>
-        tx.stockAdjustment.count({ where: { organizationId: jwt.orgId } })
+      const created = await recordStockAdjustment(
+        tx, jwt.orgId, jwt.sub, body.reason.trim(), strOrEmpty(body.notes) || null,
+        body.lines.map((line) => ({ productId: line.productId, qtyDelta: Number(line.qtyDelta) })),
       );
-      const created = await tx.stockAdjustment.create({
-        data: {
-          organizationId: jwt.orgId,
-          userId: jwt.sub,
-          adjustmentNumber,
-          reason: body.reason.trim(),
-          notes: strOrEmpty(body.notes) || null,
-          lines: {
-            create: body.lines.map((l) => ({
-              productId: l.productId,
-              qtyDelta: Number(l.qtyDelta),
-            })),
-          },
-        },
-      });
       for (const line of body.lines) {
         await adjustProductStock(tx, jwt.orgId, line.productId, Number(line.qtyDelta));
       }
@@ -4907,6 +4925,7 @@ api.get("/backup/export", requireAdmin, async (c) => {
         createdAt: true,
         permissionsJson: true,
         permissionsRev: true,
+        rememberedOpeningCash: true,
         passwordHash: true,
       },
     }),

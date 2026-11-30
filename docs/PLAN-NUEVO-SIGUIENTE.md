@@ -186,11 +186,11 @@ Alinear cabeceras, tablas y acciones con el nivel de **Nueva venta** / **Inicio*
 
 ## 10c. Política de permisos (resumen operativo)
 
-1. **Administrador** — acceso total; `permissionsJson` se guarda como `{}` y no aplica matriz fina.  
-2. **Vendedor** — por defecto incluye **reportes** y **traslados de inventario**; el admin puede quitar uno u otro con la matriz en *Usuarios*.  
-3. **Cajero** — por defecto **sin** reportes ni traslados; el admin puede concederlos. Por defecto **sí** tiene CxC, CxP y compras (`accounts.receivable`, `accounts.payable`, `purchases.record`); el admin puede denegarlos en la matriz (comportamiento tipo manual salvo que se restrinja). Caja y ventas siguen para cualquier usuario autenticado.  
+1. **Administrador** — acceso completo a la empresa.
+2. **Vendedor** — ventas y caja, más **reportes** y **traslados de inventario** de forma predeterminada.
+3. **Cajero** — ventas y caja como base. Cuentas por cobrar, cuentas por pagar y compras requieren un permiso explícito para cajeros y vendedores. Los permisos guardados por persona se administran en **Personalizar permisos**.
 4. Lo que el menú oculta por permiso debe responder **403** en API: aplicado a `/reports/sales-summary`, `/reports/inventory`, `/reports/top-products` con `reports.view`; traslados; `GET /purchases` (`purchases.record` **o** `purchases.view`); `POST /purchases` (solo `purchases.record`); CxC/CxP. **`/reports/expenses-summary`** y **`GET /expenses`** requieren `expenses.view` (admin pasa siempre). **`/reports/payroll-summary`** y **`GET /payroll-periods`** requieren `payroll.view`. Registrar gastos y crear/cerrar planillas: **`requireAdmin`**. El resto mantiene reglas históricas (`requireAdmin` en catálogos sensibles).  
-5. Tras cambiar **rol o matriz** de un usuario, su JWT anterior queda inválido (`permissionsRev`): la siguiente petición puede devolver **401** con código `PERM_STALE` y la app cerrará sesión; debe **iniciar sesión de nuevo**. Para cambios solo en nombre/contraseña no sube el rev.
+5. Cambiar el rol, los permisos, la contraseña o el estado de la cuenta invalida las sesiones previas. La API devuelve **401** con el código `PERM_STALE` y la aplicación solicita iniciar sesión de nuevo. Cambiar solo el nombre conserva la sesión.
 
 ---
 

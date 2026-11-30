@@ -66,7 +66,7 @@ export function apiUrl(path: string): string {
 }
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, readonly code?: string) {
     super(message);
     this.name = "ApiError";
   }
@@ -102,7 +102,7 @@ export async function apiFetch<T>(
       clearSessionToken();
       window.dispatchEvent(new Event("pf-auth-stale"));
     }
-    throw new ApiError(err, res.status);
+    throw new ApiError(err, res.status, code);
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;

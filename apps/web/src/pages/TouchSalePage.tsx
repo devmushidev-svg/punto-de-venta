@@ -15,8 +15,9 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { apiFetch } from "../api/client";
-import { loadSaleCashSessions, openSaleCashSession, type CashSessionOption } from "../lib/saleCashSessions";
+import { ApiError, apiFetch } from "../api/client";
+import { SaleCashOpening } from "../components/CashOpeningForm";
+import { loadSaleCashSessions, type CashSessionOption } from "../lib/saleCashSessions";
 import { useAuth } from "../auth/AuthContext";
 import { useSaleDocumentToolbarSetter } from "../layouts/SaleDocumentToolbarContext";
 import { Button, Field, Input, Modal, Select } from "../components/ui";
@@ -97,7 +98,6 @@ export function TouchSalePage() {
   const [cashSessions, setCashSessions] = useState<CashSessionOption[]>([]);
   const [cashSessionId, setCashSessionId] = useState("");
   const [cashSessionError, setCashSessionError] = useState("");
-  const [openingCashSession, setOpeningCashSession] = useState(false);
   const cashRequiredBlocked = cashSessionChecked && !cashSessionOpen;
   const cashRequiredLoading = !cashSessionChecked;
 
@@ -121,24 +121,6 @@ export function TouchSalePage() {
       setCashSessionChecked(true);
     }
   }, [token, user]);
-
-  const openAdminCashSession = useCallback(async () => {
-    if (!token || user?.role !== "admin" || openingCashSession) return;
-    setErr("");
-    setOpeningCashSession(true);
-    try {
-      const sessions = await openSaleCashSession(token, user);
-      setCashSessions(sessions);
-      setCashSessionId(sessions[0].id);
-      setCashSessionOpen(true);
-      setCashSessionChecked(true);
-      setCashSessionError("");
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "No se pudo abrir la caja administrativa.");
-    } finally {
-      setOpeningCashSession(false);
-    }
-  }, [openingCashSession, token, user]);
 
   const showToast = useCallback((message: string, kind: Toast["kind"]) => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -516,6 +498,10 @@ export function TouchSalePage() {
       }
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Error");
+      if (e instanceof ApiError && e.code === "CASH_SESSION_REQUIRED") {
+        setCheckoutOpen(false);
+        void refreshCashSession();
+      }
     } finally {
       setBusy(false);
     }
@@ -882,29 +868,14 @@ export function TouchSalePage() {
           <p className="text-sm font-bold text-pf-text">Verificando caja abierta…</p>
           <p className="mt-1 text-sm text-pf-muted">Un momento antes de iniciar la venta táctil.</p>
         </div>
-      ) : cashRequiredBlocked ? (
-        <div className="rounded-xl border border-pf-warning-soft bg-pf-warning-soft p-6 shadow-sm">
-          <div className="mx-auto max-w-xl text-center">
-            <p className="text-lg font-black text-pf-text">{cashSessionError ? "No se pudo verificar la caja" : "Caja requerida"}</p>
-            <p className="mt-2 text-sm leading-6 text-pf-text-secondary">
-              {cashSessionError ? `Intente verificar nuevamente. ${cashSessionError}` : "Para usar venta táctil debe haber una caja abierta. Así cada entrada o salida de dinero queda registrada en una caja."}
-            </p>
-            <div className="mt-5 flex flex-col justify-center gap-2 sm:flex-row">
-              {user?.role === "admin" && !cashSessionError && (
-                <Button type="button" className="min-h-12" disabled={openingCashSession} onClick={() => void openAdminCashSession()}>
-                  {openingCashSession ? "Verificando caja…" : `Abrir mi caja con ${formatMoney(sym, 0)}`}
-                </Button>
-              )}
-              <Button type="button" className="min-h-12" onClick={() => navigate("/caja")}>
-                {user?.role === "admin" ? "Ir al módulo de caja" : "Abrir caja"}
-              </Button>
-              <Button type="button" variant="secondary" className="min-h-12" onClick={refreshCashSession}>
-                Ya abrí caja, verificar
-              </Button>
-            </div>
-            {err && <p className="mt-3 text-sm font-semibold text-pf-danger" role="alert">{err}</p>}
-          </div>
-        </div>
+      ) : cashRequiredBlocked && token ? (
+        <SaleCashOpening
+          token={token}
+          symbol={sym}
+          error={cashSessionError}
+          retry={refreshCashSession}
+          onOpened={() => void refreshCashSession()}
+        />
       ) : null}
 
       {cashRequiredLoading || cashRequiredBlocked ? null : (

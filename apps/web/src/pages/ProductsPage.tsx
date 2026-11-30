@@ -365,7 +365,7 @@ export function ProductsPage() {
       price4: form.price4 === "" ? null : Number(form.price4),
       cost: Number(form.cost),
       taxPercent: Number(form.taxPercent),
-      stock: Number(form.stock),
+      stock: !editing || Number(form.stock) !== editing.stock ? Number(form.stock) : undefined,
       minStock: Number(form.minStock),
       category: form.category || undefined,
       barcode: form.barcode || undefined,

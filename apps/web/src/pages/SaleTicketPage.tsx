@@ -202,6 +202,7 @@ export function SaleTicketPage() {
         </div>
         <div className="space-y-0.5 mb-3">
           <p>CLIENTE: {sale.customer?.name ?? "Consumidor final"}</p>
+          {sale.customer?.taxId?.trim() && <p>RTN: {sale.customer.taxId.trim()}</p>}
           {sale.sellerName ? <p>VENDEDOR: {sale.sellerName}</p> : null}
           <p>TÉRMINOS: {sale.terms}</p>
           <p>ESTADO: {sale.total - sale.paid <= 0 ? "PAGADA" : "PENDIENTE"}</p>

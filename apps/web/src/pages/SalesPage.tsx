@@ -278,7 +278,7 @@ export function SalesPage() {
               ref={searchRef}
               value={searchQ}
               onChange={(e) => setSearchQ(e.target.value)}
-              placeholder="Nombre o N° de factura…"
+              placeholder="Cliente, RTN o N° de factura…"
               autoComplete="off"
             />
           </div>

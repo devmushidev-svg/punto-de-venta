@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import {
   forwardRef,
   useEffect,
+  useId,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
   type ReactNode,
@@ -199,6 +200,7 @@ export function Modal({
   /** Si se define, sustituye el ancho por defecto (p. ej. sm:max-w-5xl). */
   maxWidthClass?: string;
 }) {
+  const titleId = useId();
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
@@ -224,11 +226,11 @@ export function Modal({
       <div
         role="dialog"
         aria-modal
-        aria-labelledby="modal-title"
+        aria-labelledby={titleId}
         className={`relative z-10 max-h-[90vh] w-full overflow-y-auto rounded-t-3xl border border-[var(--pf-glass-border)] bg-[color:var(--pf-surface-overlay)] shadow-[var(--pf-shadow-warm-xl)] backdrop-blur-xl sm:rounded-2xl md:border-pf-border md:bg-pf-surface-elevated md:backdrop-blur-none md:shadow-xl ${widthCls}`}
       >
         <div className="sticky top-0 flex items-center justify-between gap-3 border-b border-pf-border-soft bg-pf-surface-elevated px-4 py-3">
-          <h2 id="modal-title" className="min-w-0 flex-1 break-words text-lg font-semibold text-pf-text">
+          <h2 id={titleId} className="min-w-0 flex-1 break-words text-lg font-semibold text-pf-text">
             {title}
           </h2>
           <button

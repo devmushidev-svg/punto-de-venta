@@ -30,17 +30,11 @@ export const ALL_PERMISSION_KEYS: PermissionKey[] = [
   PERMISSION_KEYS.SALES_DELETE,
 ];
 
-const DEFAULT_AR_AP_PURCHASES: PermissionKey[] = [
-  PERMISSION_KEYS.ACCOUNTS_RECEIVABLE,
-  PERMISSION_KEYS.ACCOUNTS_PAYABLE,
-  PERMISSION_KEYS.PURCHASES_RECORD,
-];
-
 /** Permisos que incluye cada rol sin JSON extra (admin no usa esta lista en runtime: siempre todo). */
 export const ROLE_DEFAULT_PERMISSIONS: Record<string, PermissionKey[]> = {
   admin: [],
-  vendedor: [PERMISSION_KEYS.REPORTS_VIEW, PERMISSION_KEYS.INVENTORY_TRANSFERS, ...DEFAULT_AR_AP_PURCHASES],
-  cajero: [...DEFAULT_AR_AP_PURCHASES],
+  vendedor: [PERMISSION_KEYS.REPORTS_VIEW, PERMISSION_KEYS.INVENTORY_TRANSFERS],
+  cajero: [],
 };
 
 export type PermissionsPayload = { allow?: string[]; deny?: string[] };

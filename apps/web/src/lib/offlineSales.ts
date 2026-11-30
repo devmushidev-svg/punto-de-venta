@@ -1,6 +1,6 @@
 // Offline real para ventas: si no hay internet, la venta se guarda en IndexedDB y se reenvía
 // al reconectar. El servidor deduplica por `clientRef` (idempotencia), así que un reenvío nunca duplica.
-import { getApiBase, getSessionToken } from "../api/client";
+import { ApiError, getApiBase, getSessionToken } from "../api/client";
 import { classifyDrainStatus, isOfflineError } from "./offlineSalesPolicy";
 
 export { isOfflineError } from "./offlineSalesPolicy";
@@ -119,7 +119,8 @@ export async function submitSale<T>(
     return { offline: true, sale: { id: `offline:${clientRef}`, invoiceNumber: null, _offline: true } };
   }
   if (result.status >= 200 && result.status < 300) return { offline: false, sale: result.data as T };
-  throw new Error(errMsg(result.data, result.status));
+  const code = (result.data as { code?: string } | null)?.code;
+  throw new ApiError(errMsg(result.data, result.status), result.status, code);
 }
 
 export async function outboxStatus(session: SaleSession) {

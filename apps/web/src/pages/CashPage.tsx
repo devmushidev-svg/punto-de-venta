@@ -6,7 +6,6 @@ import {
   ChevronLeft,
   ChevronRight,
   DoorClosed,
-  DoorOpen,
   Printer,
   RefreshCw,
   Wallet,
@@ -16,6 +15,7 @@ import { Link } from "react-router-dom";
 import { hasPermission, PERMISSION_KEYS } from "../lib/permissions";
 import { apiDownload, apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
+import { CashOpeningForm } from "../components/CashOpeningForm";
 import { Button, Field, Input, Select } from "../components/ui";
 import { formatDate, formatMoney, formatTimeOnly } from "../lib/format";
 import "./cash-workspace.css";
@@ -223,50 +223,30 @@ function CurrentCash({
   const [task, setTask] = useState<"overview" | "movement" | "close">(
     "overview",
   );
-  const [opening, setOpening] = useState("0");
   const [closing, setClosing] = useState("");
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [notice, setNotice] = useState("");
   const session = diary?.session;
-  async function submitSession(action: "open" | "close") {
-    if (!token || busy) return;
-    const amount = action === "open" ? opening : closing;
-    if (!validMoney(amount)) {
+  async function closeSession() {
+    if (!token || !session || busy) return;
+    if (!validMoney(closing)) {
       setErr("Ingrese un monto válido, igual o mayor que cero.");
       return;
     }
-    if (action === "close" && !session) return;
     setBusy(true);
     setErr("");
     setNotice("");
     try {
-      await apiFetch(
-        action === "open"
-          ? "/api/cash-sessions/open"
-          : `/api/cash-sessions/${session!.id}/close`,
-        {
-          method: "POST",
-          token,
-          body: JSON.stringify(
-            action === "open"
-              ? { openingCash: Number(amount) }
-              : {
-                  closingCash: Number(amount),
-                  notes: notes.trim() || undefined,
-                },
-          ),
-        },
-      );
-      setNotice(
-        action === "open"
-          ? "Caja abierta. Ya puede empezar a vender."
-          : "Caja cerrada. El resumen quedó disponible en el diario digital.",
-      );
+      await apiFetch(`/api/cash-sessions/${session.id}/close`, {
+        method: "POST",
+        token,
+        body: JSON.stringify({ closingCash: Number(closing), notes: notes.trim() || undefined }),
+      });
+      setNotice("Caja cerrada. El resumen quedó disponible en el diario digital.");
       setClosing("");
       setNotes("");
-      setOpening("0");
       setTask("overview");
       refresh();
     } catch (e) {
@@ -314,48 +294,17 @@ function CurrentCash({
                 Las ventas y los movimientos se irán sumando a su turno.
               </p>
             </div>
-            <form
-              className="cash-opening-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void submitSession("open");
-              }}
-            >
-              <Field label={`Efectivo inicial (${sym})`}>
-                <Input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  inputMode="decimal"
-                  value={opening}
-                  onChange={(e) => setOpening(e.target.value)}
-                  onFocus={(e) => e.target.select()}
-                  required
-                  aria-describedby="cash-opening-help"
-                  className="cash-money-input"
-                />
-              </Field>
-              <p id="cash-opening-help">
-                Si empieza sin efectivo, deje el monto en 0.
-              </p>
-              {err && (
-                <p className="cash-error" role="alert">
-                  {err}
-                </p>
-              )}
-              <Button
-                type="submit"
-                className="cash-primary"
-                disabled={busy || !validMoney(opening)}
-              >
-                <DoorOpen size={18} aria-hidden />
-                {busy ? "Abriendo caja…" : "Abrir caja"}
-                <ArrowRight size={18} aria-hidden />
-              </Button>
-              <span className="cash-form-footnote">
-                Abre un turno a su nombre.
-              </span>
-            </form>
+            {token && (
+              <CashOpeningForm
+                token={token}
+                symbol={sym}
+                className="cash-opening-form"
+                onOpened={() => {
+                  setNotice("Caja abierta. Ya puede empezar a vender.");
+                  refresh();
+                }}
+              />
+            )}
           </section>
           <div className="cash-next">
             <div>
@@ -451,7 +400,7 @@ function CurrentCash({
                 className="cash-close-form"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  void submitSession("close");
+                  void closeSession();
                 }}
               >
                 <Field label={`Efectivo que contaste (${sym})`}>

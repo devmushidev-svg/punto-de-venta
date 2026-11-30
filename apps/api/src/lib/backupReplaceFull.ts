@@ -104,6 +104,8 @@ export async function restoreOrganizationFromBackupPayload(
         passwordHash,
         permissionsJson: typeof u.permissionsJson === "string" ? u.permissionsJson : JSON.stringify(u.permissionsJson ?? {}),
         permissionsRev: Math.trunc(Number(u.permissionsRev)) || 0,
+        rememberedOpeningCash: typeof u.rememberedOpeningCash === "number" && Number.isFinite(u.rememberedOpeningCash) &&
+          u.rememberedOpeningCash >= 0 ? u.rememberedOpeningCash : null,
         createdAt: u.createdAt ? d(u.createdAt) : undefined,
       },
     });

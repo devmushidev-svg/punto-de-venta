@@ -12,6 +12,7 @@ export type ProductMovementRow = {
 
 const TYPE_LABELS: Record<string, string> = {
   VENTA: "Venta",
+  VENTA_ELIMINADA: "Devolución por venta eliminada",
   COMPRA: "Compra / ingreso",
   TRASLADO_ENVIO: "Traslado (envío)",
   TRASLADO_RECEPCION: "Traslado (recepción)",
@@ -43,6 +44,9 @@ export async function getProductMovements(
             invoiceNumber: true,
             saleDate: true,
             organizationId: true,
+            deletedAt: true,
+            deletedReason: true,
+            deletedBy: { select: { displayName: true } },
             user: { select: { displayName: true } },
           },
         },
@@ -108,15 +112,28 @@ export async function getProductMovements(
     const pt = sl.product.productType;
     if (pt === "SERVICIO" || pt === "KIT") continue;
     const type = "VENTA";
+    const ref = String(sl.sale.invoiceNumber ?? sl.saleId);
     movements.push({
       at: sl.sale.saleDate.toISOString(),
       type,
       typeLabel: TYPE_LABELS[type],
       qtyDelta: -sl.qty,
-      ref: String(sl.sale.invoiceNumber ?? sl.saleId),
-      detail: `Factura ${sl.sale.invoiceNumber ?? sl.saleId}`,
+      ref,
+      detail: `Factura ${ref}`,
       userName: sl.sale.user.displayName,
     });
+    if (sl.sale.deletedAt) {
+      const reversalType = "VENTA_ELIMINADA";
+      movements.push({
+        at: sl.sale.deletedAt.toISOString(),
+        type: reversalType,
+        typeLabel: TYPE_LABELS[reversalType],
+        qtyDelta: sl.qty,
+        ref,
+        detail: sl.sale.deletedReason ?? `Eliminación de factura ${ref}`,
+        userName: sl.sale.deletedBy?.displayName ?? null,
+      });
+    }
   }
 
   for (const pl of purchaseLines) {
