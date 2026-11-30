@@ -18,6 +18,9 @@ export function extractRoutes(source) {
     else if (/^requirePermission\(/.test(rest)) {
       const k = rest.match(/^requirePermission\(\s*([\s\S]*?)\s*\)\s*,/);
       guard = "perm:" + (k ? k[1].replace(/PERMISSION_KEYS\./g, "").replace(/\s+/g, " ").trim() : "?");
+    } else if (/^requireAnyPermission\(/.test(rest)) {
+      const k = rest.match(/^requireAnyPermission\(\s*([\s\S]*?)\s*\)\s*,/);
+      guard = "anyperm:" + (k ? k[1].replace(/PERMISSION_KEYS\./g, "").replace(/\s+/g, " ").trim() : "?");
     } else guard = base === "api" ? "auth" : "public";
     routes[`${method.toUpperCase()} ${base === "api" ? "/api" : ""}${path}`] = guard;
   }

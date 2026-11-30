@@ -12,6 +12,10 @@ export const PERMISSION_KEYS = {
   SALES_PRICE_OVERRIDE: "sales.price_override",
   /** Eliminar una venta. Ningun rol lo trae por defecto; queda bitacora de quien la elimino. */
   SALES_DELETE: "sales.delete",
+  /** Crear y editar productos (precios, existencia). Borrar sigue siendo administrador. */
+  PRODUCTS_EDIT: "products.edit",
+  /** Registrar gastos (sin crear libros ni categorias). */
+  EXPENSES_RECORD: "expenses.record",
 } as const;
 
 export type PermissionKey = (typeof PERMISSION_KEYS)[keyof typeof PERMISSION_KEYS];
@@ -27,6 +31,8 @@ export const ALL_PERMISSION_KEYS: PermissionKey[] = [
   PERMISSION_KEYS.PAYROLL_VIEW,
   PERMISSION_KEYS.SALES_PRICE_OVERRIDE,
   PERMISSION_KEYS.SALES_DELETE,
+  PERMISSION_KEYS.PRODUCTS_EDIT,
+  PERMISSION_KEYS.EXPENSES_RECORD,
 ];
 
 export const PERMISSION_LABELS: Record<PermissionKey, string> = {
@@ -45,6 +51,8 @@ export const PERMISSION_LABELS: Record<PermissionKey, string> = {
     "Vender a precio distinto del catálogo o aplicar descuentos",
   [PERMISSION_KEYS.SALES_DELETE]:
     "Eliminar ventas. La venta deja de contar en reportes y caja, pero queda registrada con el motivo y quién la eliminó",
+  [PERMISSION_KEYS.PRODUCTS_EDIT]: "Crear y editar productos: precios, existencia y datos. Borrar productos sigue siendo administrador",
+  [PERMISSION_KEYS.EXPENSES_RECORD]: "Registrar gastos. Crear libros y categorías de gastos sigue siendo administrador",
 };
 
 /** Baseline por rol (admin se ignora: tiene todo). */

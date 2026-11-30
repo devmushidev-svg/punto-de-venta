@@ -1,15 +1,17 @@
-import { ChevronDown, Pencil, UserPlus } from "lucide-react";
+import { Check, Pencil, UserPlus, X } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Navigate } from "react-router-dom";
 import { apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
-import { Button, Card, Field, Input, Modal, Select } from "../components/ui";
+import { Button, Card, Field, Input, Modal } from "../components/ui";
 import { formatDate } from "../lib/format";
 import {
   ALL_PERMISSION_KEYS,
   effectivePermission,
   parsePermissionsJson,
+  PERMISSION_KEYS,
   PERMISSION_LABELS,
+  ROLE_DEFAULT_PERMISSIONS,
   serializePermissionsPayload,
   togglePermission,
   type PermissionKey,
@@ -26,13 +28,76 @@ type UserRow = {
 };
 
 const ROLES = [
-  { id: "cajero", label: "Cajero", desc: "Registra ventas y opera su caja." },
-  { id: "vendedor", label: "Vendedor", desc: "Opera ventas y caja, consulta reportes y gestiona traslados." },
-  { id: "admin", label: "Administrador", desc: "Tiene acceso completo, incluidos usuarios y configuración." },
+  { id: "cajero", label: "Cajero", desc: "Vende y maneja su caja." },
+  { id: "vendedor", label: "Vendedor", desc: "Cajero que además ve reportes y hace traslados." },
+  { id: "admin", label: "Administrador", desc: "Acceso completo." },
 ];
 
+/** Lo que todo usuario puede hacer, sin depender de permisos. */
+const ALWAYS_CAN = "Vender, cotizar, ver ventas y clientes, y abrir y cerrar su caja.";
+
+/** Lo que nunca se concede fuera del rol administrador. */
+const ADMIN_ONLY = "Editar facturas o su fecha, borrar productos, planillas, usuarios y configuración.";
+
+const SHORT_LABELS: Record<PermissionKey, string> = {
+  [PERMISSION_KEYS.SALES_PRICE_OVERRIDE]: "Cambiar precios y dar descuentos",
+  [PERMISSION_KEYS.SALES_DELETE]: "Eliminar ventas",
+  [PERMISSION_KEYS.PRODUCTS_EDIT]: "Crear y editar productos",
+  [PERMISSION_KEYS.PURCHASES_RECORD]: "Registrar compras",
+  [PERMISSION_KEYS.PURCHASES_VIEW]: "Ver compras",
+  [PERMISSION_KEYS.INVENTORY_TRANSFERS]: "Traslados entre bodegas",
+  [PERMISSION_KEYS.EXPENSES_RECORD]: "Registrar gastos",
+  [PERMISSION_KEYS.EXPENSES_VIEW]: "Ver gastos",
+  [PERMISSION_KEYS.ACCOUNTS_RECEIVABLE]: "Cuentas por cobrar",
+  [PERMISSION_KEYS.ACCOUNTS_PAYABLE]: "Cuentas por pagar",
+  [PERMISSION_KEYS.REPORTS_VIEW]: "Ver reportes",
+  [PERMISSION_KEYS.PAYROLL_VIEW]: "Ver planillas",
+};
+
+const PERMISSION_GROUPS: { title: string; keys: PermissionKey[] }[] = [
+  { title: "Ventas", keys: [PERMISSION_KEYS.SALES_PRICE_OVERRIDE, PERMISSION_KEYS.SALES_DELETE] },
+  {
+    title: "Inventario",
+    keys: [PERMISSION_KEYS.PRODUCTS_EDIT, PERMISSION_KEYS.PURCHASES_RECORD, PERMISSION_KEYS.PURCHASES_VIEW, PERMISSION_KEYS.INVENTORY_TRANSFERS],
+  },
+  {
+    title: "Dinero",
+    keys: [PERMISSION_KEYS.EXPENSES_RECORD, PERMISSION_KEYS.EXPENSES_VIEW, PERMISSION_KEYS.ACCOUNTS_RECEIVABLE, PERMISSION_KEYS.ACCOUNTS_PAYABLE],
+  },
+  { title: "Consultas", keys: [PERMISSION_KEYS.REPORTS_VIEW, PERMISSION_KEYS.PAYROLL_VIEW] },
+];
+
+type PermTemplate = { role: string; allow: PermissionKey[]; deny: PermissionKey[] };
+
+/** Plantilla por empresa: el siguiente usuario nuevo arranca con el rol y permisos del último creado. */
+const templateKey = (orgId: string) => `pf_user_template_${orgId}`;
+
+function readTemplate(orgId: string): PermTemplate | null {
+  try {
+    const t = JSON.parse(localStorage.getItem(templateKey(orgId)) ?? "null") as PermTemplate | null;
+    if (!t || !ROLES.some((r) => r.id === t.role)) return null;
+    const known = (keys: unknown) => (Array.isArray(keys) ? keys.filter((k): k is PermissionKey => ALL_PERMISSION_KEYS.includes(k)) : []);
+    return { role: t.role, allow: known(t.allow), deny: known(t.deny) };
+  } catch {
+    return null;
+  }
+}
+
+function grantedKeys(role: string, allow: PermissionKey[], deny: PermissionKey[]): PermissionKey[] {
+  return ALL_PERMISSION_KEYS.filter((key) => effectivePermission(role, allow, deny, key));
+}
+
+/** Permisos concedidos fuera de lo que trae el rol, para mostrarlos en la lista. */
+function extraKeys(row: UserRow): PermissionKey[] {
+  if (row.role === "admin") return [];
+  const p = parsePermissionsJson(row.permissionsJson);
+  const base = new Set(ROLE_DEFAULT_PERMISSIONS[row.role] ?? []);
+  return grantedKeys(row.role, p.allow, p.deny).filter((key) => !base.has(key));
+}
+
 export function UsersPage() {
-  const { token, user, refreshMe } = useAuth();
+  const { token, user, organization, refreshMe } = useAuth();
+  const orgId = organization?.id ?? "";
   const [list, setList] = useState<UserRow[]>([]);
   const [modal, setModal] = useState<"new" | "edit" | null>(null);
   const [editing, setEditing] = useState<UserRow | null>(null);
@@ -47,6 +112,7 @@ export function UsersPage() {
   const [listState, setListState] = useState<"loading" | "ready" | "error">("loading");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [fromTemplate, setFromTemplate] = useState(false);
 
   const load = useCallback(() => {
     if (!token || user?.role !== "admin") return;
@@ -73,10 +139,12 @@ export function UsersPage() {
     setUsername("");
     setPassword("");
     setDisplayName("");
-    setRole("cajero");
+    const template = readTemplate(orgId);
+    setRole(template?.role ?? "cajero");
     setActive(true);
-    setPermAllow([]);
-    setPermDeny([]);
+    setPermAllow(template?.allow ?? []);
+    setPermDeny(template?.deny ?? []);
+    setFromTemplate(Boolean(template));
     setErr("");
     setModal("new");
   }
@@ -92,6 +160,7 @@ export function UsersPage() {
     const p = parsePermissionsJson(u.permissionsJson);
     setPermAllow(p.allow);
     setPermDeny(p.deny);
+    setFromTemplate(false);
     setErr("");
     setModal("edit");
   }
@@ -116,6 +185,7 @@ export function UsersPage() {
           }),
           token,
         });
+        localStorage.setItem(templateKey(orgId), JSON.stringify({ role, allow: permAllow, deny: permDeny } satisfies PermTemplate));
       } else if (editing) {
         const body: Record<string, unknown> = { displayName, role, active, permissionsJson };
         if (password) body.password = password;
@@ -164,7 +234,12 @@ export function UsersPage() {
               <tr key={u.id} className="border-b border-pf-border/90 transition hover:bg-pf-surface">
                 <td className="p-3 font-mono">{u.username}</td>
                 <td className="p-3">{u.displayName}</td>
-                <td className="p-3 capitalize">{ROLES.find((option) => option.id === u.role)?.label ?? u.role}</td>
+                <td className="p-3">
+                  {ROLES.find((option) => option.id === u.role)?.label ?? u.role}
+                  {extraKeys(u).length > 0 && (
+                    <span className="block text-xs text-pf-muted">+ {extraKeys(u).map((key) => SHORT_LABELS[key]).join(", ")}</span>
+                  )}
+                </td>
                 <td className="p-3">{u.active ? "Activo" : "Inactivo"}</td>
                 <td className="p-3 whitespace-nowrap text-pf-muted">{formatDate(u.createdAt)}</td>
                 <td className="p-3">
@@ -198,16 +273,6 @@ export function UsersPage() {
         maxWidthClass="sm:max-w-lg"
       >
         <form className="space-y-4" onSubmit={save}>
-          <div className="rounded-lg border border-pf-border bg-pf-surface-soft p-3">
-            <Field label="Rol">
-              <Select value={role} onChange={(event) => setRole(event.target.value)} aria-describedby="user-role-description">
-                {ROLES.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
-              </Select>
-            </Field>
-            <p id="user-role-description" className="mt-2 text-sm text-pf-text-secondary">
-              {ROLES.find((option) => option.id === role)?.desc}
-            </p>
-          </div>
           {modal === "new" ? (
             <Field label="Usuario">
               <Input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off" required />
@@ -230,30 +295,73 @@ export function UsersPage() {
               required={modal === "new"}
             />
           </Field>
-          {role !== "admin" && (
-            <details className="group rounded-lg border border-pf-border">
-              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-sm font-semibold text-pf-text [&::-webkit-details-marker]:hidden">
-                Personalizar permisos
-                <ChevronDown className="size-4 shrink-0 text-pf-muted group-open:rotate-180" aria-hidden />
-              </summary>
-              <div className="space-y-1 border-t border-pf-border px-3 py-2">
-                {ALL_PERMISSION_KEYS.map((key) => (
-                  <label key={key} className="flex min-h-9 cursor-pointer items-start gap-2 py-2 text-sm">
+          <fieldset>
+            <legend className="mb-2 text-sm font-semibold text-pf-text">Rol</legend>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {ROLES.map((option) => (
+                <label
+                  key={option.id}
+                  className={`flex cursor-pointer flex-col gap-0.5 rounded-lg border p-3 transition ${
+                    role === option.id ? "border-pf-primary bg-pf-primary/5 ring-1 ring-pf-primary" : "border-pf-border hover:bg-pf-surface"
+                  }`}
+                >
+                  <span className="flex items-center gap-2 text-sm font-semibold text-pf-text">
                     <input
-                      type="checkbox"
-                      className="mt-0.5 size-4 shrink-0 accent-pf-primary"
-                      checked={effectivePermission(role, permAllow, permDeny, key)}
-                      onChange={(event) => {
-                        const next = togglePermission(role, permAllow, permDeny, key, event.target.checked);
-                        setPermAllow(next.allow);
-                        setPermDeny(next.deny);
-                      }}
+                      type="radio"
+                      name="user-role"
+                      value={option.id}
+                      checked={role === option.id}
+                      onChange={() => setRole(option.id)}
+                      className="size-4 accent-pf-primary"
                     />
-                    <span>{PERMISSION_LABELS[key]}</span>
-                  </label>
+                    {option.label}
+                  </span>
+                  <span className="pl-6 text-xs text-pf-text-secondary">{option.desc}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {role === "admin" ? (
+            <p className="rounded-lg bg-pf-surface-soft p-3 text-sm text-pf-text-secondary">
+              Puede hacer todo: editar y eliminar facturas, precios, productos, compras, gastos, reportes, usuarios y configuración.
+            </p>
+          ) : (
+            <fieldset className="space-y-3 rounded-lg border border-pf-border p-3">
+              <legend className="px-1 text-sm font-semibold text-pf-text">Qué más puede hacer</legend>
+              {fromTemplate ? (
+                <p className="text-xs text-pf-text-secondary">Marcado igual que el último usuario que creó. Cámbielo si este es distinto.</p>
+              ) : null}
+              <p className="flex items-start gap-1.5 text-sm text-pf-text-secondary">
+                <Check className="mt-0.5 size-3.5 shrink-0 text-pf-success" strokeWidth={2.5} aria-hidden />
+                <span><span className="font-medium text-pf-text">Siempre:</span> {ALWAYS_CAN}</span>
+              </p>
+              <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
+                {PERMISSION_GROUPS.map((group) => (
+                  <div key={group.title}>
+                    <p className="mb-1 text-xs font-semibold text-pf-text-tertiary">{group.title}</p>
+                    {group.keys.map((key) => (
+                      <label key={key} title={PERMISSION_LABELS[key]} className="flex min-h-9 cursor-pointer items-center gap-2 text-sm text-pf-text">
+                        <input
+                          type="checkbox"
+                          className="size-4 shrink-0 accent-pf-primary"
+                          checked={effectivePermission(role, permAllow, permDeny, key)}
+                          onChange={(event) => {
+                            const next = togglePermission(role, permAllow, permDeny, key, event.target.checked);
+                            setPermAllow(next.allow);
+                            setPermDeny(next.deny);
+                          }}
+                        />
+                        {SHORT_LABELS[key]}
+                      </label>
+                    ))}
+                  </div>
                 ))}
               </div>
-            </details>
+              <p className="flex items-start gap-1.5 text-sm text-pf-text-secondary">
+                <X className="mt-0.5 size-3.5 shrink-0 text-pf-danger" strokeWidth={2.5} aria-hidden />
+                <span><span className="font-medium text-pf-text">Solo administrador:</span> {ADMIN_ONLY}</span>
+              </p>
+            </fieldset>
           )}
           <label className="flex items-center gap-2 cursor-pointer">
             <input

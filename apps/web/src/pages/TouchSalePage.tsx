@@ -544,7 +544,7 @@ export function TouchSalePage() {
       <div>
         <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
           <span className="text-[11px] font-semibold text-pf-text-tertiary">Fecha</span>
-          <Button
+          {user?.role === "admin" && <Button
             type="button"
             variant="ghost"
             className="h-7 min-h-0 shrink-0 gap-1 px-2 py-0 text-[11px] font-semibold text-pf-primary"
@@ -556,7 +556,7 @@ export function TouchSalePage() {
           >
             <CalendarClock className="h-3 w-3 shrink-0" strokeWidth={2} aria-hidden />
             Editar fecha
-          </Button>
+          </Button>}
         </div>
         <div className="flex min-h-[2.25rem] items-center rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated px-3 text-sm font-semibold tabular-nums text-pf-text shadow-[var(--pf-control-shadow)]">
           {saleDateDisplayStr}

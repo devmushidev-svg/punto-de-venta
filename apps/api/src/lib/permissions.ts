@@ -13,6 +13,10 @@ export const PERMISSION_KEYS = {
   SALES_PRICE_OVERRIDE: "sales.price_override",
   /** Eliminar una venta. Ningun rol lo trae por defecto; queda bitacora de quien la elimino. */
   SALES_DELETE: "sales.delete",
+  /** Crear y editar productos (precios, existencia). Borrar sigue siendo administrador. */
+  PRODUCTS_EDIT: "products.edit",
+  /** Registrar gastos (sin crear libros ni categorias). */
+  EXPENSES_RECORD: "expenses.record",
 } as const;
 
 export type PermissionKey = (typeof PERMISSION_KEYS)[keyof typeof PERMISSION_KEYS];
@@ -28,6 +32,8 @@ export const ALL_PERMISSION_KEYS: PermissionKey[] = [
   PERMISSION_KEYS.PAYROLL_VIEW,
   PERMISSION_KEYS.SALES_PRICE_OVERRIDE,
   PERMISSION_KEYS.SALES_DELETE,
+  PERMISSION_KEYS.PRODUCTS_EDIT,
+  PERMISSION_KEYS.EXPENSES_RECORD,
 ];
 
 /** Permisos que incluye cada rol sin JSON extra (admin no usa esta lista en runtime: siempre todo). */

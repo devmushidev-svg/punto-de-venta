@@ -2,6 +2,7 @@ import { FilterX, History, PackagePlus, PackageSearch, Pencil, Plus, Printer, Re
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiDownload, apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
+import { hasPermission, PERMISSION_KEYS } from "../lib/permissions";
 import { Button, Card, EmptyState, Field, Input, Modal, PaginationBar, Select, Textarea } from "../components/ui";
 import { formatDateOnly, formatMoney } from "../lib/format";
 import { parseVolumePricesJson } from "../lib/volumePrice";
@@ -78,6 +79,8 @@ export function ProductsPage() {
   const { token, user, organization } = useAuth();
   const sym = organization?.currencySymbol ?? "L";
   const admin = user?.role === "admin";
+  /** Crear y editar productos: admin o permiso products.edit. Etiquetas, bodegas y borrar siguen siendo de admin. */
+  const canEditProducts = hasPermission(user, PERMISSION_KEYS.PRODUCTS_EDIT);
   const [q, setQ] = useState("");
   const [stockFilter, setStockFilter] = useState<"" | "with" | "without" | "low">("");
   const [supplierId, setSupplierId] = useState("");
@@ -526,7 +529,7 @@ export function ProductsPage() {
               Etiquetas{labelSelectedCount ? ` (${labelSelectedCount})` : ""}
             </Button>
           ) : null}
-          {admin ? (
+          {canEditProducts ? (
             <Button type="button" onClick={openNew} className="min-h-10 w-full justify-self-stretch sm:w-auto sm:shrink-0">
               <PackagePlus className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
               Nuevo producto
@@ -589,7 +592,7 @@ export function ProductsPage() {
                   <FilterX className="h-4 w-4" strokeWidth={2} aria-hidden />
                   Limpiar filtros
                 </Button>
-              ) : admin ? (
+              ) : canEditProducts ? (
                 <Button type="button" onClick={openNew}>
                   <PackagePlus className="h-4 w-4" strokeWidth={2} aria-hidden />
                   Nuevo producto
@@ -670,7 +673,7 @@ export function ProductsPage() {
                       <History className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
                       Movimientos
                     </Button>
-                    {admin ? (
+                    {canEditProducts ? (
                       <Button
                         type="button"
                         variant="ghost"
@@ -732,7 +735,7 @@ export function ProductsPage() {
                 <th className="p-2 font-semibold">Tipo</th>
                 <th className="p-2 font-semibold">Granel</th>
                 <th className="p-2 w-24 font-semibold">Historial</th>
-                {admin ? <th className="p-2 w-20" /> : null}
+                {canEditProducts ? <th className="p-2 w-20" /> : null}
               </tr>
             </thead>
             <tbody className="pf-table-body">
@@ -790,7 +793,7 @@ export function ProductsPage() {
                       Mov.
                     </Button>
                   </td>
-                  {admin ? (
+                  {canEditProducts ? (
                     <td className="p-2">
                       <Button type="button" variant="ghost" className="min-h-0 py-1 px-2" onClick={() => openEdit(p)}>
                         <Pencil className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
