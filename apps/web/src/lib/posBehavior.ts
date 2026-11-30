@@ -15,6 +15,8 @@ export type PosBehavior = {
   requireAdminPasswordForSaleChanges: boolean;
   returnsRequireInvoice: boolean;
   autoPrintImmediateSale: boolean;
+  /** Caja compartida: no deja cobrar sin elegir quién atendió. */
+  requireSeller: boolean;
 };
 
 export const DEFAULT_POS_BEHAVIOR: PosBehavior = {
@@ -32,6 +34,7 @@ export const DEFAULT_POS_BEHAVIOR: PosBehavior = {
   requireAdminPasswordForSaleChanges: true,
   returnsRequireInvoice: true,
   autoPrintImmediateSale: false,
+  requireSeller: false,
 };
 
 export function parsePosBehavior(v: unknown): PosBehavior {
@@ -65,5 +68,6 @@ export function parsePosBehavior(v: unknown): PosBehavior {
     requireAdminPasswordForSaleChanges: o.requireAdminPasswordForSaleChanges !== false,
     returnsRequireInvoice: o.returnsRequireInvoice !== false,
     autoPrintImmediateSale: o.autoPrintImmediateSale === true,
+    requireSeller: o.requireSeller === true,
   };
 }

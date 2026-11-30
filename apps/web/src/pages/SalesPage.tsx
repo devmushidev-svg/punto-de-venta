@@ -68,6 +68,8 @@ export function SalesPage() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [customerId, setCustomerId] = useState("");
   const [termsFilter, setTermsFilter] = useState("");
+  const [sellerFilter, setSellerFilter] = useState("");
+  const [sellers, setSellers] = useState<{ id: string; name: string }[]>([]);
   const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
 
@@ -82,7 +84,7 @@ export function SalesPage() {
 
   const [colVis, setColVis] = useState<Record<SalesColKey, boolean>>(SALES_LIST_COL_DEFAULT);
   const [colsOpen, setColsOpen] = useState(false);
-  const hasFilters = Boolean(dateFrom || dateTo || debouncedQ.trim() || customerId || termsFilter);
+  const hasFilters = Boolean(dateFrom || dateTo || debouncedQ.trim() || customerId || termsFilter || sellerFilter);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQ(searchQ), 400);
@@ -98,6 +100,7 @@ export function SalesPage() {
       if (dateTo) params.set("to", dateTo);
       if (debouncedQ.trim()) params.set("q", debouncedQ.trim());
       if (customerId) params.set("customerId", customerId);
+      if (sellerFilter) params.set("seller", sellerFilter);
       if (termsFilter === "__credit__") params.set("termsGroup", "credit");
       else if (termsFilter === "__immediate__") params.set("termsGroup", "cash");
       else if (termsFilter) params.set("terms", termsFilter);
@@ -114,15 +117,18 @@ export function SalesPage() {
     } finally {
       setLoading(false);
     }
-  }, [token, dateFrom, dateTo, debouncedQ, customerId, termsFilter, page, pageSize]);
+  }, [token, dateFrom, dateTo, debouncedQ, customerId, termsFilter, sellerFilter, page, pageSize]);
 
   useEffect(() => {
     setPage(1);
-  }, [dateFrom, dateTo, debouncedQ, customerId, termsFilter]);
+  }, [dateFrom, dateTo, debouncedQ, customerId, termsFilter, sellerFilter]);
 
   useEffect(() => {
     if (!token) return;
     apiFetch<Customer[]>("/api/customers", { token }).then(setCustomers).catch(() => setCustomers([]));
+    apiFetch<{ sellers: { id: string; name: string }[] }>("/api/sellers", { token })
+      .then((r) => setSellers(r.sellers))
+      .catch(() => setSellers([]));
   }, [token]);
 
   useEffect(() => {
@@ -159,6 +165,7 @@ export function SalesPage() {
     setDebouncedQ("");
     setCustomerId("");
     setTermsFilter("");
+    setSellerFilter("");
   }
 
   function openSale(saleId: string) {
@@ -291,6 +298,18 @@ export function SalesPage() {
                   {c.name}
                 </option>
               ))}
+            </Select>
+          </label>
+          <label className="min-w-[140px] shrink-0 text-[11px] font-semibold text-pf-muted">
+            Vendedor
+            <Select className="mt-1 min-h-10" value={sellerFilter} onChange={(e) => setSellerFilter(e.target.value)}>
+              <option value="">Todos</option>
+              {sellers.map((s) => (
+                <option key={s.id} value={s.name}>
+                  {s.name}
+                </option>
+              ))}
+              <option value="__none__">Sin vendedor</option>
             </Select>
           </label>
           <label className="min-w-[130px] shrink-0 text-[11px] font-semibold text-pf-muted">

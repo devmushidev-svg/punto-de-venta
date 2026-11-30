@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
@@ -84,6 +84,7 @@ import { buildCashCloseReportHtml } from "./lib/cashCloseReportHtml.js";
 import { buildStockTransferPrintHtml } from "./lib/stockTransferPrintHtml.js";
 import { seedDemoData } from "./lib/demoSeeder.js";
 import { assertProductionConfig } from "./lib/productionConfig.js";
+import { SellerError, activeSellers, addSeller, normalizeSellerName, readSellers, removeSeller, renameSeller, summarizeBySeller, writeSellers, type Seller } from "./lib/sellers.js";
 import { AUDIT_ENTITY_LABELS, describeAuditEvent, ensureAuditTable, isAuditedRoute, loadAuditBefore, matchParams, writeAudit } from "./lib/audit.js";
 
 assertProductionConfig();
@@ -1800,6 +1801,8 @@ api.post("/sales", async (c) => {
     /** Clave de idempotencia para ventas reenviadas tras estar offline. */
     clientRef?: string;
     cashSessionId?: string | null;
+    /** Clave de un administrador que autoriza precio o descuento especial sin cerrar sesión. */
+    adminPassword?: string;
     lines: { productId: string; qty: number; unitPrice?: number; discountPercent?: number }[];
   }>();
   if (!Array.isArray(body.lines) || !body.lines.length) return c.json({ error: "Agregue líneas" }, 400);
@@ -1824,7 +1827,15 @@ api.post("/sales", async (c) => {
   const terms = normalizeSaleTerms(body.terms ?? "CONTADO");
   const priceTier = Math.min(4, Math.max(1, body.priceTier ?? 1));
   /** Apartarse del precio de catalogo o aplicar descuento exige `sales.price_override`; admin siempre puede. */
-  const canOverride = await jwtUserHasPermission(jwt, PERMISSION_KEYS.SALES_PRICE_OVERRIDE);
+  let canOverride = await jwtUserHasPermission(jwt, PERMISSION_KEYS.SALES_PRICE_OVERRIDE);
+  // Sin permiso propio, un administrador puede autorizarlo escribiendo su clave en la caja.
+  let priceApprovedBy: { id: string; name: string } | null = null;
+  if (!canOverride && typeof body.adminPassword === "string" && body.adminPassword) {
+    priceApprovedBy = await adminApprover(jwt.orgId, body.adminPassword);
+    if (!priceApprovedBy) return c.json({ error: "La clave de administrador no es correcta.", code: "ADMIN_PASSWORD_INVALID" }, 403);
+    canOverride = true;
+  }
+  const sellerName = normalizeSellerName(body.sellerName) || null;
   let saleDateResolved: Date;
   try {
     saleDateResolved = resolveSaleDate(parseClientSaleDate(body.saleDate), isAdminJwt(jwt));
@@ -1840,6 +1851,9 @@ api.post("/sales", async (c) => {
   const genPos = JSON.parse(stPos?.generalJson || "{}") as Record<string, unknown>;
   const posBeh = genPos.posBehavior as Record<string, unknown> | undefined;
   const allowOversell = posBeh?.warnOutOfStock === true;
+  if (posBeh?.requireSeller === true && !sellerName) {
+    return c.json({ error: "Elija el vendedor que atendió la venta.", code: "SELLER_REQUIRED" }, 400);
+  }
   const configuredSaleTerms =
     Array.isArray(posBeh?.allowedSaleTerms) && posBeh.allowedSaleTerms.length > 0
       ? posBeh.allowedSaleTerms.map((term) => normalizeSaleTerms(String(term))).filter((term) => (SALE_TERMS_VALUES as readonly string[]).includes(term))
@@ -1924,7 +1938,7 @@ api.post("/sales", async (c) => {
         invoiceNumber,
         terms,
         notes: body.notes,
-        sellerName: body.sellerName,
+        sellerName,
         priceTier,
         subtotal,
         tax,
@@ -1967,6 +1981,14 @@ api.post("/sales", async (c) => {
     return sale;
   });
 
+  if (priceApprovedBy) {
+    await writeAudit(jwt.orgId, priceApprovedBy.id, {
+      action: "Autorizó precio especial",
+      entityType: "venta",
+      entityId: result.id,
+      summary: `${priceApprovedBy.name} autorizó con su clave un precio o descuento especial en la venta ${result.invoiceNumber ?? result.id}`,
+    });
+  }
   return c.json(result, 201);
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
@@ -2001,6 +2023,116 @@ api.post("/sales", async (c) => {
   }
 });
 
+/** Devuelve el administrador activo dueño de esa clave, o null. Sirve para autorizar sin cerrar sesión. */
+async function adminApprover(orgId: string, password: unknown): Promise<{ id: string; name: string } | null> {
+  if (typeof password !== "string" || !password) return null;
+  const admins = await prisma.user.findMany({
+    where: { organizationId: orgId, role: "admin", active: true },
+    select: { id: true, displayName: true, username: true, passwordHash: true },
+  });
+  for (const admin of admins) {
+    if (await verifyPassword(password, admin.passwordHash)) return { id: admin.id, name: admin.displayName || admin.username };
+  }
+  return null;
+}
+
+// --- Vendedores (caja compartida: quién atendió cada venta) --------------------
+
+async function loadSellerList(orgId: string) {
+  const st = await prisma.organizationSettings.findUnique({ where: { organizationId: orgId }, select: { generalJson: true } });
+  return { generalJson: st?.generalJson ?? "{}", list: readSellers(st?.generalJson) };
+}
+
+async function saveSellerList(orgId: string, generalJson: string, list: Seller[]) {
+  const next = writeSellers(generalJson, list);
+  await prisma.organizationSettings.upsert({
+    where: { organizationId: orgId },
+    create: { organizationId: orgId, generalJson: next },
+    update: { generalJson: next },
+  });
+}
+
+/** Cambiar la lista: administrador, o cualquier usuario que escriba la clave de un administrador. */
+async function sellerEditor(jwt: JwtPayload, adminPassword: unknown): Promise<{ ok: true; authorizedBy: string | null } | { ok: false }> {
+  if (jwt.role === "admin") return { ok: true, authorizedBy: null };
+  const approver = await adminApprover(jwt.orgId, adminPassword);
+  return approver ? { ok: true, authorizedBy: approver.name } : { ok: false };
+}
+
+const sellerDenied = { error: "Pida al administrador que escriba su clave para cambiar los vendedores.", code: "ADMIN_PASSWORD_REQUIRED" };
+
+type SellerBody = { name?: string; adminPassword?: string };
+
+api.get("/sellers", async (c) => {
+  const { list } = await loadSellerList(c.get("jwt").orgId);
+  return c.json({ sellers: activeSellers(list) });
+});
+
+api.post("/sellers", async (c) => {
+  const jwt = c.get("jwt");
+  const body = await c.req.json<SellerBody>().catch((): SellerBody => ({}));
+  const editor = await sellerEditor(jwt, body.adminPassword);
+  if (!editor.ok) return c.json(sellerDenied, 403);
+  try {
+    const { generalJson, list } = await loadSellerList(jwt.orgId);
+    const r = addSeller(list, body.name, randomUUID());
+    await saveSellerList(jwt.orgId, generalJson, r.list);
+    return c.json({ seller: r.seller, sellers: activeSellers(r.list), authorizedBy: editor.authorizedBy }, 201);
+  } catch (e) {
+    if (e instanceof SellerError) return c.json({ error: e.message }, 400);
+    throw e;
+  }
+});
+
+api.patch("/sellers/:id", async (c) => {
+  const jwt = c.get("jwt");
+  const body = await c.req.json<SellerBody>().catch((): SellerBody => ({}));
+  const editor = await sellerEditor(jwt, body.adminPassword);
+  if (!editor.ok) return c.json(sellerDenied, 403);
+  try {
+    const { generalJson, list } = await loadSellerList(jwt.orgId);
+    const r = renameSeller(list, c.req.param("id"), body.name);
+    await saveSellerList(jwt.orgId, generalJson, r.list);
+    // Las ventas pasadas pasan al nombre nuevo, para que el reporte no lo cuente como dos personas.
+    if (r.oldName !== r.seller.name) {
+      await prisma.sale.updateMany({ where: { organizationId: jwt.orgId, sellerName: r.oldName }, data: { sellerName: r.seller.name } });
+    }
+    return c.json({ seller: r.seller, oldName: r.oldName, sellers: activeSellers(r.list), authorizedBy: editor.authorizedBy });
+  } catch (e) {
+    if (e instanceof SellerError) return c.json({ error: e.message }, 400);
+    throw e;
+  }
+});
+
+api.delete("/sellers/:id", async (c) => {
+  const jwt = c.get("jwt");
+  const body = await c.req.json<SellerBody>().catch((): SellerBody => ({}));
+  const editor = await sellerEditor(jwt, body.adminPassword);
+  if (!editor.ok) return c.json(sellerDenied, 403);
+  try {
+    const { generalJson, list } = await loadSellerList(jwt.orgId);
+    const r = removeSeller(list, c.req.param("id"));
+    await saveSellerList(jwt.orgId, generalJson, r.list);
+    return c.json({ seller: r.seller, sellers: activeSellers(r.list), authorizedBy: editor.authorizedBy });
+  } catch (e) {
+    if (e instanceof SellerError) return c.json({ error: e.message }, 400);
+    throw e;
+  }
+});
+
+/** Ventas por vendedor en el rango (días de Honduras): cantidad y total de cada uno. */
+api.get("/reports/sales-by-seller", requirePermission(PERMISSION_KEYS.REPORTS_VIEW), async (c) => {
+  const jwt = c.get("jwt");
+  const from = c.req.query("from")?.trim();
+  const to = c.req.query("to")?.trim();
+  const where: Prisma.SaleWhereInput = { organizationId: jwt.orgId };
+  if (from || to) where.saleDate = { ...(from ? { gte: hnDayStart(from) } : {}), ...(to ? { lte: hnDayEnd(to) } : {}) };
+  const groups = await prisma.sale.groupBy({ by: ["sellerName"], where, _count: { _all: true }, _sum: { total: true } });
+  return c.json({
+    rows: summarizeBySeller(groups.map((g) => ({ sellerName: g.sellerName, count: g._count._all, total: g._sum.total ?? 0 }))),
+  });
+});
+
 api.get("/sales", async (c) => {
   const jwt = c.get("jwt");
   const from = c.req.query("from")?.trim();
@@ -2009,6 +2141,8 @@ api.get("/sales", async (c) => {
   const customerId = c.req.query("customerId")?.trim();
   const terms = c.req.query("terms")?.trim();
   const termsGroup = c.req.query("termsGroup")?.trim();
+  /** Nombre exacto del vendedor, o "__none__" para las ventas sin vendedor. */
+  const seller = c.req.query("seller")?.trim();
 
   const immediateTerms = ["CONTADO", "TARJETA", "EFECTIVO"] as const;
 
@@ -2026,6 +2160,8 @@ api.get("/sales", async (c) => {
     where.OR = [{ invoiceNumber: search }, { customer: { name: search } }, { customer: { taxId: search } }];
   }
   if (customerId) where.customerId = customerId;
+  if (seller === "__none__") where.AND = [{ OR: [{ sellerName: null }, { sellerName: "" }] }];
+  else if (seller) where.sellerName = seller;
   if (termsGroup === "credit") {
     // Incluye CREDITO, plazos fijos y cualquier "N DIAS" (no es contado/tarjeta/efectivo).
     where.NOT = { terms: { in: [...immediateTerms] } };
@@ -3108,15 +3244,7 @@ api.post("/auth/verify-password", async (c) => {
 api.post("/auth/verify-admin-password", async (c) => {
   const jwt = c.get("jwt");
   const body = await c.req.json<{ password?: string }>();
-  const password = typeof body.password === "string" ? body.password : "";
-  const admins = await prisma.user.findMany({
-    where: { organizationId: jwt.orgId, role: "admin", active: true },
-    select: { passwordHash: true },
-  });
-  for (const admin of admins) {
-    if (password && (await verifyPassword(password, admin.passwordHash))) return c.json({ ok: true });
-  }
-  return c.json({ ok: false }, 401);
+  return (await adminApprover(jwt.orgId, body.password)) ? c.json({ ok: true }) : c.json({ ok: false }, 401);
 });
 
 /** Fecha local YYYY-MM-DD. toISOString() agruparia en UTC y moveria las ventas

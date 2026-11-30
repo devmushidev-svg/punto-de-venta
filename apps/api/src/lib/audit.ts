@@ -281,13 +281,31 @@ const RULES: Record<string, Rule> = {
   "PATCH /api/organizations/current": () => ({ action: "Editó la empresa", entityType: "configuracion", summary: "Editó los datos de la empresa" }),
   "POST /api/backup/import": () => ({ action: "Restauró respaldo", entityType: "configuracion", summary: "Restauró un respaldo de datos" }),
   "POST /api/import/excel": () => ({ action: "Importó Excel", entityType: "producto", summary: "Importó datos desde Excel" }),
-  "POST /api/customers": ({ res }) => ({ action: "Creó cliente", entityType: "cliente", entityId: str(res.id), summary: `Creó el cliente ${str(res.name)}` }),
-  "PATCH /api/customers/:id": ({ res, before, params }) => ({
-    action: "Editó cliente",
-    entityType: "cliente",
-    entityId: params.id,
-    summary: withChanges(`Editó el cliente ${str(before?.name) || str(res.name)}`, changes(before, res, [["name", "Nombre"]])),
+  "POST /api/sellers": ({ res }) => ({
+    action: "Agregó vendedor",
+    entityType: "venta",
+    entityId: str(obj(res.seller).id),
+    summary: `Agregó el vendedor ${str(obj(res.seller).name)}${str(res.authorizedBy) ? ` (autorizó ${str(res.authorizedBy)})` : ""}`,
   }),
+  "PATCH /api/sellers/:id": ({ res, params }) => ({
+    action: "Renombró vendedor",
+    entityType: "venta",
+    entityId: params.id,
+    summary: `Renombró el vendedor ${str(res.oldName)} → ${str(obj(res.seller).name)}${str(res.authorizedBy) ? ` (autorizó ${str(res.authorizedBy)})` : ""}`,
+  }),
+  "DELETE /api/sellers/:id": ({ res, params }) => ({
+    action: "Quitó vendedor",
+    entityType: "venta",
+    entityId: params.id,
+    summary: `Quitó el vendedor ${str(obj(res.seller).name)}${str(res.authorizedBy) ? ` (autorizó ${str(res.authorizedBy)})` : ""}`,
+  }),
+  "POST /api/customers": ({ res }) => ({ action: "Creó cliente", entityType: "cliente", entityId: str(res.id), summary: `Creó el cliente ${str(res.name)}` }),
+  "PATCH /api/customers/:id": ({ res, before, params }) => {
+    const list = changes(before, res, [["name", "Nombre"], ["phone", "Teléfono"], ["address", "Dirección"], ["taxId", "RTN"]]);
+    // La venta reenvía los datos del cliente en cada cobro: si nada cambió, no es una edición.
+    if (before && list.length === 0) return null;
+    return { action: "Editó cliente", entityType: "cliente", entityId: params.id, summary: withChanges(`Editó el cliente ${str(before?.name) || str(res.name)}`, list) };
+  },
   "POST /api/suppliers": ({ res }) => ({ action: "Creó proveedor", entityType: "proveedor", entityId: str(res.id), summary: `Creó el proveedor ${str(res.name)}` }),
   "PATCH /api/suppliers/:id": ({ res, before, params }) => ({ action: "Editó proveedor", entityType: "proveedor", entityId: params.id, summary: `Editó el proveedor ${str(before?.name) || str(res.name)}` }),
   "POST /api/payroll-periods": ({ res, body }) => ({ action: "Creó planilla", entityType: "planilla", entityId: str(res.id), summary: `Creó la planilla ${num(body.month) ?? ""}/${num(body.year) ?? ""}` }),
@@ -330,7 +348,7 @@ export async function loadAuditBefore(route: string, params: Record<string, stri
     case "PATCH /api/cash-movements/:id":
       return prisma.cashMovement.findFirst({ where: { id }, select: { amount: true, category: true, note: true } });
     case "PATCH /api/customers/:id":
-      return prisma.customer.findFirst({ where, select: { name: true } });
+      return prisma.customer.findFirst({ where, select: { name: true, phone: true, address: true, taxId: true } });
     case "PATCH /api/suppliers/:id":
       return prisma.supplier.findFirst({ where, select: { name: true } });
     default:

@@ -28,6 +28,7 @@ import { isCreditSaleTerm, SALE_TERMS_OPTIONS } from "../lib/saleTerms";
 import { printSaleTicketInHiddenFrame } from "../lib/ticketPrint";
 import { submitSale, isOfflineError } from "../lib/offlineSales";
 import { DEFAULT_POS_BEHAVIOR, parsePosBehavior, type PosBehavior } from "../lib/posBehavior";
+import { SellerPicker } from "../components/SellerPicker";
 import { resolveProductUnitPrice } from "../lib/volumePrice";
 import type { Customer, Product, Sale } from "../types";
 
@@ -153,11 +154,6 @@ export function TouchSalePage() {
       );
     }
   }
-
-  useEffect(() => {
-    const label = user?.displayName?.trim() || user?.username?.trim() || "";
-    setSellerName(label);
-  }, [user?.displayName, user?.username]);
 
   useEffect(() => {
     if (!token) return;
@@ -372,6 +368,10 @@ export function TouchSalePage() {
       setErr("Abra una caja antes de cobrar esta venta.");
       return;
     }
+    if (posBehavior.requireSeller && !sellerName.trim()) {
+      setErr("Elija el vendedor que atendió la venta.");
+      return;
+    }
     setErr("");
     if (!lines.some((l) => l.qty > 0)) {
       setErr("Indique una cantidad mayor que cero en al menos una línea.");
@@ -491,7 +491,7 @@ export function TouchSalePage() {
       setLines([]);
       setPaid("");
       setNotes("");
-      setSellerName(user?.displayName?.trim() || user?.username?.trim() || "");
+      setSellerName("");
       setDocumentSaleDate(new Date());
       setTerms(allowedSaleTermOptions[0]?.value ?? "CONTADO");
       setErr("");
@@ -650,13 +650,8 @@ export function TouchSalePage() {
         ) : null}
       </div>
 
-      <Field label="Vendedor (opc.)" className="min-w-0" compact>
-        <Input
-          value={sellerName}
-          onChange={(e) => setSellerName(e.target.value)}
-          placeholder="Nombre en ticket"
-          className="!h-9"
-        />
+      <Field label={posBehavior.requireSeller ? "Vendedor" : "Vendedor (opc.)"} className="min-w-0" compact>
+        <SellerPicker value={sellerName} onChange={setSellerName} required={posBehavior.requireSeller} fallbackName={user?.displayName?.trim() || user?.username?.trim() || undefined} className="!h-9 !min-h-9 !py-0" buttonClassName="size-9" />
       </Field>
       <Field label="Notas (opc.)" className="min-w-0" compact>
         <Input

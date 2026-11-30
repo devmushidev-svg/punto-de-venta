@@ -33,6 +33,12 @@ describe("bitácora", () => {
     expect(e?.summary).toBe("Cerró caja: contado L 900.00, esperado L 1,000.00, faltante de L 100.00");
   });
 
+  it("cliente reenviado sin cambios (cada cobro) no se anota; con cambios sí", () => {
+    const before = { name: "Ana", phone: "9999", address: null, taxId: null };
+    expect(describeAuditEvent({ route: "PATCH /api/customers/:id", params: { id: "c" }, body: {}, res: { ...before }, before })).toBeNull();
+    expect(describeAuditEvent({ route: "PATCH /api/customers/:id", params: { id: "c" }, body: {}, res: { ...before, phone: "8888" }, before })?.summary).toBe("Editó el cliente Ana. Teléfono: 9999 → 8888");
+  });
+
   it("rutas sin regla no se registran", () => {
     expect(describeAuditEvent({ route: "POST /api/settings/touch-favorites", params: {}, body: {}, res: {}, before: null })).toBeNull();
   });

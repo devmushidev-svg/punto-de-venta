@@ -16,6 +16,7 @@ type InventoryReport = {
   lowStock: InvRow[];
 };
 type TopRow = { productId: string; sku: string; name: string; qty: number; lineTotal: number };
+type SellerRow = { seller: string; count: number; total: number };
 
 type ExpensesSummary = {
   count: number;
@@ -34,7 +35,7 @@ type PayrollPeriodRow = {
   totalNet: number;
 };
 
-type TabId = "ventas" | "inventario" | "top" | "gastos" | "planillas";
+type TabId = "ventas" | "vendedores" | "inventario" | "top" | "gastos" | "planillas";
 
 function toCsv(rows: Record<string, string | number>[], headers: string[]): string {
   const esc = (v: string | number) => {
@@ -72,6 +73,7 @@ export function ReportsPage() {
   const [salesSum, setSalesSum] = useState<SalesSummary | null>(null);
   const [inventory, setInventory] = useState<InventoryReport | null>(null);
   const [topRows, setTopRows] = useState<TopRow[]>([]);
+  const [sellerRows, setSellerRows] = useState<SellerRow[]>([]);
   const [expensesSum, setExpensesSum] = useState<ExpensesSummary | null>(null);
   const [payrollRows, setPayrollRows] = useState<PayrollPeriodRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -129,6 +131,23 @@ export function ReportsPage() {
     }
   }, [token, from, to]);
 
+  const loadSellers = useCallback(async () => {
+    if (!token) return;
+    setLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (from) params.set("from", from);
+      if (to) params.set("to", to);
+      const qs = params.toString();
+      const data = await apiFetch<{ rows: SellerRow[] }>(`/api/reports/sales-by-seller${qs ? `?${qs}` : ""}`, { token });
+      setSellerRows(data.rows ?? []);
+    } catch {
+      setSellerRows([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [token, from, to]);
+
   const loadExpenses = useCallback(async () => {
     if (!token || !canExpensesTab) return;
     setLoading(true);
@@ -163,6 +182,7 @@ export function ReportsPage() {
     if (tab === "ventas") loadSales();
     if (tab === "inventario") loadInv();
     if (tab === "top") loadTop();
+    if (tab === "vendedores") loadSellers();
     if (tab === "gastos") loadExpenses();
     if (tab === "planillas") loadPayroll();
   }, [tab, loadSales, loadInv, loadTop, loadExpenses, loadPayroll]);
@@ -186,6 +206,11 @@ export function ReportsPage() {
       importe: r.lineTotal,
     }));
     downloadText("top-productos.csv", toCsv(rows, ["sku", "nombre", "cantidad", "importe"]), "text/csv;charset=utf-8");
+  }
+
+  function exportSellersCsv() {
+    const rows = sellerRows.map((r) => ({ vendedor: r.seller, ventas: r.count, total: r.total }));
+    downloadText("ventas-por-vendedor.csv", toCsv(rows, ["vendedor", "ventas", "total"]), "text/csv;charset=utf-8");
   }
 
   function exportExpensesCsv() {
@@ -239,6 +264,7 @@ export function ReportsPage() {
   const tabs: { id: TabId; label: string; needsExpenses?: boolean; needsPayroll?: boolean }[] = [
     { id: "ventas", label: "Ventas" },
     { id: "inventario", label: "Inventario" },
+    { id: "vendedores", label: "Por vendedor" },
     { id: "top", label: "Top productos" },
     { id: "gastos", label: "Gastos", needsExpenses: true },
     { id: "planillas", label: "Planillas (RH)", needsPayroll: true },
@@ -285,7 +311,7 @@ export function ReportsPage() {
         </nav>
       </div>
 
-      {(tab === "ventas" || tab === "top" || tab === "gastos") && (
+      {(tab === "ventas" || tab === "vendedores" || tab === "top" || tab === "gastos") && (
         <Card className="flex flex-wrap items-end gap-3 p-3">
           <label className="min-w-[140px] flex-1 text-xs font-semibold text-pf-text-soft sm:flex-none">
             Desde
@@ -302,6 +328,7 @@ export function ReportsPage() {
             onClick={() => {
               if (tab === "ventas") loadSales();
               if (tab === "top") loadTop();
+              if (tab === "vendedores") loadSellers();
               if (tab === "gastos") loadExpenses();
             }}
           >
@@ -417,6 +444,39 @@ export function ReportsPage() {
             </table>
           </Card>
         </div>
+      ) : null}
+
+      {tab === "vendedores" ? (
+        <Card className="pf-table-shell overflow-x-auto p-0">
+          <div className="flex items-center justify-between gap-3 border-b border-[var(--pf-border-soft)] bg-[color:var(--pf-surface-overlay)] p-3">
+            <p className="text-xs text-pf-muted">Ventas registradas por cada vendedor en el rango. Sirve para comisiones.</p>
+            <Button type="button" variant="secondary" className="min-h-11 shrink-0 shadow-sm sm:min-h-10" onClick={exportSellersCsv} disabled={sellerRows.length === 0}>
+              <FileDown className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+              Exportar CSV
+            </Button>
+          </div>
+          <table className="w-full min-w-[420px] text-sm">
+            <thead className="sticky top-0 z-10">
+              <tr className="pf-table-thead text-left text-xs">
+                <th className="p-2">Vendedor</th>
+                <th className="p-2 text-right">Ventas</th>
+                <th className="p-2 text-right">Total vendido</th>
+                <th className="p-2 text-right">Promedio por venta</th>
+              </tr>
+            </thead>
+            <tbody className="pf-table-body">
+              {sellerRows.map((r) => (
+                <tr key={r.seller} className="pf-table-row pf-table-row-hoverable">
+                  <td className={`p-2 ${r.seller === "Sin vendedor" ? "text-pf-muted" : "font-medium"}`}>{r.seller}</td>
+                  <td className="p-2 text-right tabular-nums">{r.count}</td>
+                  <td className="p-2 text-right font-medium tabular-nums">{formatMoney(sym, r.total)}</td>
+                  <td className="p-2 text-right tabular-nums">{formatMoney(sym, r.count ? r.total / r.count : 0)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {!loading && sellerRows.length === 0 ? <p className="p-6 text-center font-medium text-pf-muted">Sin ventas en el rango</p> : null}
+        </Card>
       ) : null}
 
       {tab === "top" ? (
