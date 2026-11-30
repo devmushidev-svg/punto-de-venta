@@ -98,7 +98,8 @@ export async function apiFetch<T>(
     } catch {
       /* ignore */
     }
-    if (res.status === 401 && code === "PERM_STALE" && t && t === getSessionToken()) {
+    if (((res.status === 401 && code === "PERM_STALE") || (res.status === 402 && code === "SUBSCRIPTION_EXPIRED")) && t && t === getSessionToken()) {
+      if (code === "SUBSCRIPTION_EXPIRED") sessionStorage.setItem("pf_login_notice", err);
       clearSessionToken();
       window.dispatchEvent(new Event("pf-auth-stale"));
     }
@@ -126,7 +127,8 @@ export async function apiDownload(path: string, token?: string | null): Promise<
     } catch {
       /* ignore */
     }
-    if (res.status === 401 && code === "PERM_STALE" && t && t === getSessionToken()) {
+    if (((res.status === 401 && code === "PERM_STALE") || (res.status === 402 && code === "SUBSCRIPTION_EXPIRED")) && t && t === getSessionToken()) {
+      if (code === "SUBSCRIPTION_EXPIRED") sessionStorage.setItem("pf_login_notice", err);
       clearSessionToken();
       window.dispatchEvent(new Event("pf-auth-stale"));
     }

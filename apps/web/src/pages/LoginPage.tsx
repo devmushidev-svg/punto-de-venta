@@ -18,7 +18,12 @@ export function LoginPage() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPw, setShowPw] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(() => {
+    // Aviso que deja el cliente al cerrar la sesión de una empresa vencida.
+    const notice = sessionStorage.getItem("pf_login_notice") ?? "";
+    sessionStorage.removeItem("pf_login_notice");
+    return notice;
+  });
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -31,7 +36,10 @@ export function LoginPage() {
       .then((list) => {
         if (!active) return;
         setOrgs(list);
-        if (list.length === 1) setOrgId(list[0].id);
+        // La landing envía ?empresa=<slug> al terminar el alta de prueba.
+        const wanted = new URLSearchParams(window.location.search).get("empresa");
+        const preset = list.length === 1 ? list[0] : list.find((o) => o.slug === wanted);
+        if (preset) setOrgId(preset.id);
         if (list.length === 0) setOrgsError("El sistema todavía no tiene empresas configuradas.");
       })
       .catch(() => {

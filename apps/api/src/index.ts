@@ -27,6 +27,7 @@ import {
   registerLoginFailure,
   registerLoginKeyFailure,
 } from "./lib/loginRateLimit.js";
+import { createOrganizationTrial, TrialInputError } from "./lib/trialSignup.js";
 import type { JwtPayload } from "./lib/auth.js";
 import {
   isCreditSaleTerm,
@@ -381,6 +382,55 @@ app.get("/auth/organizations", async (c) => {
   return c.json(orgs);
 });
 
+/** Alta pública de prueba gratis desde la landing. */
+app.post("/auth/trials", async (c) => {
+  c.header("Cache-Control", "private, no-store");
+  const trialKey = `trial:${clientIpFromHeaders((name) => c.req.header(name))}`;
+  if (isLoginKeyBlocked(trialKey, 3)) {
+    return c.json({ error: "Demasiadas pruebas creadas desde esta conexión. Intente más tarde." }, 429);
+  }
+  try {
+    const trial = await createOrganizationTrial(prisma, await c.req.json().catch(() => null));
+    registerLoginKeyFailure(trialKey, 3); // cuenta altas exitosas: máximo 3 por IP en la ventana
+    return c.json(trial, 201);
+  } catch (err) {
+    if (err instanceof TrialInputError) return c.json({ error: err.message }, 400);
+    if ((err as { code?: string }).code === "P2002") {
+      return c.json({ error: "Ya existe una prueba con ese correo." }, 409);
+    }
+    throw err;
+  }
+});
+
+const SUBSCRIPTION_EXPIRED_BODY = {
+  error: "La prueba o el plan de esta empresa venció. Escríbanos para renovarlo.",
+  code: "SUBSCRIPTION_EXPIRED" as const,
+};
+/** Empresas sin fila de prueba (las creadas a mano) no vencen. */
+export const subscriptionExpired = (trial?: { expiresAt: Date } | null) =>
+  Boolean(trial && trial.expiresAt.getTime() < Date.now());
+
+/** Registra un pago: mueve el vencimiento de una empresa con prueba. Protegido con BOOTSTRAP_SECRET. */
+app.post("/admin/subscriptions", async (c) => {
+  const secret = process.env.BOOTSTRAP_SECRET?.trim();
+  if (!secret) return c.json({ error: "Deshabilitado (defina BOOTSTRAP_SECRET en el servidor)." }, 503);
+  if (!secretosIguales((c.req.header("X-Bootstrap-Secret") || "").trim(), secret)) {
+    return c.json({ error: "Secreto inválido" }, 401);
+  }
+  const body = await c.req.json<{ slug?: unknown; paidUntil?: unknown }>().catch(() => ({}) as Record<string, unknown>);
+  const slug = typeof body.slug === "string" ? body.slug.trim() : "";
+  const paidUntil = typeof body.paidUntil === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.paidUntil)
+    ? new Date(`${body.paidUntil}T23:59:59-06:00`) // fin del día en Honduras
+    : null;
+  if (!slug || !paidUntil || Number.isNaN(paidUntil.getTime())) {
+    return c.json({ error: "slug y paidUntil (AAAA-MM-DD) requeridos" }, 400);
+  }
+  const org = await prisma.organization.findUnique({ where: { slug }, select: { id: true, trial: { select: { id: true } } } });
+  if (!org?.trial) return c.json({ error: "Empresa sin prueba registrada" }, 404);
+  await prisma.organizationTrial.update({ where: { id: org.trial.id }, data: { expiresAt: paidUntil } });
+  return c.json({ ok: true, slug, expiresAt: paidUntil });
+});
+
 const LOGIN_GENERIC_ERROR = "Usuario o contraseña inválidos";
 const LOGIN_DUMMY_HASH = "$2a$10$7HcxKQf4J7wAJ3ImNmLk3uYkUmNSWHWVrHbWKw0JQxmtr8jKnFH2S"; // "invalid-login"
 
@@ -453,7 +503,7 @@ app.post("/auth/login", async (c) => {
 
   const user = await prisma.user.findFirst({
     where: { organizationId: orgId, username, active: true },
-    include: { organization: true },
+    include: { organization: { include: { trial: { select: { expiresAt: true } } } } },
   });
   const passwordOk = await verifyPassword(password, user?.passwordHash ?? LOGIN_DUMMY_HASH);
   if (!user || !passwordOk) {
@@ -469,6 +519,7 @@ app.post("/auth/login", async (c) => {
   clearLoginFailures(loginIp);
   clearLoginKeyFailures(subjectKey);
   clearLoginKeyFailures(accountKey);
+  if (subscriptionExpired(user.organization.trial)) return c.json(SUBSCRIPTION_EXPIRED_BODY, 402);
 
   const localContext = await ensureDefaultBranchDevice(user.organizationId);
   const effectivePermissions = effectivePermissionList(user.role, user.permissionsJson);
@@ -528,11 +579,15 @@ const requireAuth = createMiddleware<{ Variables: Variables }>(async (c, next) =
   }
   const user = await prisma.user.findFirst({
     where: { id: jwt.sub, organizationId: jwt.orgId, active: true },
-    select: { role: true, permissionsJson: true, permissionsRev: true },
+    select: {
+      role: true, permissionsJson: true, permissionsRev: true,
+      organization: { select: { trial: { select: { expiresAt: true } } } },
+    },
   });
   if (!user || jwt.permRev !== user.permissionsRev || jwt.role !== user.role) {
     return c.json(PERM_STALE_BODY, 401);
   }
+  if (subscriptionExpired(user.organization.trial)) return c.json(SUBSCRIPTION_EXPIRED_BODY, 402);
   c.set("jwt", { ...jwt, role: user.role, perms: effectivePermissionList(user.role, user.permissionsJson) });
   await next();
 });
