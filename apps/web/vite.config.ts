@@ -15,7 +15,9 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      registerType: "autoUpdate",
+      // "prompt": la app decide cuándo aplicar la versión nueva (components/AppUpdater.tsx),
+      // sola fuera de una venta y con aviso dentro de ella.
+      registerType: "prompt",
       // Íconos (192/512/maskable/apple-touch) generados desde el SVG de marca.
       pwaAssets: { image: "public/favicon.svg" },
       manifest: {

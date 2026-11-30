@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import { AuthProvider } from "./auth/AuthContext";
 import App from "./App";
+import { AppUpdater } from "./components/AppUpdater";
 import "./index.css";
 import { applyStoredTheme } from "./theme/pfTheme";
 import { ThemeProvider } from "./theme/ThemeProvider";
@@ -15,6 +16,7 @@ createRoot(document.getElementById("root")!).render(
       <ThemeProvider>
         <AuthProvider>
           <App />
+          <AppUpdater />
         </AuthProvider>
       </ThemeProvider>
     </BrowserRouter>
