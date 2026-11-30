@@ -2,6 +2,7 @@ import { FilterX, History, PackagePlus, PackageSearch, Pencil, Plus, Printer, Re
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiDownload, apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
+import { ExcelImportButton } from "../components/ExcelImportButton";
 import { hasPermission, PERMISSION_KEYS } from "../lib/permissions";
 import { Button, Card, EmptyState, Field, Input, Modal, PaginationBar, Select, Textarea } from "../components/ui";
 import { formatDateOnly, formatMoney } from "../lib/format";
@@ -568,6 +569,8 @@ export function ProductsPage() {
                 Quitar marcas
               </button>
             ) : null}
+            {/* Se usa casi una sola vez (carga inicial): enlace discreto, no un botón principal. */}
+            <ExcelImportButton kind="products" variant="link" onImported={() => void load()} className="ml-auto !min-h-8 !text-xs" />
           </div>
         ) : null}
 
@@ -593,10 +596,13 @@ export function ProductsPage() {
                   Limpiar filtros
                 </Button>
               ) : canEditProducts ? (
-                <Button type="button" onClick={openNew}>
-                  <PackagePlus className="h-4 w-4" strokeWidth={2} aria-hidden />
-                  Nuevo producto
-                </Button>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Button type="button" onClick={openNew}>
+                    <PackagePlus className="h-4 w-4" strokeWidth={2} aria-hidden />
+                    Nuevo producto
+                  </Button>
+                  {admin ? <ExcelImportButton kind="products" onImported={() => void load()} /> : null}
+                </div>
               ) : null
             }
           />

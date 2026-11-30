@@ -2,6 +2,7 @@ import { Search, Warehouse } from "lucide-react";
 import { useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
+import { ExcelImportButton } from "../components/ExcelImportButton";
 import { Button, Field, Input, Modal } from "../components/ui";
 import type { Supplier } from "../types";
 import "./admin-workspace.css";
@@ -67,6 +68,7 @@ export function SuppliersPage() {
     <div className="pf-admin-page space-y-5 pf-safe-page">
       <div className="pf-admin-heading">
         <div>
+          {admin && list.length > 0 ? <ExcelImportButton kind="suppliers" variant="link" onImported={load} /> : null}
           {!admin && (
             <p className="text-xs font-medium text-pf-warning">
               Solo un administrador puede registrar proveedores.
@@ -128,6 +130,7 @@ export function SuppliersPage() {
                 ? "Registre el primero para usarlo en compras y pedidos."
                 : "Pruebe con otro nombre, teléfono, correo o RTN."}
             </span>
+            {admin && list.length === 0 ? <ExcelImportButton kind="suppliers" onImported={load} className="mt-3" /> : null}
           </div>
         ) : null}
       </section>
