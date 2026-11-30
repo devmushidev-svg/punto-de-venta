@@ -84,6 +84,7 @@ import { buildCashCloseReportHtml } from "./lib/cashCloseReportHtml.js";
 import { buildStockTransferPrintHtml } from "./lib/stockTransferPrintHtml.js";
 import { seedDemoData } from "./lib/demoSeeder.js";
 import { assertProductionConfig } from "./lib/productionConfig.js";
+import { analyzeExcel, extractRecords, importSmartRecords, loadGrid, type Mapping, type SmartKind } from "./lib/smartImport.js";
 import { SellerError, activeSellers, addSeller, normalizeSellerName, readSellers, removeSeller, renameSeller, summarizeBySeller, writeSellers, type Seller } from "./lib/sellers.js";
 import { AUDIT_ENTITY_LABELS, describeAuditEvent, ensureAuditTable, isAuditedRoute, loadAuditBefore, matchParams, writeAudit } from "./lib/audit.js";
 
@@ -5278,6 +5279,49 @@ api.get("/import/template", requireAdmin, async (c) => {
       "Content-Disposition": `attachment; filename="plantilla-${q}.xlsx"`,
     },
   });
+});
+
+/** Lee el Excel como venga y devuelve cómo lo entendió (no guarda nada). */
+api.post("/import/analyze", requireAdmin, async (c) => {
+  if (contentLengthExceeds(c, MAX_EXCEL_IMPORT_BYTES)) return c.json({ error: "El archivo Excel excede el límite de 10 MB." }, 413);
+  const b = await c.req.parseBody();
+  const kind = String(b.type ?? "") as SmartKind;
+  if (!["products", "customers", "suppliers"].includes(kind)) return c.json({ error: "type debe ser products, customers o suppliers" }, 400);
+  const file = b.file;
+  if (!file || typeof file !== "object" || typeof (file as Blob).arrayBuffer !== "function") return c.json({ error: "Archivo requerido (campo file)" }, 400);
+  const buf = new Uint8Array(await (file as Blob).arrayBuffer());
+  if (buf.byteLength > MAX_EXCEL_IMPORT_BYTES) return c.json({ error: "El archivo Excel excede el límite de 10 MB." }, 413);
+  try {
+    return c.json(await analyzeExcel(buf, kind));
+  } catch {
+    return c.json({ error: "No se pudo leer el archivo. Guárdelo como Excel (.xlsx) e intente de nuevo." }, 400);
+  }
+});
+
+/** Importa con las columnas que confirmó el usuario en la vista previa. */
+api.post("/import/smart", requireAdmin, async (c) => {
+  if (contentLengthExceeds(c, MAX_EXCEL_IMPORT_BYTES)) return c.json({ error: "El archivo Excel excede el límite de 10 MB." }, 413);
+  const jwt = c.get("jwt");
+  const b = await c.req.parseBody();
+  const kind = String(b.type ?? "") as SmartKind;
+  if (!["products", "customers", "suppliers"].includes(kind)) return c.json({ error: "type debe ser products, customers o suppliers" }, 400);
+  const file = b.file;
+  if (!file || typeof file !== "object" || typeof (file as Blob).arrayBuffer !== "function") return c.json({ error: "Archivo requerido (campo file)" }, 400);
+  let mapping: Mapping;
+  try {
+    mapping = JSON.parse(String(b.mapping ?? "{}")) as Mapping;
+  } catch {
+    return c.json({ error: "Columnas inválidas" }, 400);
+  }
+  if (typeof mapping.name !== "number") return c.json({ error: "Elija la columna del nombre" }, 400);
+  const headerRow = Math.max(1, Math.trunc(Number(b.headerRow) || 1));
+  const defaultTax = [0, 15, 18].includes(Number(b.defaultTax)) ? Number(b.defaultTax) : 15;
+  const buf = new Uint8Array(await (file as Blob).arrayBuffer());
+  if (buf.byteLength > MAX_EXCEL_IMPORT_BYTES) return c.json({ error: "El archivo Excel excede el límite de 10 MB." }, 413);
+  const { rows } = await loadGrid(buf);
+  const { records, skipped } = extractRecords(rows, headerRow - 1, mapping, kind);
+  const r = await importSmartRecords(prisma, jwt.orgId, kind, records, { defaultTax });
+  return c.json({ ...r, skipped: skipped.length });
 });
 
 api.post("/import/excel", requireAdmin, async (c) => {
