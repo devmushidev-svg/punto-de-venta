@@ -192,7 +192,7 @@ const DEFAULT_CORS_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"];
 function parseCorsOrigins(): string[] {
   const raw = process.env.CORS_ORIGINS?.trim();
   if (!raw) return DEFAULT_CORS_ORIGINS;
-  const list = raw.split(",").map((s) => s.trim()).filter(Boolean);
+  const list = raw.split(",").map((s) => s.trim()).filter((origin) => origin && origin !== "*");
   return list.length ? list : DEFAULT_CORS_ORIGINS;
 }
 
@@ -429,14 +429,14 @@ app.post("/auth/login", async (c) => {
     const org = await prisma.organization.findUnique({
       where: { slug: organizationSlugInput },
     });
-    orgId = org?.id ?? "";
-    if (!orgId) {
+    if (!org) {
       await verifyPassword(password, LOGIN_DUMMY_HASH);
       const blocked = registerLoginFailure(loginIp);
       return blocked
         ? c.json({ error: "Demasiados intentos fallidos. Intente de nuevo más tarde." }, 429)
         : c.json({ error: LOGIN_GENERIC_ERROR }, 401);
     }
+    orgId = org.id;
   }
   if (!orgId) {
     await ensureDemoSeedWhenEmpty();
