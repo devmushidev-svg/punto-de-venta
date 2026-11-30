@@ -2,6 +2,7 @@ import { Pencil, Search, UserPlus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
+import { ExcelImportButton } from "../components/ExcelImportButton";
 import {
   Button,
   Field,
@@ -22,7 +23,8 @@ const tierOptions = [
 ];
 
 export function CustomersPage() {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
+  const admin = user?.role === "admin";
   const [list, setList] = useState<Customer[]>([]);
   const [openNew, setOpenNew] = useState(false);
   const [editing, setEditing] = useState<Customer | null>(null);
@@ -155,7 +157,7 @@ export function CustomersPage() {
   return (
     <div className="pf-admin-page space-y-5 pf-safe-page">
       <div className="pf-admin-heading">
-        <div />
+        <div>{admin && list.length > 0 ? <ExcelImportButton kind="customers" variant="link" onImported={load} /> : null}</div>
         <Button
           type="button"
           onClick={openCreate}
@@ -224,6 +226,7 @@ export function CustomersPage() {
                 ? "Agregá el primer cliente para usarlo en ventas y crédito."
                 : "Pruebe con otro nombre, teléfono, RTN o código."}
             </span>
+            {admin && list.length === 0 ? <ExcelImportButton kind="customers" onImported={load} className="mt-3" /> : null}
           </div>
         ) : null}
       </section>
