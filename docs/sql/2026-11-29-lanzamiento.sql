@@ -34,3 +34,16 @@ SELECT
   (SELECT count(*) FROM information_schema.columns WHERE table_name = 'User' AND column_name = 'rememberedOpeningCash') AS columna_ok,
   (SELECT count(*) FROM pg_tables WHERE tablename = 'OrganizationTrial') AS tabla_ok,
   has_table_privilege('anon', '"OrganizationTrial"', 'select') AS anon_puede_leer;
+
+-- Faltaba también en producción (la API del PR #7 se desplegó "sin migrar el esquema").
+-- Aplicado el 29/11/2026 junto con lo anterior; producción quedó igual al esquema de main.
+ALTER TABLE "Sale" ADD COLUMN IF NOT EXISTS "cashSessionId" TEXT;
+CREATE INDEX IF NOT EXISTS "Sale_cashSessionId_idx" ON "Sale"("cashSessionId");
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'Sale_cashSessionId_fkey') THEN
+    ALTER TABLE "Sale"
+      ADD CONSTRAINT "Sale_cashSessionId_fkey"
+      FOREIGN KEY ("cashSessionId") REFERENCES "CashSession"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+  END IF;
+END $$;
