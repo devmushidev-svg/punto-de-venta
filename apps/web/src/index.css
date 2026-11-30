@@ -599,15 +599,19 @@ body {
   .pf-print-root-comprobante, .pf-print-root-comprobante * {
     visibility: visible !important;
   }
+  /* Un rollo de 80 mm imprime unos 72 mm: con 74 mm más margen se cortaba el borde derecho.
+     68 mm deja holgura en cualquier impresora térmica de 80 mm. Letra normal, como la factura
+     anterior del negocio: en monoespaciada no cabían las líneas. */
   #ticket {
     position: absolute !important;
     inset: 0 auto auto 0 !important;
-    width: 74mm !important;
-    max-width: 74mm !important;
+    width: 68mm !important;
+    max-width: 68mm !important;
     margin: 0 !important;
     color: #000 !important;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace !important;
-    font-size: 10pt !important;
+    font-family: Arial, Helvetica, sans-serif !important;
+    font-size: 9pt !important;
+    line-height: 1.25 !important;
     box-shadow: none !important;
   }
   #ticket table {
