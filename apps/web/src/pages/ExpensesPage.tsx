@@ -57,8 +57,11 @@ export function ExpensesPage() {
   const navigate = useNavigate();
   const canView =
     user?.role === "admin" ||
-    hasPermission(user, PERMISSION_KEYS.EXPENSES_VIEW);
-  const canRegister = user?.role === "admin";
+    hasPermission(user, PERMISSION_KEYS.EXPENSES_VIEW) ||
+    hasPermission(user, PERMISSION_KEYS.EXPENSES_RECORD);
+  const canRegister = hasPermission(user, PERMISSION_KEYS.EXPENSES_RECORD);
+  /** Libros y categorías son configuración: solo administrador. */
+  const isAdmin = user?.role === "admin";
   const sym = organization?.currencySymbol ?? "L";
   const [list, setList] = useState<ExpenseRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -185,7 +188,7 @@ export function ExpensesPage() {
   }
 
   async function addBook() {
-    if (!token || !canRegister) return;
+    if (!token || !isAdmin) return;
     const n = newBookName.trim();
     if (!n) {
       setErr("Indique el nombre del libro.");
@@ -209,7 +212,7 @@ export function ExpensesPage() {
   }
 
   async function addCategoryToBook() {
-    if (!token || !canRegister || !bookId) return;
+    if (!token || !isAdmin || !bookId) return;
     const n = newCategoryName.trim();
     if (!n) {
       setErr("Indique el nombre de la categoría.");
@@ -271,7 +274,7 @@ export function ExpensesPage() {
         </div>
       </div>
 
-      {canRegister ? (
+      {isAdmin ? (
         <details className="pf-admin-disclosure">
           <summary>
             Libros y categorías{" "}

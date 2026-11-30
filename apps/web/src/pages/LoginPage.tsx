@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
+import { AppAmbient } from "../components/AppAmbient";
 import { BrandLogo } from "../components/BrandLogo";
 import { Button, Card, Field, Input } from "../components/ui";
 
@@ -74,12 +75,13 @@ export function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen min-h-dvh bg-pf-surface px-4 py-8 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))]">
-      <header className="mx-auto flex w-full max-w-5xl items-center justify-between">
+    <div className="relative isolate overflow-hidden min-h-screen min-h-dvh bg-pf-surface px-4 py-8 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))]">
+      <AppAmbient className="opacity-70" />
+      <header className="relative z-10 mx-auto flex w-full max-w-5xl items-center justify-between">
         <BrandLogo size={36} title="MultiPOS" />
         <Link to="/ayuda-publica" className="text-sm font-medium text-pf-text-secondary hover:text-pf-primary-hover">Ayuda</Link>
       </header>
-      <main className="mx-auto flex min-h-[calc(100dvh-6rem)] w-full max-w-5xl items-center justify-center py-8">
+      <main className="relative z-10 mx-auto flex min-h-[calc(100dvh-6rem)] w-full max-w-5xl items-center justify-center py-8">
       <div className="w-full max-w-md">
         <div className="mb-6">
           <h1 className="text-2xl font-semibold tracking-tight text-pf-text">Iniciar sesión</h1>

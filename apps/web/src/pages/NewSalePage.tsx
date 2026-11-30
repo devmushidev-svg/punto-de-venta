@@ -30,6 +30,7 @@ import { SaleCashOpening } from "../components/CashOpeningForm";
 import { loadSaleCashSessions, type CashSessionOption } from "../lib/saleCashSessions";
 import { submitSale, isOfflineError } from "../lib/offlineSales";
 import { useAuth } from "../auth/AuthContext";
+import { hasPermission, PERMISSION_KEYS } from "../lib/permissions";
 import { useSaleDocumentToolbarSetter } from "../layouts/SaleDocumentToolbarContext";
 import { CustomerModal } from "../components/CustomerModal";
 import { NewProductModal } from "../components/NewProductModal";
@@ -275,7 +276,9 @@ export function NewSalePage() {
   const setSaleToolbar = useSaleDocumentToolbarSetter();
   const { token, organization, user } = useAuth();
   const admin = user?.role === "admin";
-  const canOverridePrice = user?.role === "admin";
+  /** Admin siempre; otros con el permiso sales.price_override (antes la pantalla lo ignoraba). */
+  const canOverridePrice = hasPermission(user, PERMISSION_KEYS.SALES_PRICE_OVERRIDE);
+  const canEditProducts = hasPermission(user, PERMISSION_KEYS.PRODUCTS_EDIT);
   const { id: editSaleId } = useParams();
   const isEditMode = Boolean(editSaleId);
   const sym = organization?.currencySymbol ?? "L";
@@ -748,7 +751,7 @@ export function NewSalePage() {
   }, [rememberProduct]);
 
   const startEditProductFlow = useCallback(() => {
-    if (!admin || lines.length === 0) return;
+    if (!canEditProducts || lines.length === 0) return;
     const sel =
       selectedLineIndex !== null &&
       selectedLineIndex >= 0 &&
@@ -764,12 +767,12 @@ export function NewSalePage() {
       return;
     }
     setPickLineForEditOpen(true);
-  }, [admin, lines, selectedLineIndex]);
+  }, [canEditProducts, lines, selectedLineIndex]);
 
   const openProductEditorFromLine = useCallback(
     (lineIndex: number) => {
-      if (!admin) {
-        setErr("Solo un administrador puede editar productos desde la venta.");
+      if (!canEditProducts) {
+        setErr("No tiene permiso para editar productos.");
         return;
       }
       const line = lines[lineIndex];
@@ -777,7 +780,7 @@ export function NewSalePage() {
       setSelectedLineIndex(lineIndex);
       setCatalogModal({ kind: "edit", productId: line.productId });
     },
-    [admin, lines],
+    [canEditProducts, lines],
   );
 
   const changePriceTier = useCallback((tier: number) => {
@@ -1727,7 +1730,7 @@ export function NewSalePage() {
         return;
       }
       if (e.key === "F3") {
-        if (admin) setCatalogModal({ kind: "new" });
+        if (canEditProducts) setCatalogModal({ kind: "new" });
         return;
       }
       if (e.key === "F4") {
@@ -1760,7 +1763,7 @@ export function NewSalePage() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [
-    admin,
+    canEditProducts,
     busy,
     cashRequiredBlocked,
     cashRequiredLoading,
@@ -1914,14 +1917,14 @@ export function NewSalePage() {
               icon: Plus,
               label: "Nuevo producto",
               shortcut: "F3",
-              onClick: () => admin && setCatalogModal({ kind: "new" }),
-              disabled: !admin,
+              onClick: () => canEditProducts && setCatalogModal({ kind: "new" }),
+              disabled: !canEditProducts,
             },
             {
               icon: Pencil,
               label: "Editar producto",
               onClick: startEditProductFlow,
-              disabled: !admin || lines.length === 0,
+              disabled: !canEditProducts || lines.length === 0,
             },
             {
               icon: Eraser,
@@ -2106,7 +2109,7 @@ export function NewSalePage() {
                       <span className="text-[9px] font-semibold text-pf-text-tertiary">
                         Fecha
                       </span>
-                      {!isEditMode ? (
+                      {!isEditMode && user?.role === "admin" ? (
                         <Button
                           type="button"
                           variant="ghost"

@@ -42,6 +42,7 @@ import { hasPermission, PERMISSION_KEYS, type PermissionKey } from "../lib/permi
 import { BrandLockup, BrandLogo } from "../components/BrandLogo";
 import { Button } from "../components/ui";
 import { OfflineBadge } from "../components/OfflineBadge";
+import { AppAmbient } from "../components/AppAmbient";
 import { apiFetch } from "../api/client";
 
 type NavItem = {
@@ -127,7 +128,7 @@ const SECTIONS: NavSectionDef[] = [
     label: "Administración",
     items: [
       { to: "/cxp", label: "Cuentas por pagar", icon: CreditCard, permission: PERMISSION_KEYS.ACCOUNTS_PAYABLE },
-      { to: "/gastos", label: "Gastos", icon: Receipt, adminOrAnyPermission: [PERMISSION_KEYS.EXPENSES_VIEW] },
+      { to: "/gastos", label: "Gastos", icon: Receipt, adminOrAnyPermission: [PERMISSION_KEYS.EXPENSES_VIEW, PERMISSION_KEYS.EXPENSES_RECORD] },
       { to: "/reportes", label: "Reportes", icon: BarChart3, permission: PERMISSION_KEYS.REPORTS_VIEW },
       { to: "/auditoria-inventario", label: "Auditoría inventario", icon: ScanSearch, admin: true },
       { to: "/empleados", label: "Empleados", icon: UserSquare, admin: true },
@@ -651,6 +652,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
   return (
     <SaleDocumentToolbarSetterContext.Provider value={setSaleToolbarSlot}>
       <div className={`relative isolate flex min-h-screen min-h-dvh${hideChromeForPrint ? " print:bg-white" : ""}`}>
+        {hideChromeForPrint ? null : <AppAmbient className="print:hidden" />}
         {/* Barra lateral (escritorio) */}
         <aside
           className={`pf-sidebar-shell fixed inset-y-0 left-0 z-30 hidden h-dvh shrink-0 flex-col md:flex print:hidden ${

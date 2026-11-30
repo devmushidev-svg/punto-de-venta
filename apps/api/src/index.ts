@@ -1167,7 +1167,7 @@ api.get("/products/:id", async (c) => {
   return c.json(p);
 });
 
-api.post("/products", requireAdmin, async (c) => {
+api.post("/products", requirePermission(PERMISSION_KEYS.PRODUCTS_EDIT), async (c) => {
   const jwt = c.get("jwt");
   const body = await c.req.json<{
     sku: string;
@@ -1300,7 +1300,7 @@ api.post("/products", requireAdmin, async (c) => {
   }
 });
 
-api.patch("/products/:id", requireAdmin, async (c) => {
+api.patch("/products/:id", requirePermission(PERMISSION_KEYS.PRODUCTS_EDIT), async (c) => {
   const jwt = c.get("jwt");
   const id = c.req.param("id");
   const body = await c.req.json<Record<string, unknown>>();
@@ -4421,7 +4421,7 @@ const expenseInclude = {
   expenseCategory: { select: { id: true, name: true } },
 } as const;
 
-api.get("/expense-books", requirePermission(PERMISSION_KEYS.EXPENSES_VIEW), async (c) => {
+api.get("/expense-books", requireAnyPermission(PERMISSION_KEYS.EXPENSES_VIEW, PERMISSION_KEYS.EXPENSES_RECORD), async (c) => {
   const jwt = c.get("jwt");
   const list = await prisma.expenseBook.findMany({
     where: { organizationId: jwt.orgId },
@@ -4482,7 +4482,7 @@ api.post("/expense-books/:bookId/categories", requireAdmin, async (c) => {
   return c.json(row, 201);
 });
 
-api.get("/expenses", requirePermission(PERMISSION_KEYS.EXPENSES_VIEW), async (c) => {
+api.get("/expenses", requireAnyPermission(PERMISSION_KEYS.EXPENSES_VIEW, PERMISSION_KEYS.EXPENSES_RECORD), async (c) => {
   const jwt = c.get("jwt");
   const from = c.req.query("from");
   const to = c.req.query("to");
@@ -4510,7 +4510,7 @@ api.get("/expenses", requirePermission(PERMISSION_KEYS.EXPENSES_VIEW), async (c)
   return c.json(list);
 });
 
-api.post("/expenses", requireAdmin, async (c) => {
+api.post("/expenses", requirePermission(PERMISSION_KEYS.EXPENSES_RECORD), async (c) => {
   const jwt = c.get("jwt");
   const body = await c.req.json<{
     category: string;
