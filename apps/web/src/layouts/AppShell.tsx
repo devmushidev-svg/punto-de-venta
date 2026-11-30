@@ -10,7 +10,6 @@ import {
   CircleHelp,
   ClipboardList,
   Cloud,
-  CloudOff,
   CreditCard,
   FileSpreadsheet,
   FileText,
@@ -41,7 +40,6 @@ import { useAuth, type UserInfo } from "../auth/AuthContext";
 import { isSaleDocPath, isSaleDocumentPath, isSalesListPath } from "../lib/appUrl";
 import { hasPermission, PERMISSION_KEYS, type PermissionKey } from "../lib/permissions";
 import { BrandLockup, BrandLogo } from "../components/BrandLogo";
-import { AppAmbient } from "../components/AppAmbient";
 import { Button } from "../components/ui";
 import { OfflineBadge } from "../components/OfflineBadge";
 import { apiFetch } from "../api/client";
@@ -277,7 +275,7 @@ function SidebarNav({
       {sections.map((section) => (
         <div key={section.id} className="flex flex-col gap-0.5">
           {expanded ? (
-            <p className="pf-sidebar-section-label mb-1 px-3 text-[11px] font-semibold uppercase tracking-wider">
+            <p className="pf-sidebar-section-label mb-1 px-3 text-[11px] font-semibold">
               {section.label}
             </p>
           ) : (
@@ -534,7 +532,6 @@ export function AppShell({ children }: { children?: ReactNode }) {
   const hideChromeForPrint = /^\/ventas\/[^/]+\/comprobante$/.test(location.pathname);
   /** Documento de venta: menos margen lateral para dejar el ancho a los productos. */
   const saleDocWideLayout = onSaleDoc && !hideChromeForPrint;
-  const showAmbient = !hideChromeForPrint;
   const title = pageTitle(location.pathname);
 
   async function unlockScreen() {
@@ -583,16 +580,13 @@ export function AppShell({ children }: { children?: ReactNode }) {
     setNewSaleConfirmOpen(false);
   }
 
-  const syncLabel = syncStatus
+  const syncLabel = syncStatus?.cloudConfigured
     ? syncStatus.failedEvents > 0
       ? `${syncStatus.failedEvents} error sync`
       : syncStatus.pendingEvents > 0
-        ? `${syncStatus.pendingEvents} pendientes`
-        : syncStatus.cloudConfigured
-          ? "Nube lista"
-          : "Local activo"
-    : "Local";
-  const SyncIcon = syncStatus?.cloudConfigured ? Cloud : CloudOff;
+        ? `${syncStatus.pendingEvents} pendientes en nube`
+        : "Nube lista"
+    : null;
   const syncInk = syncStatus?.failedEvents
     ? "text-pf-danger"
     : syncStatus?.pendingEvents
@@ -657,7 +651,6 @@ export function AppShell({ children }: { children?: ReactNode }) {
   return (
     <SaleDocumentToolbarSetterContext.Provider value={setSaleToolbarSlot}>
       <div className={`relative isolate flex min-h-screen min-h-dvh${hideChromeForPrint ? " print:bg-white" : ""}`}>
-        {showAmbient ? <AppAmbient className="print:hidden" /> : null}
         {/* Barra lateral (escritorio) */}
         <aside
           className={`pf-sidebar-shell fixed inset-y-0 left-0 z-30 hidden h-dvh shrink-0 flex-col md:flex print:hidden ${
@@ -718,7 +711,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
               </button>
 
               <div className="flex min-w-0 flex-1 items-center gap-3">
-                <h1 className="min-w-0 shrink-0 truncate text-base font-bold tracking-tight text-pf-text">{title}</h1>
+                <h1 className="min-w-0 shrink-0 truncate text-base font-semibold tracking-tight text-pf-text">{title}</h1>
                 <div className="hidden min-w-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] md:flex">
                   {openDocChips}
                 </div>
@@ -738,13 +731,15 @@ export function AppShell({ children }: { children?: ReactNode }) {
                     {branch?.code ?? "LOCAL"}/{device?.code ?? "CAJA"}
                   </span>
                 </div>
-                <span
-                  className={`hidden items-center gap-1.5 text-xs font-semibold xl:inline-flex ${syncInk}`}
-                  title={`Estado de sincronización: ${syncLabel}`}
-                >
-                  <SyncIcon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.9} aria-hidden />
-                  {syncLabel}
-                </span>
+                {syncLabel && (
+                  <span
+                    className={`hidden items-center gap-1.5 text-xs font-semibold xl:inline-flex ${syncInk}`}
+                    title={`Estado de sincronización: ${syncLabel}`}
+                  >
+                    <Cloud className="h-3.5 w-3.5 shrink-0" strokeWidth={1.9} aria-hidden />
+                    {syncLabel}
+                  </span>
+                )}
                 <OfflineBadge />
                 <UserMenu onLock={() => { setScreenLocked(true); setLockPw(""); setLockErr(""); }} onLogout={doLogout} buildVersion={buildVersion} />
               </div>
@@ -814,7 +809,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
         {screenLocked ? (
           <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[color:var(--pf-modal-scrim-from)] px-4 print:hidden">
             <div className="w-full max-w-sm rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated p-5 shadow-[var(--pf-shadow-warm-xl)]">
-              <p className="text-center text-sm font-bold text-pf-text">Pantalla bloqueada</p>
+              <p className="text-center text-sm font-semibold text-pf-text">Pantalla bloqueada</p>
               <p className="mt-1 text-center text-xs text-pf-muted">Ingrese su contraseña para continuar.</p>
               <input
                 type="password"
@@ -843,7 +838,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
               aria-labelledby="new-sale-confirm-title"
               className="w-full max-w-md rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated p-5 shadow-[var(--pf-shadow-warm-xl)]"
             >
-              <p id="new-sale-confirm-title" className="text-base font-bold text-pf-text">
+              <p id="new-sale-confirm-title" className="text-base font-semibold text-pf-text">
                 Ya existe una venta activa
               </p>
               <p className="mt-2 text-sm leading-6 text-pf-muted">

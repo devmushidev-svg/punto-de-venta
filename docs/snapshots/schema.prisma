@@ -211,6 +211,8 @@ model User {
   /// Favoritos de venta tactil por usuario (JSON de ids). null = nunca los
   /// configuro; se hereda una vez la lista antigua de la empresa.
   touchFavoritesJson   String?
+  /// Fondo sugerido para la próxima apertura de caja, guardado a petición del usuario.
+  rememberedOpeningCash Float?
   cashSessions         CashSession[]
   sales                Sale[]
   salesDeleted         Sale[]                @relation("SaleDeletedBy")

@@ -208,8 +208,8 @@ export function AccountsReceivablePage() {
       {/* Lo que la pantalla responde de un vistazo: cuanto le deben y cuanto esta atrasado. */}
       <section className="flex flex-wrap items-end gap-x-10 gap-y-4 border-b border-pf-border pb-4">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-pf-muted">Le deben</p>
-          <p className="mt-1 text-3xl font-bold tabular-nums tracking-tight text-pf-text">
+          <p className="text-[11px] font-semibold text-pf-muted">Le deben</p>
+          <p className="mt-1 text-3xl font-semibold tabular-nums tracking-tight text-pf-text">
             {formatMoney(sym, totals.owed)}
           </p>
           <p className="mt-0.5 text-xs text-pf-text-tertiary">
@@ -217,9 +217,9 @@ export function AccountsReceivablePage() {
           </p>
         </div>
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-pf-muted">Vencido</p>
+          <p className="text-[11px] font-semibold text-pf-muted">Vencido</p>
           <p
-            className={`mt-1 text-2xl font-bold tabular-nums tracking-tight ${
+            className={`mt-1 text-2xl font-semibold tabular-nums tracking-tight ${
               totals.overdue > 0 ? "text-pf-danger" : "text-pf-text-tertiary"
             }`}
           >
@@ -321,10 +321,10 @@ export function AccountsReceivablePage() {
                       </p>
                     </div>
                     <div className="shrink-0 text-right">
-                      <p className="text-[10px] font-semibold uppercase tracking-wider text-pf-muted">
+                      <p className="text-[10px] font-semibold text-pf-muted">
                         Saldo
                       </p>
-                      <p className="mt-0.5 text-lg font-bold tabular-nums text-pf-text">
+                      <p className="mt-0.5 text-lg font-semibold tabular-nums text-pf-text">
                         {formatMoney(sym, r.balance)}
                       </p>
                     </div>
@@ -370,7 +370,7 @@ export function AccountsReceivablePage() {
             <table className="w-full min-w-[720px] text-sm">
               <caption className="sr-only">Facturas con saldo pendiente, las más atrasadas primero</caption>
               <thead>
-                <tr className="border-b border-pf-border text-left text-[11px] font-semibold uppercase tracking-wider text-pf-muted">
+                <tr className="border-b border-pf-border text-left text-[11px] font-semibold text-pf-muted">
                   <th scope="col" className="px-4 py-2.5 font-semibold">Factura</th>
                   <th scope="col" className="px-4 py-2.5 font-semibold">Cliente</th>
                   <th scope="col" className="px-4 py-2.5 font-semibold">Vencimiento</th>
@@ -411,7 +411,7 @@ export function AccountsReceivablePage() {
                           <span className="ml-1 text-xs text-pf-muted">· {formatDate(r.dueDate)}</span>
                         ) : null}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right text-base font-bold tabular-nums text-pf-text">
+                      <td className="whitespace-nowrap px-4 py-3 text-right text-base font-semibold tabular-nums text-pf-text">
                         {formatMoney(sym, r.balance)}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-right">
@@ -463,8 +463,8 @@ export function AccountsReceivablePage() {
                 <span className="tabular-nums">{formatMoney(sym, payFor.paid)}</span>
               </div>
               <div className="mt-2 flex items-baseline justify-between border-t border-pf-border pt-2">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-pf-muted">Debe</span>
-                <span className="text-xl font-bold tabular-nums text-pf-text">
+                <span className="text-[11px] font-semibold text-pf-muted">Debe</span>
+                <span className="text-xl font-semibold tabular-nums text-pf-text">
                   {formatMoney(sym, payFor.balance)}
                 </span>
               </div>

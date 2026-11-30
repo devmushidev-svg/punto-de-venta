@@ -269,7 +269,7 @@ export function SalesPage() {
           <div className="min-w-[180px] flex-1">
             <label
               htmlFor="sales-search"
-              className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-pf-muted"
+              className="mb-1 block text-[11px] font-semibold text-pf-muted"
             >
               Buscar
             </label>
@@ -278,11 +278,11 @@ export function SalesPage() {
               ref={searchRef}
               value={searchQ}
               onChange={(e) => setSearchQ(e.target.value)}
-              placeholder="Nombre o N° de factura…"
+              placeholder="Cliente, RTN o N° de factura…"
               autoComplete="off"
             />
           </div>
-          <label className="min-w-[150px] shrink-0 text-[11px] font-semibold uppercase tracking-wider text-pf-muted">
+          <label className="min-w-[150px] shrink-0 text-[11px] font-semibold text-pf-muted">
             Cliente
             <Select className="mt-1 min-h-10" value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
               <option value="">Todos</option>
@@ -293,7 +293,7 @@ export function SalesPage() {
               ))}
             </Select>
           </label>
-          <label className="min-w-[130px] shrink-0 text-[11px] font-semibold uppercase tracking-wider text-pf-muted">
+          <label className="min-w-[130px] shrink-0 text-[11px] font-semibold text-pf-muted">
             Términos
             <Select className="mt-1 min-h-10" value={termsFilter} onChange={(e) => setTermsFilter(e.target.value)}>
               <option value="">Todos</option>
@@ -309,7 +309,7 @@ export function SalesPage() {
               <option value="60 DIAS">60 días</option>
             </Select>
           </label>
-          <label className="shrink-0 text-[11px] font-semibold uppercase tracking-wider text-pf-muted">
+          <label className="shrink-0 text-[11px] font-semibold text-pf-muted">
             Desde
             <Input
               type="date"
@@ -319,7 +319,7 @@ export function SalesPage() {
               onClick={(e) => (e.target as HTMLInputElement).showPicker?.()}
             />
           </label>
-          <label className="shrink-0 text-[11px] font-semibold uppercase tracking-wider text-pf-muted">
+          <label className="shrink-0 text-[11px] font-semibold text-pf-muted">
             Hasta
             <Input
               type="date"
@@ -442,7 +442,7 @@ export function SalesPage() {
                       </span>
                     </span>
                     <span className="shrink-0 text-right">
-                      <span className="block text-base font-bold tabular-nums text-pf-text">
+                      <span className="block text-base font-semibold tabular-nums text-pf-text">
                         {formatMoney(sym, s.total)}
                       </span>
                       {balance > 0.009 ? (
@@ -591,7 +591,7 @@ export function SalesPage() {
             </p>
           </div>
           <label className="block">
-            <span className="mb-1 block text-xs font-semibold uppercase tracking-wider text-pf-muted">
+            <span className="mb-1 block text-xs font-semibold text-pf-muted">
               Motivo de la eliminación
             </span>
             <Textarea
@@ -604,7 +604,7 @@ export function SalesPage() {
             />
           </label>
           <label className="block">
-            <span className="mb-1 block text-xs font-semibold uppercase tracking-wider text-pf-muted">
+            <span className="mb-1 block text-xs font-semibold text-pf-muted">
               Contraseña de administrador
             </span>
             <Input
@@ -665,7 +665,7 @@ export function SalesPage() {
           <div className="max-h-[60vh] overflow-auto">
             <table className="w-full text-sm">
               <thead className="sticky top-0 bg-pf-surface-elevated">
-                <tr className="border-b border-pf-border text-left text-[11px] font-semibold uppercase tracking-wider text-pf-muted">
+                <tr className="border-b border-pf-border text-left text-[11px] font-semibold text-pf-muted">
                   <th scope="col" className="py-2 pr-3 font-semibold">Documento</th>
                   <th scope="col" className="py-2 pr-3 text-right font-semibold">Total</th>
                   <th scope="col" className="py-2 pr-3 font-semibold">Eliminó</th>

@@ -141,8 +141,8 @@ export function AccountsPayablePage() {
     <div className="pf-admin-page space-y-5 pf-safe-page">
       <div className="pf-admin-heading">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-pf-muted">Debe a proveedores</p>
-          <p className="mt-1 text-3xl font-bold tabular-nums tracking-tight text-pf-text">
+          <p className="text-[11px] font-semibold text-pf-muted">Debe a proveedores</p>
+          <p className="mt-1 text-3xl font-semibold tabular-nums tracking-tight text-pf-text">
             {formatMoney(sym, balanceTotal)}
           </p>
           <p className="mt-0.5 text-xs text-pf-text-tertiary">
@@ -237,10 +237,10 @@ export function AccountsPayablePage() {
                     </p>
                   </div>
                   <div className="shrink-0 text-right">
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-pf-muted">
+                    <p className="text-[10px] font-semibold text-pf-muted">
                       Saldo
                     </p>
-                    <p className="mt-0.5 text-base font-bold tabular-nums text-pf-warning">
+                    <p className="mt-0.5 text-base font-semibold tabular-nums text-pf-warning">
                       {formatMoney(sym, r.balance)}
                     </p>
                   </div>
@@ -354,7 +354,7 @@ export function AccountsPayablePage() {
         <div className="hidden sm:block pf-admin-table-wrap">
           <table className="w-full min-w-[1020px] text-sm">
             <thead className="sticky top-0 z-10">
-              <tr className="border-b border-pf-border/80 bg-pf-surface text-left text-xs font-bold text-pf-text-secondary shadow-sm backdrop-blur-md">
+              <tr className="border-b border-pf-border/80 bg-pf-surface text-left text-xs font-semibold text-pf-text-secondary shadow-sm backdrop-blur-md">
                 <th className="p-2">Ref.</th>
                 <th className="p-2">Fecha</th>
                 <th className="p-2">Proveedor</th>

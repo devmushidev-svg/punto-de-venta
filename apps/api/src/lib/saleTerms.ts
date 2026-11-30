@@ -28,6 +28,13 @@ export function isImmediateSaleTerm(terms: string): boolean {
   return t === "CONTADO" || t === "TARJETA" || t === "EFECTIVO";
 }
 
+/** Fecha de vencimiento de los plazos fijos, calculada desde la fecha de venta. */
+export function saleDueDate(terms: string, saleDate: Date): Date | null {
+  const match = /^(15|30|45|60) DIAS$/.exec(normalizeSaleTerms(terms));
+  if (!match) return null;
+  return new Date(saleDate.getTime() + Number(match[1]) * 24 * 60 * 60 * 1000);
+}
+
 export function resolveSalePaid(total: number, terms: string, bodyPaid?: number): number {
   const t = normalizeSaleTerms(terms);
   if (isImmediateSaleTerm(t)) {

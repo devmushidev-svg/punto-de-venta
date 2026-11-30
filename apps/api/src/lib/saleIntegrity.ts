@@ -13,7 +13,7 @@ type Tx = Prisma.TransactionClient;
  * Los ids se bloquean siempre ordenados para que dos ventas con los mismos
  * productos no se esperen en cruz (deadlock).
  */
-const LOCKABLE = new Set(["Product", "Sale", "Purchase", "Quote", "StockTransfer", "OrganizationSettings", "DocumentSeries"]);
+const LOCKABLE = new Set(["Product", "Sale", "Purchase", "Quote", "StockTransfer", "Organization", "OrganizationSettings", "DocumentSeries", "User"]);
 
 export async function lockRows(tx: Tx, table: string, ids: string[]): Promise<void> {
   if (!LOCKABLE.has(table)) throw new Error(`lockRows: tabla no permitida ${table}`);

@@ -22,7 +22,7 @@ export const DEFAULT_POS_BEHAVIOR: PosBehavior = {
   barcodeAddsLineDirectly: true,
   barcodeFocusAfterAdd: "quickAdd",
   allowedSaleTerms: [...SALE_TERMS_VALUES],
-  immediateSaleDocument: "comprobante",
+  immediateSaleDocument: "ticket",
   showStockWhileSelling: true,
   roundTotals: false,
   retainInventoryOnSaleEdit: false,

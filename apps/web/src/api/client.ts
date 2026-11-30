@@ -36,6 +36,29 @@ export function getApiBase(): string {
   return base();
 }
 
+export const SESSION_KEY = "pf_session";
+
+export function getSessionToken(apiBase = getApiBase()): string | null {
+  const raw = localStorage.getItem(SESSION_KEY);
+  if (!raw) return null;
+  try {
+    const session = JSON.parse(raw) as { apiBase?: string; token?: string } | null;
+    return session?.apiBase === apiBase && typeof session.token === "string" ? session.token : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSessionToken(token: string, apiBase: string) {
+  localStorage.setItem(SESSION_KEY, JSON.stringify({ apiBase, token }));
+  localStorage.removeItem("pf_token");
+}
+
+export function clearSessionToken() {
+  localStorage.removeItem(SESSION_KEY);
+  localStorage.removeItem("pf_token");
+}
+
 export function apiUrl(path: string): string {
   const b = base();
   if (b) return `${b}${path}`;
@@ -43,7 +66,7 @@ export function apiUrl(path: string): string {
 }
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, readonly code?: string) {
     super(message);
     this.name = "ApiError";
   }
@@ -58,10 +81,13 @@ export async function apiFetch<T>(
   if (!headers.has("Content-Type") && rest.body && typeof rest.body === "string") {
     headers.set("Content-Type", "application/json");
   }
-  const t = token ?? localStorage.getItem("pf_token");
+  const apiBase = getApiBase();
+  const activeToken = getSessionToken(apiBase);
+  if (token && token !== activeToken) throw new ApiError("La conexión o la sesión cambió. Inicia sesión de nuevo.", 401);
+  const t = token === null ? null : activeToken;
   if (t) headers.set("Authorization", `Bearer ${t}`);
 
-  const res = await fetch(apiUrl(path), { ...rest, headers });
+  const res = await fetch(`${apiBase}${path}`, { ...rest, headers });
   if (!res.ok) {
     let err = res.statusText;
     let code: string | undefined;
@@ -72,11 +98,11 @@ export async function apiFetch<T>(
     } catch {
       /* ignore */
     }
-    if (res.status === 401 && code === "PERM_STALE") {
-      localStorage.removeItem("pf_token");
+    if (res.status === 401 && code === "PERM_STALE" && t && t === getSessionToken()) {
+      clearSessionToken();
       window.dispatchEvent(new Event("pf-auth-stale"));
     }
-    throw new ApiError(err, res.status);
+    throw new ApiError(err, res.status, code);
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
@@ -84,9 +110,12 @@ export async function apiFetch<T>(
 
 export async function apiDownload(path: string, token?: string | null): Promise<Blob> {
   const headers = new Headers();
-  const t = token ?? localStorage.getItem("pf_token");
+  const apiBase = getApiBase();
+  const activeToken = getSessionToken(apiBase);
+  if (token && token !== activeToken) throw new ApiError("La conexión o la sesión cambió. Inicia sesión de nuevo.", 401);
+  const t = token === null ? null : activeToken;
   if (t) headers.set("Authorization", `Bearer ${t}`);
-  const res = await fetch(apiUrl(path), { headers });
+  const res = await fetch(`${apiBase}${path}`, { headers });
   if (!res.ok) {
     let err = res.statusText;
     let code: string | undefined;
@@ -97,8 +126,8 @@ export async function apiDownload(path: string, token?: string | null): Promise<
     } catch {
       /* ignore */
     }
-    if (res.status === 401 && code === "PERM_STALE") {
-      localStorage.removeItem("pf_token");
+    if (res.status === 401 && code === "PERM_STALE" && t && t === getSessionToken()) {
+      clearSessionToken();
       window.dispatchEvent(new Event("pf-auth-stale"));
     }
     throw new Error(err);

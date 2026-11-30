@@ -1,10 +1,9 @@
 import { LogIn } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { BrandLogo } from "../components/BrandLogo";
-import { AppAmbient } from "../components/AppAmbient";
 import { Button, Card, Field, Input } from "../components/ui";
 
 type OrgRow = { id: string; slug: string; name: string };
@@ -13,6 +12,8 @@ export function LoginPage() {
   const { login, token, loading } = useAuth();
   const navigate = useNavigate();
   const [orgs, setOrgs] = useState<OrgRow[]>([]);
+  const [orgsLoading, setOrgsLoading] = useState(true);
+  const [orgsError, setOrgsError] = useState("");
   const [orgId, setOrgId] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -25,22 +26,34 @@ export function LoginPage() {
   }, [loading, token, navigate]);
 
   useEffect(() => {
+    let active = true;
     apiFetch<OrgRow[]>("/auth/organizations")
       .then((list) => {
+        if (!active) return;
         setOrgs(list);
         if (list.length === 1) setOrgId(list[0].id);
+        if (list.length === 0) setOrgsError("El sistema todavía no tiene empresas configuradas.");
       })
-      .catch(() => setOrgs([]));
+      .catch(() => {
+        if (active) setOrgsError("No se pudo conectar con el servidor. Compruebe la conexión e inténtelo de nuevo.");
+      })
+      .finally(() => {
+        if (active) setOrgsLoading(false);
+      });
+    return () => { active = false; };
   }, []);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!orgId) {
+      setError(orgsError || "Seleccione una empresa para continuar.");
+      return;
+    }
     setError("");
     setBusy(true);
     try {
       await login({
-        organizationId: orgId || undefined,
-        organizationSlug: orgId ? undefined : undefined,
+        organizationId: orgId,
         username: username.trim(),
         password,
       });
@@ -61,32 +74,29 @@ export function LoginPage() {
   }
 
   return (
-    <div className="relative isolate min-h-screen min-h-dvh flex flex-col items-center justify-center overflow-hidden px-4 py-10 pb-[max(2.5rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))]">
-      <div className="pf-auth-backdrop" aria-hidden />
-      <AppAmbient className="opacity-70" />
-      <div className="relative z-10 mb-8 text-center">
-        <div className="mx-auto mb-5 flex justify-center">
-          <div className="pf-login-logo-shell">
-            <BrandLogo size={76} withShadow className="rounded-2xl" title="MultiPOS" />
-          </div>
+    <div className="min-h-screen min-h-dvh bg-pf-surface px-4 py-8 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))]">
+      <header className="mx-auto flex w-full max-w-5xl items-center justify-between">
+        <BrandLogo size={36} title="MultiPOS" />
+        <Link to="/ayuda-publica" className="text-sm font-medium text-pf-text-secondary hover:text-pf-primary-hover">Ayuda</Link>
+      </header>
+      <main className="mx-auto flex min-h-[calc(100dvh-6rem)] w-full max-w-5xl items-center justify-center py-8">
+      <div className="w-full max-w-md">
+        <div className="mb-6">
+          <h1 className="text-2xl font-semibold tracking-tight text-pf-text">Iniciar sesión</h1>
+          <p className="mt-1 text-sm leading-6 text-pf-text-tertiary">Acceda a su empresa para continuar con ventas, inventario y caja.</p>
         </div>
-        <h1 className="pf-app-title-xl">MultiPOS</h1>
-        <p className="mt-2 mx-auto max-w-xs text-sm font-medium leading-relaxed text-pf-text-tertiary">
-          Punto de venta claro y rápido para tu negocio
-        </p>
-      </div>
-
-      <Card className="relative z-10 pf-login-card p-6 sm:p-8">
+      <Card className="pf-login-card p-6 sm:p-7">
         <form onSubmit={onSubmit} className="space-y-4">
           <Field label="Empresa">
             <select
-              className="w-full min-h-[48px] rounded-xl border border-pf-border/90 bg-white/95 px-3.5 py-2.5 text-pf-text shadow-inner focus:border-pf-primary focus:ring-2 focus:ring-pf-primary/25 focus:outline-none md:min-h-[44px] md:rounded-[var(--radius-pf)] md:border-pf-border md:bg-white md:shadow-none"
+              className="w-full min-h-11 rounded-[var(--radius-pf)] border border-pf-border bg-white px-3 py-2 text-pf-text focus:border-pf-primary focus:ring-2 focus:ring-pf-primary/25 focus:outline-none disabled:cursor-not-allowed disabled:bg-pf-surface-muted"
               value={orgId}
               onChange={(e) => setOrgId(e.target.value)}
-              required={orgs.length > 0}
+              required
+              disabled={orgsLoading || orgs.length === 0}
             >
               {orgs.length === 0 ? (
-                <option value="">Sin empresas configuradas</option>
+                <option value="">{orgsLoading ? "Cargando empresas…" : orgsError ? "Empresas no disponibles" : "Sin empresas configuradas"}</option>
               ) : (
                 <>
                   <option value="">Seleccione empresa…</option>
@@ -99,14 +109,7 @@ export function LoginPage() {
               )}
             </select>
           </Field>
-          {orgs.find((o) => o.id === orgId)?.slug === "demo" ? (
-            <p className="text-xs text-pf-muted leading-relaxed -mt-1">
-              Base <strong className="text-pf-text-secondary">demo</strong>:{" "}
-              <strong className="text-pf-text-secondary">ADMIN</strong> / <strong className="text-pf-text-secondary">admin</strong> o{" "}
-              <strong className="text-pf-text-secondary">CAJERO</strong> / <strong className="text-pf-text-secondary">cajero</strong> o{" "}
-              <strong className="text-pf-text-secondary">USUARIO</strong> / <strong className="text-pf-text-secondary">usuario</strong> — mismo espíritu que el manual Smart POS.
-            </p>
-          ) : null}
+          {orgsError ? <p className="rounded-lg border border-pf-warning/30 bg-pf-warning-soft px-3 py-2 text-sm text-pf-text-secondary" role="status">{orgsError}</p> : null}
           <Field label="Usuario">
             <Input
               autoComplete="username"
@@ -136,12 +139,14 @@ export function LoginPage() {
             </div>
           </Field>
           {error ? <p className="text-sm text-pf-danger">{error}</p> : null}
-          <Button type="submit" className="w-full" disabled={busy || (orgs.length > 0 && !orgId)}>
+          <Button type="submit" className="w-full" disabled={busy || orgsLoading || !orgId}>
             <LogIn className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
             {busy ? "Entrando…" : "Iniciar sesión"}
           </Button>
         </form>
       </Card>
+      </div>
+      </main>
     </div>
   );
 }

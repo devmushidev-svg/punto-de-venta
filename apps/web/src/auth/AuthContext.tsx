@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { apiFetch } from "../api/client";
+import { apiFetch, clearSessionToken, getApiBase, getSessionToken, saveSessionToken, SESSION_KEY } from "../api/client";
 
 export type UserInfo = {
   id: string;
@@ -41,7 +41,7 @@ type AuthState = {
 const AuthContext = createContext<AuthState | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem("pf_token"));
+  const [token, setToken] = useState<string | null>(getSessionToken);
   const [user, setUser] = useState<UserInfo | null>(null);
   const [organization, setOrganization] = useState<OrgInfo | null>(null);
   const [branch, setBranch] = useState<BranchInfo | null>(null);
@@ -49,8 +49,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   const refreshMe = useCallback(async () => {
-    const t = localStorage.getItem("pf_token");
+    const t = getSessionToken();
     if (!t) {
+      setToken(null);
       setUser(null);
       setOrganization(null);
       setBranch(null);
@@ -60,23 +61,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     try {
       const me = await apiFetch<{ user: UserInfo; organization: OrgInfo; branch?: BranchInfo; device?: DeviceInfo }>("/api/auth/me", { token: t });
+      if (t !== getSessionToken()) return;
+      setToken(t);
       setUser(me.user);
       setOrganization(me.organization);
       setBranch(me.branch ?? null);
       setDevice(me.device ?? null);
     } catch {
-      localStorage.removeItem("pf_token");
+      if (t !== getSessionToken()) return;
+      clearSessionToken();
       setToken(null);
       setUser(null);
       setOrganization(null);
       setBranch(null);
       setDevice(null);
     } finally {
-      setLoading(false);
+      const current = getSessionToken();
+      if (!current || current === t) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
+    localStorage.removeItem("pf_token");
     refreshMe();
   }, [refreshMe]);
 
@@ -89,13 +95,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setDevice(null);
     }
     window.addEventListener("pf-auth-stale", onPermStale);
-    return () => window.removeEventListener("pf-auth-stale", onPermStale);
-  }, []);
+    function onSessionChanged(event: StorageEvent) {
+      if (event.key === SESSION_KEY) {
+        setLoading(true);
+        void refreshMe();
+      }
+    }
+    window.addEventListener("storage", onSessionChanged);
+    return () => {
+      window.removeEventListener("pf-auth-stale", onPermStale);
+      window.removeEventListener("storage", onSessionChanged);
+    };
+  }, [refreshMe]);
 
   const login = useCallback(
     async (p: { organizationSlug?: string; organizationId?: string; username: string; password: string }) => {
+      const apiBase = getApiBase();
       const res = await apiFetch<{ token: string; user: UserInfo; organization: OrgInfo; branch?: BranchInfo; device?: DeviceInfo }>("/auth/login", {
         method: "POST",
+        token: null,
         body: JSON.stringify({
           organizationSlug: p.organizationSlug,
           organizationId: p.organizationId,
@@ -103,7 +121,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           password: p.password,
         }),
       });
-      localStorage.setItem("pf_token", res.token);
+      if (getApiBase() !== apiBase) throw new Error("La conexión cambió. Intenta iniciar sesión de nuevo.");
+      saveSessionToken(res.token, apiBase);
       setToken(res.token);
       setUser(res.user);
       setOrganization(res.organization);
@@ -114,7 +133,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(() => {
-    localStorage.removeItem("pf_token");
+    clearSessionToken();
     setToken(null);
     setUser(null);
     setOrganization(null);

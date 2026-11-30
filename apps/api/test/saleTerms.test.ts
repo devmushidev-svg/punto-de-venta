@@ -4,6 +4,7 @@ import {
   isCreditSaleTerm,
   isImmediateSaleTerm,
   resolveSalePaid,
+  saleDueDate,
 } from "../src/lib/saleTerms.js";
 
 describe("normalizeSaleTerms", () => {
@@ -15,6 +16,19 @@ describe("normalizeSaleTerms", () => {
   it("quita acentos en Í y Á", () => {
     expect(normalizeSaleTerms("crédito")).toBe("CREDITO");
     expect(normalizeSaleTerms("15 días")).toBe("15 DIAS");
+  });
+});
+
+describe("saleDueDate", () => {
+  it.each([15, 30, 45, 60])("asigna vencimiento a %i días", (days) => {
+    const sold = new Date("2026-11-21T18:06:00.000Z");
+    expect(saleDueDate(`${days} días`, sold)?.getTime()).toBe(sold.getTime() + days * 86400000);
+  });
+
+  it("deja sin fecha los términos que no fijan un plazo", () => {
+    const sold = new Date("2026-11-21T18:06:00.000Z");
+    expect(saleDueDate("CRÉDITO", sold)).toBeNull();
+    expect(saleDueDate("TARJETA", sold)).toBeNull();
   });
 });
 

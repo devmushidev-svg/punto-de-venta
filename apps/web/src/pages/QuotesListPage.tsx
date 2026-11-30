@@ -2,7 +2,8 @@ import { ArrowRightLeft, FilePlus, LayoutGrid, PackageSearch, Pencil, Search } f
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { VentasSectionNav } from "../layouts/SalesHubLayout";
-import { apiFetch } from "../api/client";
+import { ApiError, apiFetch } from "../api/client";
+import { SaleCashOpening } from "../components/CashOpeningForm";
 import { useAuth } from "../auth/AuthContext";
 import { Button, Card, Field, Input, Modal, Select } from "../components/ui";
 import { formatDate, formatMoney } from "../lib/format";
@@ -75,6 +76,8 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
   const [convTerms, setConvTerms] = useState("CONTADO");
   const [convPaid, setConvPaid] = useState("");
   const [convCustomerId, setConvCustomerId] = useState("");
+  const [cashState, setCashState] = useState<"loading" | "closed" | "open" | "error">("loading");
+  const [cashError, setCashError] = useState("");
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [err, setErr] = useState("");
   const [q, setQ] = useState("");
@@ -104,6 +107,18 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
     apiFetch<Customer[]>("/api/customers", { token }).then(setCustomers).catch(() => setCustomers([]));
   }, [token]);
 
+  async function verifyCash() {
+    if (!token) return;
+    setCashState("loading");
+    try {
+      const session = await apiFetch<{ id: string } | null>("/api/cash-sessions/current", { token });
+      setCashState(session ? "open" : "closed");
+    } catch (error) {
+      setCashState("error");
+      setCashError(error instanceof Error ? error.message : "Vuelva a verificar la caja.");
+    }
+  }
+
   function openConvert(id: string) {
     const row = list.find((x) => x.id === id);
     setConvertId(id);
@@ -111,10 +126,11 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
     setConvPaid("");
     setConvCustomerId(row?.customer?.id ?? "");
     setErr("");
+    void verifyCash();
   }
 
   async function confirmConvert() {
-    if (!token || !convertId) return;
+    if (!token || !convertId || cashState !== "open") return;
     setErr("");
     const quoteRow = list.find((x) => x.id === convertId);
     const resolvedCust = convCustomerId.trim() || quoteRow?.customer?.id || "";
@@ -138,6 +154,7 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
       navigate(`/ventas/${sale.id}/ticket`);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "No se pudo convertir");
+      if (e instanceof ApiError && e.code === "CASH_SESSION_REQUIRED") void verifyCash();
     } finally {
       setConverting(null);
     }
@@ -168,8 +185,8 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
       {/* Lo pendiente es lo unico accionable: cuantas esperan y cuanto valen. */}
       <section className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3 border-b border-pf-border pb-4">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-pf-muted">Pendientes de convertir</p>
-          <p className="mt-1 text-3xl font-bold tabular-nums tracking-tight text-pf-text">
+          <p className="text-[11px] font-semibold text-pf-muted">Pendientes de convertir</p>
+          <p className="mt-1 text-3xl font-semibold tabular-nums tracking-tight text-pf-text">
             {formatMoney(sym, pendingValue)}
           </p>
           <p className="mt-0.5 text-xs text-pf-text-tertiary">
@@ -248,7 +265,7 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
             <table className="w-full min-w-[820px] text-sm">
               <caption className="sr-only">Listado de {isPreventas ? "PreVentas" : "cotizaciones"}</caption>
               <thead>
-                <tr className="border-b border-pf-border text-left text-[11px] font-semibold uppercase tracking-wider text-pf-muted">
+                <tr className="border-b border-pf-border text-left text-[11px] font-semibold text-pf-muted">
                   <th scope="col" className="px-4 py-2.5 font-semibold">N°</th>
                   <th scope="col" className="px-4 py-2.5 font-semibold">Cliente</th>
                   <th scope="col" className="px-4 py-2.5 font-semibold">Contiene</th>
@@ -331,8 +348,8 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
               <p className="font-medium text-pf-text">{convertRow.customer?.name ?? "Sin cliente"}</p>
               <p className="mt-0.5 text-xs text-pf-text-tertiary">{contentSummary(convertRow.lines)}</p>
               <div className="mt-2 flex items-baseline justify-between border-t border-pf-border pt-2">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-pf-muted">Total</span>
-                <span className="text-xl font-bold tabular-nums text-pf-text">
+                <span className="text-[11px] font-semibold text-pf-muted">Total</span>
+                <span className="text-xl font-semibold tabular-nums text-pf-text">
                   {formatMoney(sym, convertRow.total)}
                 </span>
               </div>
@@ -342,6 +359,17 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
           <p className="text-xs text-pf-text-tertiary">
             Al convertir se genera la factura y se descuenta el inventario.
           </p>
+
+          {cashState === "loading" && <p role="status" className="text-sm text-pf-muted">Verificando caja…</p>}
+          {token && (cashState === "closed" || cashState === "error") && (
+            <SaleCashOpening
+              token={token}
+              symbol={sym}
+              error={cashState === "error" ? cashError : ""}
+              retry={verifyCash}
+              onOpened={() => void verifyCash()}
+            />
+          )}
 
           <Field label="¿Cómo paga?">
             <Select value={convTerms} onChange={(e) => setConvTerms(e.target.value)}>
@@ -381,7 +409,7 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
             <Button type="button" variant="ghost" disabled={converting != null} onClick={() => setConvertId(null)}>
               Cancelar
             </Button>
-            <Button type="button" disabled={converting != null} onClick={() => void confirmConvert()}>
+            <Button type="button" disabled={converting != null || cashState !== "open"} onClick={() => void confirmConvert()}>
               <ArrowRightLeft className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
               {converting ? "Convirtiendo…" : "Generar venta"}
             </Button>

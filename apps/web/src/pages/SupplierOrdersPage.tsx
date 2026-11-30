@@ -5,6 +5,7 @@ import { apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { Button, Card, Field, Input, Select } from "../components/ui";
 import { formatDate, formatDateOnly, formatMoney } from "../lib/format";
+import { calendarDateLocal } from "../lib/dateOnly";
 import { hasPermission, PERMISSION_KEYS } from "../lib/permissions";
 import type { Product, Supplier } from "../types";
 
@@ -57,8 +58,8 @@ function startOfToday(): number {
 /** Dias de retraso respecto de la entrega esperada; null si no hay fecha. */
 function daysLate(expectedDate: string | null): number | null {
   if (!expectedDate) return null;
-  const d = new Date(expectedDate);
-  if (Number.isNaN(d.getTime())) return null;
+  const d = calendarDateLocal(expectedDate);
+  if (!d) return null;
   d.setHours(0, 0, 0, 0);
   return Math.round((startOfToday() - d.getTime()) / DAY_MS);
 }
@@ -232,16 +233,16 @@ export function SupplierOrdersPage() {
     <div className="mx-auto max-w-[76rem] space-y-4 pf-safe-page">
       <section className="flex flex-wrap items-end gap-x-10 gap-y-4 border-b border-pf-border pb-4">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-pf-muted">Esperando mercancía</p>
-          <p className="mt-1 text-3xl font-bold tabular-nums tracking-tight text-pf-text">{summary.open}</p>
+          <p className="text-[11px] font-semibold text-pf-muted">Esperando mercancía</p>
+          <p className="mt-1 text-3xl font-semibold tabular-nums tracking-tight text-pf-text">{summary.open}</p>
           <p className="mt-0.5 text-xs text-pf-text-tertiary">
             {summary.open === 0 ? "Ningún pedido abierto" : summary.open === 1 ? "pedido sin recibir" : "pedidos sin recibir"}
           </p>
         </div>
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-pf-muted">Atrasados</p>
+          <p className="text-[11px] font-semibold text-pf-muted">Atrasados</p>
           <p
-            className={`mt-1 text-2xl font-bold tabular-nums tracking-tight ${
+            className={`mt-1 text-2xl font-semibold tabular-nums tracking-tight ${
               summary.late > 0 ? "text-pf-danger" : "text-pf-text-tertiary"
             }`}
           >
@@ -277,7 +278,7 @@ export function SupplierOrdersPage() {
             <table className="w-full min-w-[860px] text-sm">
               <caption className="sr-only">Pedidos a proveedor, los más atrasados primero</caption>
               <thead>
-                <tr className="border-b border-pf-border text-left text-[11px] font-semibold uppercase tracking-wider text-pf-muted">
+                <tr className="border-b border-pf-border text-left text-[11px] font-semibold text-pf-muted">
                   <th scope="col" className="px-4 py-2.5 font-semibold">N°</th>
                   <th scope="col" className="px-4 py-2.5 font-semibold">Proveedor</th>
                   <th scope="col" className="px-4 py-2.5 font-semibold">Pidió</th>
@@ -321,7 +322,9 @@ export function SupplierOrdersPage() {
                           {delivery.text}
                         </span>
                         {o.expectedDate && isOpen(o.status) ? (
-                          <span className="mt-0.5 block text-xs text-pf-muted">{formatDateOnly(o.expectedDate)}</span>
+                          <span className="mt-0.5 block text-xs text-pf-muted">
+                            {formatDateOnly(calendarDateLocal(o.expectedDate) ?? o.expectedDate)}
+                          </span>
                         ) : null}
                       </td>
                       <td className="px-4 py-3">
@@ -349,7 +352,7 @@ export function SupplierOrdersPage() {
       </Card>
 
       <Card className="space-y-3 p-4">
-        <h2 className="text-sm font-bold text-pf-text">Nuevo pedido</h2>
+        <h2 className="text-sm font-semibold text-pf-text">Nuevo pedido</h2>
 
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Proveedor">
@@ -406,7 +409,7 @@ export function SupplierOrdersPage() {
           <div className="overflow-x-auto rounded-[var(--radius-pf)] border border-pf-border">
             <table className="w-full min-w-[560px] text-sm">
               <thead>
-                <tr className="border-b border-pf-border text-left text-[11px] font-semibold uppercase tracking-wider text-pf-muted">
+                <tr className="border-b border-pf-border text-left text-[11px] font-semibold text-pf-muted">
                   <th scope="col" className="px-3 py-2 font-semibold">Producto</th>
                   <th scope="col" className="w-24 px-3 py-2 font-semibold">Cant.</th>
                   <th scope="col" className="w-28 px-3 py-2 font-semibold">Precio ref.</th>

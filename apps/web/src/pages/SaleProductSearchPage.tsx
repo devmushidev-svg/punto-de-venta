@@ -70,9 +70,9 @@ export function SaleProductSearchPage() {
 
   return (
     <div className="flex min-h-0 flex-col bg-pf-surface pf-safe-page">
-      <header className="sticky top-0 z-10 border-b border-pf-border bg-gradient-to-b from-pf-surface-elevated to-pf-primary-soft/25 px-4 py-3 shadow-sm">
+      <header className="sticky top-0 z-10 border-b border-pf-border bg-pf-surface-elevated px-4 py-3">
         <div className="mx-auto flex max-w-[1600px] flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <h1 className="text-lg font-bold text-pf-text">Buscar producto</h1>
+          <h1 className="text-lg font-semibold text-pf-text">Buscar producto</h1>
           <Link
             to="/venta"
             className="text-sm font-semibold text-pf-primary underline-offset-2 hover:underline"
@@ -130,7 +130,7 @@ export function SaleProductSearchPage() {
         <div className="overflow-x-auto rounded-xl border border-pf-border bg-pf-surface-elevated shadow-sm">
           <table className="w-full min-w-[900px] text-sm">
             <thead>
-              <tr className="border-b border-pf-border bg-pf-primary-soft/30 text-left text-xs font-bold uppercase tracking-wide text-pf-text-secondary">
+              <tr className="border-b border-pf-border bg-pf-primary-soft/30 text-left text-xs font-semibold text-pf-text-secondary">
                 <th className="px-3 py-2.5">Código</th>
                 <th className="px-3 py-2.5">Descripción</th>
                 <th className="px-3 py-2.5">Und.</th>
@@ -184,7 +184,7 @@ export function SaleProductSearchPage() {
           <span className="text-xl font-light opacity-90" aria-hidden>
             +
           </span>
-          <p className="text-sm font-bold uppercase tracking-wide">
+          <p className="text-sm font-semibold">
             Agregar producto: haga clic en la fila deseada en la tabla
           </p>
         </div>

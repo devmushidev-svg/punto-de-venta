@@ -272,7 +272,7 @@ export function PayrollPage() {
       <Card className="overflow-x-auto p-0 shadow-lg">
         <table className="w-full text-sm">
           <thead className="sticky top-0 z-10">
-            <tr className="border-b border-pf-border/80 bg-pf-surface text-left text-xs font-bold text-pf-text-tertiary shadow-sm backdrop-blur-md">
+            <tr className="border-b border-pf-border/80 bg-pf-surface text-left text-xs font-semibold text-pf-text-tertiary shadow-sm backdrop-blur-md">
               <th className="p-3">Periodo</th>
               <th className="p-3">Estado</th>
               <th className="p-3">Líneas</th>

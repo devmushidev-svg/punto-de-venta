@@ -222,8 +222,8 @@ export function PurchasesPage() {
     <div className="mx-auto max-w-[76rem] space-y-4 pf-safe-page">
       <section className="flex flex-wrap items-end gap-x-10 gap-y-4 border-b border-pf-border pb-4">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-pf-muted">Comprado</p>
-          <p className="mt-1 text-3xl font-bold tabular-nums tracking-tight text-pf-text">
+          <p className="text-[11px] font-semibold text-pf-muted">Comprado</p>
+          <p className="mt-1 text-3xl font-semibold tabular-nums tracking-tight text-pf-text">
             {formatMoney(sym, summary.spent)}
           </p>
           <p className="mt-0.5 text-xs text-pf-text-tertiary">
@@ -231,9 +231,9 @@ export function PurchasesPage() {
           </p>
         </div>
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-pf-muted">Debe a proveedores</p>
+          <p className="text-[11px] font-semibold text-pf-muted">Debe a proveedores</p>
           <p
-            className={`mt-1 text-2xl font-bold tabular-nums tracking-tight ${
+            className={`mt-1 text-2xl font-semibold tabular-nums tracking-tight ${
               summary.owed > 0 ? "text-pf-warning" : "text-pf-text-tertiary"
             }`}
           >
@@ -275,7 +275,7 @@ export function PurchasesPage() {
             <table className="w-full min-w-[800px] text-sm">
               <caption className="sr-only">Compras registradas</caption>
               <thead className="sticky top-0 z-[1] bg-pf-surface-elevated">
-                <tr className="border-b border-pf-border text-left text-[11px] font-semibold uppercase tracking-wider text-pf-muted">
+                <tr className="border-b border-pf-border text-left text-[11px] font-semibold text-pf-muted">
                   <th scope="col" className="px-4 py-2.5 font-semibold">Fecha</th>
                   <th scope="col" className="px-4 py-2.5 font-semibold">Proveedor</th>
                   <th scope="col" className="px-4 py-2.5 font-semibold">Contiene</th>
@@ -321,7 +321,7 @@ export function PurchasesPage() {
       {canRecord ? (
         <section className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(17rem,0.9fr)]">
           <Card className="min-w-0 space-y-3 p-4">
-            <h2 className="text-sm font-bold text-pf-text">Registrar una compra</h2>
+            <h2 className="text-sm font-semibold text-pf-text">Registrar una compra</h2>
             <p className="text-xs text-pf-text-tertiary">
               Sube el inventario y actualiza el costo. Los combos se compran por sus componentes.
             </p>
@@ -363,7 +363,7 @@ export function PurchasesPage() {
             <div className="overflow-x-auto rounded-[var(--radius-pf)] border border-pf-border">
               <table className="w-full min-w-[520px] text-sm">
                 <thead>
-                  <tr className="border-b border-pf-border text-left text-[11px] font-semibold uppercase tracking-wider text-pf-muted">
+                  <tr className="border-b border-pf-border text-left text-[11px] font-semibold text-pf-muted">
                     <th scope="col" className="px-3 py-2 font-semibold">Producto</th>
                     <th scope="col" className="w-24 px-3 py-2 font-semibold">Cant.</th>
                     <th scope="col" className="w-28 px-3 py-2 font-semibold">Costo</th>
@@ -485,8 +485,8 @@ export function PurchasesPage() {
                 <span className="tabular-nums">{formatMoney(sym, totals.tax)}</span>
               </div>
               <div className="mt-2 flex items-baseline justify-between border-t border-pf-border pt-2">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-pf-muted">Total</span>
-                <span className="text-2xl font-bold tabular-nums text-pf-text">{formatMoney(sym, totals.total)}</span>
+                <span className="text-[11px] font-semibold text-pf-muted">Total</span>
+                <span className="text-2xl font-semibold tabular-nums text-pf-text">{formatMoney(sym, totals.total)}</span>
               </div>
             </div>
 

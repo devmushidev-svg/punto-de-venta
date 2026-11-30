@@ -1,6 +1,6 @@
 import { FilterX, History, PackagePlus, PackageSearch, Pencil, Plus, Printer, RefreshCw, Save, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { apiFetch, apiUrl } from "../api/client";
+import { apiDownload, apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { Button, Card, EmptyState, Field, Input, Modal, PaginationBar, Select, Textarea } from "../components/ui";
 import { formatDateOnly, formatMoney } from "../lib/format";
@@ -279,24 +279,7 @@ export function ProductsPage() {
       return;
     }
     try {
-      const headers = new Headers();
-      headers.set("Authorization", `Bearer ${token}`);
-      const res = await fetch(
-        apiUrl(`/api/products/labels/preview?ids=${encodeURIComponent(ids.slice(0, 200).join(","))}`),
-        { headers }
-      );
-      if (!res.ok) {
-        let err = res.statusText;
-        try {
-          const j = (await res.json()) as { error?: string };
-          if (j.error) err = j.error;
-        } catch {
-          /* ignore */
-        }
-        throw new Error(err);
-      }
-      const html = await res.text();
-      const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+      const blob = await apiDownload(`/api/products/labels/preview?ids=${encodeURIComponent(ids.slice(0, 200).join(","))}`, token);
       const url = URL.createObjectURL(blob);
       const w = window.open(url, "_blank", "noopener,noreferrer");
       if (!w) setLabelsErr("Permita ventanas emergentes para ver la vista previa de etiquetas.");
@@ -382,7 +365,7 @@ export function ProductsPage() {
       price4: form.price4 === "" ? null : Number(form.price4),
       cost: Number(form.cost),
       taxPercent: Number(form.taxPercent),
-      stock: Number(form.stock),
+      stock: !editing || Number(form.stock) !== editing.stock ? Number(form.stock) : undefined,
       minStock: Number(form.minStock),
       category: form.category || undefined,
       barcode: form.barcode || undefined,
@@ -460,7 +443,7 @@ export function ProductsPage() {
           <div className="col-span-2 min-w-0 sm:min-w-[200px] sm:flex-1">
             <label
               htmlFor="products-search"
-              className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-pf-muted"
+              className="mb-1 block text-[11px] font-semibold text-pf-muted"
             >
               Buscar
             </label>
@@ -473,7 +456,7 @@ export function ProductsPage() {
               className="min-w-0"
             />
           </div>
-          <label className="min-w-0 text-[11px] font-semibold uppercase tracking-wider text-pf-muted sm:min-w-[150px] sm:shrink-0">
+          <label className="min-w-0 text-[11px] font-semibold text-pf-muted sm:min-w-[150px] sm:shrink-0">
             Existencia
             <Select
               className="mt-1 min-h-10"
@@ -486,7 +469,7 @@ export function ProductsPage() {
               <option value="low">Bajo mínimo</option>
             </Select>
           </label>
-          <label className="min-w-0 text-[11px] font-semibold uppercase tracking-wider text-pf-muted sm:min-w-[150px] sm:shrink-0">
+          <label className="min-w-0 text-[11px] font-semibold text-pf-muted sm:min-w-[150px] sm:shrink-0">
             Proveedor
             <Select className="mt-1 min-h-10" value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
               <option value="">Todos</option>
@@ -497,7 +480,7 @@ export function ProductsPage() {
               ))}
             </Select>
           </label>
-          <label className="min-w-0 text-[11px] font-semibold uppercase tracking-wider text-pf-muted sm:shrink-0">
+          <label className="min-w-0 text-[11px] font-semibold text-pf-muted sm:shrink-0">
             Vence desde
             <Input
               type="date"
@@ -506,7 +489,7 @@ export function ProductsPage() {
               className="mt-1 min-h-10 w-full sm:w-[140px]"
             />
           </label>
-          <label className="min-w-0 text-[11px] font-semibold uppercase tracking-wider text-pf-muted sm:shrink-0">
+          <label className="min-w-0 text-[11px] font-semibold text-pf-muted sm:shrink-0">
             Vence hasta
             <Input
               type="date"
@@ -627,7 +610,7 @@ export function ProductsPage() {
                 >
                   <div className="flex items-start gap-3">
                     <div className="min-w-0 flex-1">
-                      <p className={`truncate text-sm font-bold ${p.active ? "text-pf-text" : "text-pf-muted line-through"}`}>
+                      <p className={`truncate text-sm font-semibold ${p.active ? "text-pf-text" : "text-pf-muted line-through"}`}>
                         {p.name}
                       </p>
                       <p className="mt-0.5 truncate font-mono text-[11px] text-pf-muted">{p.sku}</p>
@@ -657,12 +640,12 @@ export function ProductsPage() {
 
                   <div className="mt-3 grid grid-cols-2 gap-2">
                     <div className="rounded-lg bg-pf-surface-soft px-2.5 py-2">
-                      <p className="text-[10px] font-semibold uppercase tracking-wide text-pf-muted">Precio</p>
-                      <p className="mt-0.5 text-sm font-bold tabular-nums text-pf-text">{formatMoney(sym, p.price)}</p>
+                      <p className="text-[10px] font-semibold text-pf-muted">Precio</p>
+                      <p className="mt-0.5 text-sm font-semibold tabular-nums text-pf-text">{formatMoney(sym, p.price)}</p>
                     </div>
                     <div className="rounded-lg bg-pf-surface-soft px-2.5 py-2">
-                      <p className="text-[10px] font-semibold uppercase tracking-wide text-pf-muted">Existencia</p>
-                      <p className="mt-0.5 truncate text-sm font-bold tabular-nums text-pf-text" title={productStockValue(p)}>
+                      <p className="text-[10px] font-semibold text-pf-muted">Existencia</p>
+                      <p className="mt-0.5 truncate text-sm font-semibold tabular-nums text-pf-text" title={productStockValue(p)}>
                         {productStockValue(p)}
                       </p>
                     </div>

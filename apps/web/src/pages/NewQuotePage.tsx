@@ -69,6 +69,7 @@ export function NewQuotePage({
   const { quoteId } = useParams<{ quoteId?: string }>();
   const isEdit = Boolean(quoteId);
   const title = isEdit ? titleEdit ?? titleNew : titleNew;
+  const isPreSale = titleNew.toLowerCase().includes("preventa");
 
   const { token, organization } = useAuth();
   const sym = organization?.currencySymbol ?? "L";
@@ -293,7 +294,7 @@ export function NewQuotePage({
       ) : null}
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="space-y-4 p-4 shadow-lg lg:col-span-2 md:p-5">
+        <Card className="min-w-0 space-y-4 p-4 shadow-lg lg:col-span-2 md:p-5">
           <Field label="Buscar producto">
             <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Nombre o SKU" />
           </Field>
@@ -319,7 +320,7 @@ export function NewQuotePage({
           <div className="overflow-x-auto rounded-2xl border border-white/60 bg-white/85 shadow-inner">
             <table className="w-full min-w-[480px] text-sm">
               <thead>
-                <tr className="bg-pf-surface text-left text-xs font-bold text-pf-text-secondary">
+                <tr className="bg-pf-surface text-left text-xs font-semibold text-pf-text-secondary">
                   <th className="p-2">Producto</th>
                   <th className="p-2 w-24">Cant.</th>
                   <th className="p-2 w-28">P. unit.</th>
@@ -336,7 +337,7 @@ export function NewQuotePage({
                 ) : (
                   lines.map((l, i) => (
                     <tr key={l.productId} className="border-t border-pf-border/90 transition hover:bg-pf-surface">
-                      <td className="p-2 font-bold text-pf-text">{l.product.name}</td>
+                      <td className="p-2 font-semibold text-pf-text">{l.product.name}</td>
                       <td className="p-2">
                         <Input
                           type="number"
@@ -364,7 +365,7 @@ export function NewQuotePage({
                       <td className="p-2">
                         <button
                           type="button"
-                          className="min-h-11 touch-manipulation text-xs font-bold text-pf-danger sm:min-h-9"
+                          className="min-h-11 touch-manipulation text-xs font-semibold text-pf-danger sm:min-h-9"
                           onClick={() => removeLine(i)}
                         >
                           Quitar
@@ -378,7 +379,7 @@ export function NewQuotePage({
           </div>
         </Card>
 
-        <Card className="h-fit space-y-3 border-white/50 p-4 shadow-lg lg:sticky lg:top-4 md:p-5">
+        <Card className="h-fit min-w-0 space-y-3 border-white/50 p-4 shadow-lg lg:sticky lg:top-4 md:p-5">
           <Field label="Cliente">
             <Select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
               <option value="">Sin cliente</option>
@@ -411,7 +412,7 @@ export function NewQuotePage({
               <span className="text-pf-muted">ISV incluido</span>
               <span>{formatMoney(sym, totals.tax)}</span>
             </div>
-            <div className="flex justify-between text-base font-bold pt-2 border-t border-pf-border">
+            <div className="flex justify-between text-base font-semibold pt-2 border-t border-pf-border">
               <span>Total</span>
               <span>{formatMoney(sym, totals.total)}</span>
             </div>
@@ -425,7 +426,7 @@ export function NewQuotePage({
             onClick={submit}
             disabled={busy || lines.length === 0 || Boolean(loadErr) || editLoading}
           >
-            {busy ? "Guardando…" : isEdit ? "Guardar cambios" : "Guardar cotización"}
+            {busy ? "Guardando…" : isEdit ? "Guardar cambios" : isPreSale ? "Guardar PreVenta" : "Guardar cotización"}
           </Button>
         </Card>
       </div>

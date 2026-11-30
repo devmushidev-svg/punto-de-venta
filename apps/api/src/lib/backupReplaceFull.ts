@@ -104,6 +104,8 @@ export async function restoreOrganizationFromBackupPayload(
         passwordHash,
         permissionsJson: typeof u.permissionsJson === "string" ? u.permissionsJson : JSON.stringify(u.permissionsJson ?? {}),
         permissionsRev: Math.trunc(Number(u.permissionsRev)) || 0,
+        rememberedOpeningCash: typeof u.rememberedOpeningCash === "number" && Number.isFinite(u.rememberedOpeningCash) &&
+          u.rememberedOpeningCash >= 0 ? u.rememberedOpeningCash : null,
         createdAt: u.createdAt ? d(u.createdAt) : undefined,
       },
     });
@@ -371,6 +373,11 @@ export async function restoreOrganizationFromBackupPayload(
         customerId: s.customerId != null ? String(s.customerId) : null,
         userId: String(s.userId),
         invoiceNumber: s.invoiceNumber != null ? String(s.invoiceNumber) : null,
+        clientRef: s.clientRef != null ? String(s.clientRef) : null,
+        cashSessionId: s.cashSessionId != null ? String(s.cashSessionId) : null,
+        deletedAt: s.deletedAt ? d(s.deletedAt) : null,
+        deletedById: s.deletedById != null ? String(s.deletedById) : null,
+        deletedReason: s.deletedReason != null ? String(s.deletedReason) : null,
         sellerName: s.sellerName != null ? String(s.sellerName) : null,
         terms: String(s.terms ?? "CONTADO"),
         status: String(s.status ?? "COMPLETADA"),

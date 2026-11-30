@@ -6,6 +6,7 @@ import { useAuth } from "../auth/AuthContext";
 import { hasPermission, PERMISSION_KEYS } from "../lib/permissions";
 import { Button, Card, Field, Input, Select, Textarea } from "../components/ui";
 import { formatDate, formatMoney } from "../lib/format";
+import { localDateInputValue } from "../lib/dateOnly";
 import type { ExpenseRow } from "../types";
 import "./admin-workspace.css";
 
@@ -72,9 +73,7 @@ export function ExpensesPage() {
   const [newCategoryName, setNewCategoryName] = useState("");
   const [structureBusy, setStructureBusy] = useState(false);
   const [amount, setAmount] = useState("");
-  const [expenseDate, setExpenseDate] = useState(() =>
-    new Date().toISOString().slice(0, 10),
-  );
+  const [expenseDate, setExpenseDate] = useState(() => localDateInputValue());
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -245,10 +244,10 @@ export function ExpensesPage() {
     <div className="pf-admin-page space-y-5 pf-safe-page">
       <div className="pf-admin-heading">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-pf-muted">
+          <p className="text-[11px] font-semibold text-pf-muted">
             {categoryFilter ? `Categoría: ${categoryFilter}` : "Gastado en el periodo"}
           </p>
-          <p className="mt-1 text-3xl font-bold tabular-nums tracking-tight text-pf-text">
+          <p className="mt-1 text-3xl font-semibold tabular-nums tracking-tight text-pf-text">
             {formatMoney(sym, visibleTotal)}
           </p>
           <p className="mt-0.5 text-xs text-pf-text-tertiary">
@@ -464,7 +463,7 @@ export function ExpensesPage() {
       ) : null}
 
       <Card className="pf-glass-card-panel space-y-3 p-4 md:p-5">
-        <h2 className="text-lg font-bold text-pf-text">Filtros del listado</h2>
+        <h2 className="text-lg font-semibold text-pf-text">Filtros del listado</h2>
         <div className="flex flex-wrap gap-3 items-end">
           <Field label="Desde" className="min-w-[140px] flex-1 sm:flex-none">
             <Input
@@ -540,7 +539,7 @@ export function ExpensesPage() {
                         {formatDate(r.expenseDate)}
                       </p>
                     </div>
-                    <p className="shrink-0 text-base font-bold tabular-nums text-pf-text">
+                    <p className="shrink-0 text-base font-semibold tabular-nums text-pf-text">
                       {formatMoney(sym, r.amount)}
                     </p>
                   </div>
@@ -577,7 +576,7 @@ export function ExpensesPage() {
         <div className="hidden overflow-x-auto sm:block">
           <table className="w-full text-sm">
             <thead className="sticky top-0 z-10">
-              <tr className="border-b border-pf-border/80 bg-pf-surface text-left text-xs font-bold text-pf-text-tertiary shadow-sm backdrop-blur-md">
+              <tr className="border-b border-pf-border/80 bg-pf-surface text-left text-xs font-semibold text-pf-text-tertiary shadow-sm backdrop-blur-md">
                 <th className="p-3">Fecha</th>
                 <th className="p-3">Libro</th>
                 <th className="p-3">Categoría</th>

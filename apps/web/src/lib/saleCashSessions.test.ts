@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadSaleCashSessions, openSaleCashSession } from "./saleCashSessions";
+import { SESSION_KEY } from "../api/client";
+import { loadSaleCashSessions, openCashSession } from "./saleCashSessions";
 
 const admin = { role: "admin", displayName: "Administrador", username: "admin" };
 const cashier = { ...admin, role: "user", username: "cajero" };
@@ -9,7 +10,9 @@ const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body)
 
 beforeEach(() => {
   fetchMock.mockReset();
-  vi.stubGlobal("localStorage", { getItem: () => null });
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => key === SESSION_KEY ? JSON.stringify({ apiBase: "", token: "token" }) : null,
+  });
   vi.stubGlobal("fetch", fetchMock);
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -24,11 +27,17 @@ describe("sale cash sessions", () => {
     ]);
   });
 
-  it("keeps the company box list when the API supports it", async () => {
-    const sessions = [{ id: "other-session", user: cashier }];
-    fetchMock.mockResolvedValueOnce(reply(sessions));
-    expect(await loadSaleCashSessions("token", admin)).toEqual(sessions);
+  it("offers other boxes to an administrator with an open box of their own", async () => {
+    const own = { id: session.id, user: admin };
+    const other = { id: "other-session", user: cashier };
+    fetchMock.mockResolvedValueOnce(reply([other, own]));
+    expect(await loadSaleCashSessions("token", admin)).toEqual([own, other]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("requires the administrator to open their own box first", async () => {
+    fetchMock.mockResolvedValueOnce(reply([{ id: "other-session", user: cashier }]));
+    expect(await loadSaleCashSessions("token", admin)).toEqual([]);
   });
 
   it("only consults the cashier's own box", async () => {
@@ -48,22 +57,17 @@ describe("sale cash sessions", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("reuses the current box without posting a duplicate opening", async () => {
-    fetchMock.mockResolvedValueOnce(reply(session));
-    expect(await openSaleCashSession("token", admin)).toEqual([{ id: session.id, user: admin }]);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+  it("opens with the supplied amount and records opt-in", async () => {
+    const opened = { ...session, openingCash: 425.50 };
+    fetchMock.mockResolvedValueOnce(reply(opened, 201));
+    expect(await openCashSession("token", 425.50, true)).toEqual(opened);
+    expect(fetchMock.mock.calls[0][1]?.method).toBe("POST");
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ openingCash: 425.50, rememberOpeningCash: true });
   });
 
-  it("uses the new box directly from the opening response", async () => {
-    fetchMock.mockResolvedValueOnce(reply(null)).mockResolvedValueOnce(reply(session, 201));
-    expect(await openSaleCashSession("token", admin)).toEqual([{ id: session.id, user: admin }]);
-    expect(fetchMock.mock.calls[1][1]?.method).toBe("POST");
-  });
-
-  it("recovers if another window opens the box at the same time", async () => {
-    fetchMock.mockResolvedValueOnce(reply(null));
-    fetchMock.mockResolvedValueOnce(reply({ error: "Ya tiene caja abierta" }, 400));
-    fetchMock.mockResolvedValueOnce(reply(session));
-    expect(await openSaleCashSession("token", admin)).toEqual([{ id: session.id, user: admin }]);
+  it("leaves the stored preference untouched when it could not be loaded", async () => {
+    fetchMock.mockResolvedValueOnce(reply({ ...session, openingCash: 500 }, 200));
+    await openCashSession("token", 500);
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ openingCash: 500 });
   });
 });

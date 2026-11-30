@@ -271,9 +271,9 @@ export function StockTransfersPage() {
       {/* Lo que importa vigilar: mercancia que salio y todavia no llego. */}
       <section className="flex flex-wrap items-end gap-x-10 gap-y-4 border-b border-pf-border pb-4">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-pf-muted">En tránsito</p>
+          <p className="text-[11px] font-semibold text-pf-muted">En tránsito</p>
           <p
-            className={`mt-1 text-3xl font-bold tabular-nums tracking-tight ${
+            className={`mt-1 text-3xl font-semibold tabular-nums tracking-tight ${
               inTransit.length > 0 ? "text-pf-warning" : "text-pf-text"
             }`}
           >
@@ -286,8 +286,8 @@ export function StockTransfersPage() {
           </p>
         </div>
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-pf-muted">Borradores</p>
-          <p className="mt-1 text-2xl font-bold tabular-nums tracking-tight text-pf-text-tertiary">{drafts.length}</p>
+          <p className="text-[11px] font-semibold text-pf-muted">Borradores</p>
+          <p className="mt-1 text-2xl font-semibold tabular-nums tracking-tight text-pf-text-tertiary">{drafts.length}</p>
           <p className="mt-0.5 text-xs text-pf-text-tertiary">
             {drafts.length === 0 ? "Ninguno sin enviar" : "preparados, aún sin enviar"}
           </p>
@@ -306,7 +306,7 @@ export function StockTransfersPage() {
 
       {admin ? (
         <Card className="space-y-2 p-3">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-pf-muted">Nueva ubicación</p>
+          <p className="text-[11px] font-semibold text-pf-muted">Nueva ubicación</p>
           <div className="flex flex-wrap items-end gap-2">
             <Field label="Código" className="min-w-[100px]">
               <Input value={newLocCode} onChange={(e) => setNewLocCode(e.target.value)} placeholder="ej. SUC2" />
@@ -325,7 +325,7 @@ export function StockTransfersPage() {
       <Card className="space-y-4 p-4">
         <div className="flex items-center gap-2">
           <ArrowLeftRight className="h-4 w-4 shrink-0 text-pf-text-tertiary" strokeWidth={2} aria-hidden />
-          <h2 className="text-sm font-bold text-pf-text">Nuevo traslado</h2>
+          <h2 className="text-sm font-semibold text-pf-text">Nuevo traslado</h2>
         </div>
         <p className="text-xs text-pf-text-tertiary">
           Al enviarlo, el stock sale de la ubicación de origen y queda en tránsito. Vuelve a estar disponible cuando se
@@ -377,7 +377,7 @@ export function StockTransfersPage() {
           <div className="overflow-x-auto rounded-2xl border border-white/60 bg-white/85 shadow-inner">
             <table className="w-full min-w-[400px] text-sm">
               <thead>
-                <tr className="border-b border-pf-border text-left text-[11px] font-semibold uppercase tracking-wider text-pf-muted">
+                <tr className="border-b border-pf-border text-left text-[11px] font-semibold text-pf-muted">
                   <th scope="col" className="px-3 py-2 font-semibold">Producto</th>
                   <th scope="col" className="w-28 px-3 py-2 font-semibold">Cant.</th>
                   <th scope="col" className="w-12 px-3 py-2"><span className="sr-only">Quitar</span></th>
@@ -403,7 +403,7 @@ export function StockTransfersPage() {
                       <Button
                         type="button"
                         variant="ghost"
-                        className="min-h-11 touch-manipulation text-xs font-bold text-pf-danger sm:min-h-9"
+                        className="min-h-11 touch-manipulation text-xs font-semibold text-pf-danger sm:min-h-9"
                         onClick={() => removeLine(i)}
                       >
                         Quitar
@@ -432,7 +432,7 @@ export function StockTransfersPage() {
       </Card>
 
       <Card className="space-y-2 p-4">
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-pf-muted">Importar traslado (JSON)</p>
+        <p className="text-[11px] font-semibold text-pf-muted">Importar traslado (JSON)</p>
         <p className="text-xs text-pf-text-tertiary">
           Crea un <strong>borrador</strong> con las mismas líneas (SKU y cantidades) entre ubicaciones con los códigos indicados en el archivo.
         </p>
@@ -445,7 +445,7 @@ export function StockTransfersPage() {
       </Card>
 
       <Card className="overflow-hidden p-0">
-        <h2 className="border-b border-pf-border px-4 py-3 text-sm font-bold text-pf-text">Traslados</h2>
+        <h2 className="border-b border-pf-border px-4 py-3 text-sm font-semibold text-pf-text">Traslados</h2>
         {loading ? (
           <p className="p-8 text-center text-sm text-pf-muted">Cargando…</p>
         ) : transfers.length === 0 ? (
@@ -460,7 +460,7 @@ export function StockTransfersPage() {
           <table className="w-full min-w-[820px] text-sm">
             <caption className="sr-only">Traslados de inventario entre ubicaciones</caption>
             <thead>
-              <tr className="border-b border-pf-border text-left text-[11px] font-semibold uppercase tracking-wider text-pf-muted">
+              <tr className="border-b border-pf-border text-left text-[11px] font-semibold text-pf-muted">
                 <th scope="col" className="px-4 py-2.5 font-semibold">Número</th>
                 <th scope="col" className="px-4 py-2.5 font-semibold">Estado</th>
                 <th scope="col" className="px-4 py-2.5 font-semibold">De → a</th>

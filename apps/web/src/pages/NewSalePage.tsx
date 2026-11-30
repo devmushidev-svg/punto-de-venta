@@ -25,8 +25,9 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { apiFetch } from "../api/client";
-import { loadSaleCashSessions, openSaleCashSession, type CashSessionOption } from "../lib/saleCashSessions";
+import { ApiError, apiFetch } from "../api/client";
+import { SaleCashOpening } from "../components/CashOpeningForm";
+import { loadSaleCashSessions, type CashSessionOption } from "../lib/saleCashSessions";
 import { submitSale, isOfflineError } from "../lib/offlineSales";
 import { useAuth } from "../auth/AuthContext";
 import { useSaleDocumentToolbarSetter } from "../layouts/SaleDocumentToolbarContext";
@@ -352,6 +353,8 @@ export function NewSalePage() {
   });
   const [creditFullPaymentConfirmOpen, setCreditFullPaymentConfirmOpen] =
     useState(false);
+  const [authorizedEdit, setAuthorizedEdit] = useState<SaveSaleOptions | null>(null);
+  const [editPassword, setEditPassword] = useState("");
   const checkoutAmountInputRef = useRef<HTMLInputElement | null>(null);
   /** Fecha/hora del documento (nueva venta editable; en editar venta viene del API). */
   const [documentSaleDate, setDocumentSaleDate] = useState(() => new Date());
@@ -394,7 +397,6 @@ export function NewSalePage() {
   const [cashSessions, setCashSessions] = useState<CashSessionOption[]>([]);
   const [cashSessionId, setCashSessionId] = useState("");
   const [cashSessionError, setCashSessionError] = useState("");
-  const [openingCashSession, setOpeningCashSession] = useState(false);
   const cashRequiredBlocked = !isEditMode && cashSessionChecked && !cashSessionOpen;
   const cashRequiredLoading = !isEditMode && !cashSessionChecked;
 
@@ -419,24 +421,6 @@ export function NewSalePage() {
     }
   }, [isEditMode, token, user]);
 
-  const openAdminCashSession = useCallback(async () => {
-    if (!token || !admin || !user || openingCashSession) return;
-    setErr("");
-    setOpeningCashSession(true);
-    try {
-      const sessions = await openSaleCashSession(token, user);
-      setCashSessions(sessions);
-      setCashSessionId(sessions[0].id);
-      setCashSessionOpen(true);
-      setCashSessionChecked(true);
-      setCashSessionError("");
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "No se pudo abrir la caja administrativa.");
-    } finally {
-      setOpeningCashSession(false);
-    }
-  }, [admin, openingCashSession, token, user]);
-
   const allowedSaleTermOptions = useMemo(() => {
     const allowed = new Set(posBehavior.allowedSaleTerms);
     return SALE_TERMS_OPTIONS.filter((option) => allowed.has(option.value));
@@ -450,6 +434,13 @@ export function NewSalePage() {
   }, [allowedSaleTermOptions, terms]);
 
   const rememberProduct = useCallback((p: Product) => {
+    const previous = productCacheRef.current.get(p.id);
+    if (previous) {
+      for (const key of [previous.sku, previous.barcode, previous.quickCode]) {
+        const normalized = normProductLookup(key);
+        if (productLookupCacheRef.current.get(normalized) === p.id) productLookupCacheRef.current.delete(normalized);
+      }
+    }
     productCacheRef.current.set(p.id, p);
     for (const key of [p.sku, p.barcode, p.quickCode]) {
       const normalized = normProductLookup(key);
@@ -741,6 +732,7 @@ export function NewSalePage() {
   );
 
   const refreshLinesWithProduct = useCallback((p: Product) => {
+    rememberProduct(p);
     const tier = priceTierRef.current;
     setLines((prev) =>
       prev.map((l) =>
@@ -753,7 +745,7 @@ export function NewSalePage() {
           : l,
       ),
     );
-  }, []);
+  }, [rememberProduct]);
 
   const startEditProductFlow = useCallback(() => {
     if (!admin || lines.length === 0) return;
@@ -788,6 +780,18 @@ export function NewSalePage() {
     [admin, lines],
   );
 
+  const changePriceTier = useCallback((tier: number) => {
+    const current = priceTierRef.current;
+    if (current === tier) return;
+    priceTierRef.current = tier;
+    setPriceTier(tier);
+    setLines((prev) => prev.map((line) => {
+      const oldPrice = resolveProductUnitPrice(line.product, line.qty, current);
+      if (line.unitPrice !== oldPrice) return line;
+      return { ...line, unitPrice: resolveProductUnitPrice(line.product, line.qty, tier) };
+    }));
+  }, []);
+
   const applyCustomer = useCallback((c: Customer) => {
     setCustomerId(c.id);
     setCustomerName(c.name);
@@ -798,17 +802,9 @@ export function NewSalePage() {
     setCustomerTaxId(c.taxId ?? "");
     const dt = c.defaultPriceTier;
     if (dt != null && dt >= 1 && dt <= 4) {
-      const tier = Math.trunc(dt);
-      setPriceTier(tier);
-      priceTierRef.current = tier;
-      setLines((prev) =>
-        prev.map((l) => ({
-          ...l,
-          unitPrice: resolveProductUnitPrice(l.product, l.qty, tier),
-        })),
-      );
+      changePriceTier(Math.trunc(dt));
     }
-  }, []);
+  }, [changePriceTier]);
 
   useEffect(() => {
     if (!customerSearchOpen || !token) return;
@@ -893,13 +889,13 @@ export function NewSalePage() {
   }, [customerPickList, customerSearchQ]);
 
   const customerCreateInitialValues = useMemo(
-    () => ({
+    () => customerId ? undefined : ({
       name: customerName.trim(),
       address: customerAddress.trim(),
       phone: customerPhone.trim(),
       taxId: customerTaxId.trim(),
     }),
-    [customerAddress, customerName, customerPhone, customerTaxId],
+    [customerAddress, customerId, customerName, customerPhone, customerTaxId],
   );
 
   const customerSearchHasQuery = customerSearchQ.trim().length >= 2;
@@ -1434,21 +1430,14 @@ export function NewSalePage() {
   }, [paid, sym, totals.total]);
 
   const saveSale = useCallback(
-    async (opts?: SaveSaleOptions) => {
-      if (!token || lines.length === 0) return;
+    async (opts?: SaveSaleOptions, adminPassword?: string) => {
+      if (!token || !user || !organization || lines.length === 0) return;
       if (cashRequiredBlocked || cashRequiredLoading) {
         setErr("Abra una caja antes de cobrar o guardar esta venta.");
         return;
       }
       const saleTerms = opts?.termsOverride ?? terms;
       setErr("");
-      const adminPassword = isEditMode && posBehavior.requireAdminPasswordForSaleChanges
-        ? window.prompt("Ingrese la contraseña de un administrador para editar esta factura") ?? ""
-        : undefined;
-      if (isEditMode && posBehavior.requireAdminPasswordForSaleChanges && !adminPassword) {
-        setErr("La edición fue cancelada: se necesita autorización de administrador.");
-        return;
-      }
       if (!posBehavior.allowedSaleTerms.includes(saleTerms)) {
         setErr("Este tipo de venta no está permitido en configuración.");
         return;
@@ -1466,6 +1455,10 @@ export function NewSalePage() {
         ? opts?.paidOverride ?? validateInitialPayment()
         : 0;
       if (initialPayment === null) return;
+      if (isEditMode && posBehavior.requireAdminPasswordForSaleChanges && !adminPassword) {
+        setAuthorizedEdit(opts ?? {});
+        return;
+      }
       setBusy(true);
       try {
         if (customerId.trim()) {
@@ -1516,12 +1509,14 @@ export function NewSalePage() {
             token,
           });
         } else {
-          const res = await submitSale<Sale>(body, token);
+          const res = await submitSale<Sale>(body, { token, userId: user.id, organizationId: organization.id });
           offline = res.offline;
           if (!res.offline) sale = res.sale;
         }
 
         if (isEditMode) {
+          setAuthorizedEdit(null);
+          setEditPassword("");
           showToast("Factura actualizada correctamente", "success");
           navigate("/ventas");
         } else if (offline) {
@@ -1572,30 +1567,28 @@ export function NewSalePage() {
           setDocumentSaleDate(new Date());
           saleDraftReadyRef.current = true;
 
-          if (token) {
-            apiFetch<Customer[]>("/api/customers", { token })
-              .then((list) => {
-                const def =
-                  list.find((x) => /consumidor/i.test(x.name)) ?? list[0];
-                if (def) {
-                  setCustomerId(def.id);
-                  setCustomerName(def.name);
-                  setCustomerAddress(def.address ?? "");
-                  setCustomerPhone(def.phone ?? "");
-                  setCustomerTaxId(def.taxId ?? "");
-                }
-              })
-              .catch(() => {}); // sin red: se conserva el cliente actual
-          }
+          const def = customerPickList.find((customer) => /consumidor/i.test(customer.name)) ?? customerPickList[0];
+          setCustomerId(def?.id ?? "");
+          setCustomerName(def?.name ?? "");
+          setCustomerAddress(def?.address ?? "");
+          setCustomerPhone(def?.phone ?? "");
+          setCustomerTaxId(def?.taxId ?? "");
+          setCustomerSuggestionsOpen(false);
         }
       } catch (e) {
+        if (isEditMode) setEditPassword("");
         setErr(e instanceof Error ? e.message : "Error");
+        if (!isEditMode && e instanceof ApiError && e.code === "CASH_SESSION_REQUIRED") {
+          void refreshCashSession();
+        }
       } finally {
         setBusy(false);
       }
     },
     [
       token,
+      cashSessionId,
+      refreshCashSession,
       cashRequiredBlocked,
       cashRequiredLoading,
       lines,
@@ -1604,6 +1597,7 @@ export function NewSalePage() {
       customerAddress,
       customerPhone,
       customerTaxId,
+      customerPickList,
       terms,
       priceTier,
       paid,
@@ -1614,8 +1608,8 @@ export function NewSalePage() {
       editSaleId,
       navigate,
       showToast,
-      user?.displayName,
-      user?.username,
+      user,
+      organization?.id,
       canOverridePrice,
       allowedSaleTermOptions,
       posBehavior,
@@ -1644,6 +1638,10 @@ export function NewSalePage() {
         setErr("Las ventas a crédito requieren un cliente registrado.");
         return;
       }
+      if (isEditMode && !isCreditSaleTerm(terms)) {
+        void saveSale(opts);
+        return;
+      }
       setCheckoutOpts(opts);
       setCheckoutAmountReceived(isCreditSaleTerm(terms) ? paid.trim() : "");
       setCheckoutOpen(true);
@@ -1658,11 +1656,13 @@ export function NewSalePage() {
       customerId,
       posBehavior,
       paid,
+      isEditMode,
+      saveSale,
     ],
   );
 
   const confirmCheckout = useCallback(() => {
-    const received = Number(checkoutAmountReceived);
+    const received = terms === "TARJETA" ? totals.total : Number(checkoutAmountReceived);
     if (!Number.isFinite(received) || received < 0) {
       setErr("Ingrese una cantidad recibida válida.");
       return;
@@ -1675,7 +1675,7 @@ export function NewSalePage() {
     }
     setCheckoutOpen(false);
     void saveSale(checkoutOpts);
-  }, [checkoutAmountReceived, checkoutOpts, saveSale, sym, totals.total]);
+  }, [checkoutAmountReceived, checkoutOpts, saveSale, sym, terms, totals.total]);
 
   const confirmCreditCheckout = useCallback(() => {
     const amount = validateInitialPayment(checkoutAmountReceived);
@@ -1819,7 +1819,7 @@ export function NewSalePage() {
                 aria-label="Caja para registrar la venta"
                 value={cashSessionId}
                 onChange={(e) => setCashSessionId(e.target.value)}
-                className="!h-7 !min-h-7 min-w-[9rem] border-0 bg-transparent px-1 py-0 text-xs shadow-none focus:ring-0"
+                className="!h-7 !min-h-7 !px-1 !py-0 min-w-[9rem] border-0 bg-transparent text-xs shadow-none focus:ring-0"
               >
                 {cashSessions.map((session) => (
                   <option key={session.id} value={session.id}>
@@ -2034,38 +2034,23 @@ export function NewSalePage() {
             ) : (
               <CheckCircle2 className="h-6 w-6 shrink-0" strokeWidth={2} />
             )}
-            <span className="text-base font-bold">{toast.message}</span>
+            <span className="text-base font-semibold">{toast.message}</span>
           </div>
         </div>
       )}
       {cashRequiredLoading ? (
         <div className="rounded-xl border border-pf-border bg-pf-surface-elevated p-6 text-center shadow-sm">
-          <p className="text-sm font-bold text-pf-text">Verificando caja abierta…</p>
+          <p className="text-sm font-semibold text-pf-text">Verificando caja abierta…</p>
           <p className="mt-1 text-sm text-pf-muted">Un momento antes de iniciar la venta.</p>
         </div>
-      ) : cashRequiredBlocked ? (
-        <div className="rounded-xl border border-pf-warning-soft bg-pf-warning-soft p-6 shadow-sm">
-          <div className="mx-auto max-w-xl text-center">
-            <p className="text-lg font-black text-pf-text">{cashSessionError ? "No se pudo verificar la caja" : "Caja requerida"}</p>
-            <p className="mt-2 text-sm leading-6 text-pf-text-secondary">
-              {cashSessionError ? `Intente verificar nuevamente. ${cashSessionError}` : "Para vender, cobrar o recibir abonos debe haber una caja abierta. Así cada entrada o salida de dinero queda registrada en una caja."}
-            </p>
-            <div className="mt-5 flex flex-col justify-center gap-2 sm:flex-row">
-              {admin && !cashSessionError && (
-                <Button type="button" className="min-h-12" disabled={openingCashSession} onClick={() => void openAdminCashSession()}>
-                  {openingCashSession ? "Verificando caja…" : "Usar una caja administrativa"}
-                </Button>
-              )}
-              <Button type="button" className="min-h-12" onClick={() => navigate("/caja")}>
-                {admin ? "Ver y controlar otras cajas" : "Abrir caja"}
-              </Button>
-              <Button type="button" variant="secondary" className="min-h-12" onClick={refreshCashSession}>
-                Ya abrí caja, verificar
-              </Button>
-            </div>
-            {err && <p className="mt-3 text-sm font-semibold text-pf-danger" role="alert">{err}</p>}
-          </div>
-        </div>
+      ) : cashRequiredBlocked && token ? (
+        <SaleCashOpening
+          token={token}
+          symbol={sym}
+          error={cashSessionError}
+          retry={refreshCashSession}
+          onOpened={() => void refreshCashSession()}
+        />
       ) : null}
       {cashRequiredLoading || cashRequiredBlocked ? null : (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-0">
@@ -2118,7 +2103,7 @@ export function NewSalePage() {
                   </Field>
                   <div>
                     <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0">
-                      <span className="text-[9px] font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">
+                      <span className="text-[9px] font-semibold text-pf-text-tertiary">
                         Fecha
                       </span>
                       {!isEditMode ? (
@@ -2149,7 +2134,7 @@ export function NewSalePage() {
                       role="textbox"
                       aria-readonly="true"
                       aria-label={`Fecha de la venta, ${saleDateDisplayStr}`}
-                      className="mt-0 flex !h-7 min-h-[28px] cursor-default items-center rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated px-1.5 text-[11px] font-bold tabular-nums text-pf-text shadow-[var(--pf-control-shadow)] outline-none focus-visible:ring-2 focus-visible:ring-pf-primary focus-visible:ring-offset-1"
+                      className="mt-0 flex !h-7 min-h-[28px] cursor-default items-center rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated px-1.5 text-[11px] font-semibold tabular-nums text-pf-text shadow-[var(--pf-control-shadow)] outline-none focus-visible:ring-2 focus-visible:ring-pf-primary focus-visible:ring-offset-1"
                       onKeyDown={(e) => {
                         tryHeaderArrowNav(e, "fecha");
                       }}
@@ -2372,7 +2357,7 @@ export function NewSalePage() {
                 {/* Los datos secundarios se pliegan en teléfono: cliente y productos
                     siguen siendo el primer tramo visible del flujo de cobro. */}
                 <div className="pf-sale-extra-details min-h-0 min-w-0 xl:col-span-6 xl:pl-1">
-                  <div className="mb-0.5 text-[11px] font-bold text-pf-text-secondary">Datos de venta y lista de precios</div>
+                  <div className="mb-0.5 text-[11px] font-semibold text-pf-text-secondary">Datos de venta y lista de precios</div>
                   <div className="pf-sale-extra-details-body min-h-0 min-w-0 flex-col gap-0.5">
                   <Field
                     label="Vendedor (opc.)"
@@ -2412,7 +2397,7 @@ export function NewSalePage() {
                     <Select
                       ref={salePriceTierRef}
                       value={priceTier}
-                      onChange={(e) => setPriceTier(Number(e.target.value))}
+                      onChange={(e) => changePriceTier(Number(e.target.value))}
                       onKeyDown={handleSalePriceTierKeyDown}
                       className="w-full min-w-0 shrink-0 !h-auto !max-h-none !min-h-[2.375rem]"
                       title="↑↓←→ cabecera · Alt+↑↓ líneas · F2…F11"
@@ -2471,7 +2456,7 @@ export function NewSalePage() {
                 >
                   <div className="flex items-start gap-2">
                     <div className="min-w-0 flex-1">
-                      <p className="line-clamp-2 text-sm font-bold leading-snug text-pf-text">
+                      <p className="line-clamp-2 text-sm font-semibold leading-snug text-pf-text">
                         {l.product.name}
                       </p>
                       <p className="mt-0.5 font-mono text-[11px] text-pf-text-tertiary">
@@ -2507,7 +2492,7 @@ export function NewSalePage() {
 
                   <div className="mt-3 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2">
                     <label className="min-w-0">
-                      <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-pf-text-tertiary">
+                      <span className="mb-1 block text-[10px] font-semibold text-pf-text-tertiary">
                         Cant.
                       </span>
                       <Input
@@ -2563,7 +2548,7 @@ export function NewSalePage() {
                       />
                     </label>
                     <label className="min-w-0">
-                      <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-pf-text-tertiary">
+                      <span className="mb-1 block text-[10px] font-semibold text-pf-text-tertiary">
                         Precio final
                       </span>
                       <Input
@@ -2590,10 +2575,10 @@ export function NewSalePage() {
                       />
                     </label>
                     <div className="min-w-[4.75rem] rounded-lg bg-pf-surface px-2 py-2 text-right">
-                      <p className="text-[10px] font-bold uppercase tracking-wide text-pf-text-tertiary">
+                      <p className="text-[10px] font-semibold text-pf-text-tertiary">
                         Total
                       </p>
-                      <p className="mt-0.5 text-sm font-black tabular-nums text-pf-text">
+                      <p className="mt-0.5 text-sm font-semibold tabular-nums text-pf-text">
                         {formatMoney(sym, computeLineTotal(l))}
                       </p>
                     </div>
@@ -2601,7 +2586,7 @@ export function NewSalePage() {
 
                   {canOverridePrice ? (
                     <label className="mt-2 block max-w-[10rem]">
-                      <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-pf-text-tertiary">
+                      <span className="mb-1 block text-[10px] font-semibold text-pf-text-tertiary">
                         Descuento %
                       </span>
                       <Input
@@ -2635,7 +2620,7 @@ export function NewSalePage() {
         <div className="hidden flex-1 overflow-x-auto rounded-b-2xl border border-t-0 border-pf-border bg-pf-surface-elevated shadow-[var(--pf-shadow-sm)] sm:block">
           <table className="w-full min-w-[720px] text-sm">
             <thead>
-              <tr className="pf-table-thead text-left uppercase tracking-wide">
+              <tr className="pf-table-thead text-left">
                 <th className="px-2 py-2 w-24">Código</th>
                 <th className="px-2 py-2">Descripción</th>
                 <th className="px-2 py-2 w-[6rem] text-right">Cant.</th>
@@ -2656,7 +2641,7 @@ export function NewSalePage() {
                   onDoubleClick={() => openProductEditorFromLine(i)}
                   className={`pf-table-row cursor-pointer transition hover:bg-pf-surface ${
                     selectedLineIndex === i
-                      ? "bg-[linear-gradient(to_right,var(--pf-row-selected-from),var(--pf-row-selected-to))]"
+                      ? "bg-[color:var(--pf-row-selected-from)]"
                       : posBehavior.showStockWhileSelling &&
                           tracksStock(l.product) &&
                           l.qty > l.product.stock
@@ -2832,6 +2817,7 @@ export function NewSalePage() {
                     <button
                       type="button"
                       className="min-h-[44px] min-w-[44px] rounded-xl px-2 text-xs font-semibold text-pf-danger transition hover:bg-pf-danger-soft active:scale-95 touch-manipulation"
+                      aria-label={`Quitar ${l.product.name}`}
                       onClick={(e) => {
                         e.stopPropagation();
                         removeLine(i);
@@ -2915,26 +2901,26 @@ export function NewSalePage() {
         {/* Resumen monetario (antes estaba duplicado en la cabecera) */}
         <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl border border-pf-border bg-white p-2 text-sm shadow-sm sm:grid-cols-4 sm:gap-3 sm:p-3">
           <div className="rounded-lg bg-pf-surface px-3 py-2.5">
-            <span className="block text-[10px] font-bold uppercase tracking-wide text-pf-muted">Total exento</span>
+            <span className="block text-[10px] font-semibold text-pf-muted">Total exento</span>
             <span className="mt-1 block font-semibold tabular-nums text-pf-text-secondary">
               {formatMoney(sym, totals.exento)}
             </span>
           </div>
           <div className="rounded-lg bg-pf-surface px-3 py-2.5">
-            <span className="block text-[10px] font-bold uppercase tracking-wide text-pf-muted">Total gravado</span>
+            <span className="block text-[10px] font-semibold text-pf-muted">Total gravado</span>
             <span className="mt-1 block font-semibold tabular-nums text-pf-text-secondary">
               {formatMoney(sym, totals.gravado)}
             </span>
           </div>
           <div className="rounded-lg bg-pf-surface px-3 py-2.5">
-            <span className="block text-[10px] font-bold uppercase tracking-wide text-pf-muted">Impuestos</span>
+            <span className="block text-[10px] font-semibold text-pf-muted">Impuestos</span>
             <span className="mt-1 block font-semibold tabular-nums text-pf-text-secondary">
               {formatMoney(sym, totals.tax)}
             </span>
           </div>
           <div className="rounded-lg bg-[color:var(--pf-text)] px-3 py-2.5 text-right text-white shadow-md">
-            <span className="block text-[10px] font-bold uppercase tracking-wide text-pf-surface-muted">Total</span>
-            <span className="mt-1 block text-base font-black tabular-nums text-white sm:text-xl">
+            <span className="block text-[10px] font-semibold text-pf-surface-muted">Total</span>
+            <span className="mt-1 block text-base font-semibold tabular-nums text-white sm:text-xl">
               {formatMoney(sym, totals.total)}
             </span>
           </div>
@@ -3083,7 +3069,10 @@ export function NewSalePage() {
               : undefined
           }
           onClose={() => setCustomerCatalogModal({ kind: "closed" })}
-          onSaved={applyCustomer}
+          onSaved={(customer) => {
+            setCustomerPickList((list) => [...list.filter((item) => item.id !== customer.id), customer]);
+            applyCustomer(customer);
+          }}
         />
 
         <Modal
@@ -3172,7 +3161,7 @@ export function NewSalePage() {
           <div className="mt-3 max-h-[min(65vh,560px)] overflow-auto rounded-xl border border-pf-border bg-pf-surface-elevated shadow-sm">
             <table className="w-full min-w-[900px] text-sm">
               <thead className="sticky top-0 z-10">
-                <tr className="pf-table-thead text-left text-xs font-bold uppercase tracking-wide">
+                <tr className="pf-table-thead text-left text-xs font-semibold">
                   <th className="px-3 py-2.5">Código</th>
                   <th className="px-3 py-2.5">Descripción</th>
                   <th className="px-3 py-2.5">Und.</th>
@@ -3237,7 +3226,7 @@ export function NewSalePage() {
                             {p.name}
                           </span>
                           {outOfStock && (
-                            <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-pf-danger-soft/60 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-pf-danger">
+                            <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-pf-danger-soft/60 px-2 py-0.5 text-[10px] font-semibold text-pf-danger">
                               <AlertTriangle className="h-3 w-3" />
                               Sin stock
                             </span>
@@ -3355,7 +3344,7 @@ export function NewSalePage() {
 
         <Modal
           open={checkoutOpen}
-          title={isCreditSaleTerm(terms) ? "Abono inicial" : "Cobrar Factura"}
+          title={isCreditSaleTerm(terms) ? "Abono inicial" : terms === "TARJETA" ? "Cobrar con tarjeta" : "Cobrar Factura"}
           onClose={() => {
             setCheckoutOpen(false);
             setErr("");
@@ -3364,6 +3353,7 @@ export function NewSalePage() {
         >
           {(() => {
             const creditCheckout = isCreditSaleTerm(terms);
+            const cardCheckout = terms === "TARJETA";
             const total = totals.total;
             const received = Number(checkoutAmountReceived) || 0;
             const cambio = Math.max(0, received - total);
@@ -3373,18 +3363,20 @@ export function NewSalePage() {
               <div className="space-y-4">
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-4 rounded-xl border border-pf-border bg-pf-primary-soft/25 px-4 py-3">
-                    <span className="text-sm font-bold uppercase tracking-wide text-pf-text-tertiary">
+                    <span className="text-sm font-semibold text-pf-text-tertiary">
                       Total
                     </span>
-                    <span className="text-2xl font-black tabular-nums tracking-tight text-pf-text">
+                    <span className="text-2xl font-semibold tabular-nums tracking-tight text-pf-text">
                       {formatMoney(sym, total)}
                     </span>
                   </div>
 
-                  <div className="flex items-center justify-between gap-4 rounded-xl border-2 border-pf-primary/40 bg-white px-4 py-3">
+                  {cardCheckout ? (
+                    <p className="text-sm text-pf-text-secondary">Confirma cuando la terminal haya aprobado el importe.</p>
+                  ) : <div className="flex items-center justify-between gap-4 rounded-xl border-2 border-pf-primary/40 bg-white px-4 py-3">
                     <label
                       htmlFor="checkout-amount"
-                      className="text-sm font-bold uppercase tracking-wide text-pf-text-tertiary"
+                      className="text-sm font-semibold text-pf-text-tertiary"
                     >
                       {creditCheckout ? "Abono" : "Cantidad"}
                     </label>
@@ -3394,7 +3386,7 @@ export function NewSalePage() {
                       type="number"
                       step="any"
                       min={0}
-                      className="max-w-[180px] text-right text-xl font-bold"
+                      className="max-w-[180px] text-right text-xl font-semibold"
                       value={checkoutAmountReceived}
                       onChange={(e) => {
                         setCheckoutAmountReceived(e.target.value);
@@ -3412,9 +3404,9 @@ export function NewSalePage() {
                       placeholder="0.00"
                       autoComplete="off"
                     />
-                  </div>
+                  </div>}
 
-                  {creditCheckout ? null : (
+                  {!creditCheckout && !cardCheckout && (
                     <div
                       className={`flex items-center justify-between gap-4 rounded-xl border px-4 py-3 ${
                         cambio > 0
@@ -3422,33 +3414,33 @@ export function NewSalePage() {
                           : "border-pf-border bg-pf-surface-elevated"
                       }`}
                     >
-                      <span className="text-sm font-bold uppercase tracking-wide text-pf-text-tertiary">
+                      <span className="text-sm font-semibold text-pf-text-tertiary">
                         Cambio
                       </span>
                       <span
-                        className={`text-xl font-black tabular-nums ${cambio > 0 ? "text-pf-success" : "text-pf-text-tertiary"}`}
+                        className={`text-xl font-semibold tabular-nums ${cambio > 0 ? "text-pf-success" : "text-pf-text-tertiary"}`}
                       >
                         {formatMoney(sym, cambio)}
                       </span>
                     </div>
                   )}
 
-                  <div
+                  {!cardCheckout && <div
                     className={`flex items-center justify-between gap-4 rounded-xl border px-4 py-3 ${
                       saldo > 0
                         ? "border-pf-warning-soft bg-pf-warning-soft"
                         : "border-pf-border bg-pf-surface-elevated"
                     }`}
                   >
-                    <span className="text-sm font-bold uppercase tracking-wide text-pf-text-tertiary">
+                    <span className="text-sm font-semibold text-pf-text-tertiary">
                       Saldo
                     </span>
                     <span
-                      className={`text-xl font-black tabular-nums ${saldo > 0 ? "text-pf-warning" : "text-pf-text-tertiary"}`}
+                      className={`text-xl font-semibold tabular-nums ${saldo > 0 ? "text-pf-warning" : "text-pf-text-tertiary"}`}
                     >
                       {formatMoney(sym, saldo)}
                     </span>
-                  </div>
+                  </div>}
 
                   {creditCheckout && received === total && total > 0 ? (
                     <p className="rounded-xl border border-pf-info-soft bg-pf-info-soft px-3 py-2 text-sm font-medium text-pf-info">
@@ -3477,7 +3469,9 @@ export function NewSalePage() {
                     className="h-5 w-5 shrink-0"
                     strokeWidth={2.5}
                   />
-                  {busy ? "Guardando…" : creditCheckout ? "Guardar con abono" : "Cobrar Factura"}
+                  {busy ? "Guardando…" : creditCheckout
+                    ? received > 0 ? "Guardar con abono" : "Guardar a crédito"
+                    : cardCheckout ? "Confirmar cobro con tarjeta" : "Cobrar Factura"}
                 </Button>
 
                 {checkoutOpts.autoPrintTicket && (
@@ -3493,6 +3487,38 @@ export function NewSalePage() {
         </Modal>
 
         <Modal
+          open={authorizedEdit !== null}
+          title="Autorizar edición"
+          onClose={() => {
+            if (busy) return;
+            setAuthorizedEdit(null);
+            setEditPassword("");
+            setErr("");
+          }}
+        >
+          <form className="space-y-4" onSubmit={(e) => {
+            e.preventDefault();
+            if (authorizedEdit && editPassword && !busy) void saveSale(authorizedEdit, editPassword);
+          }}>
+            <label className="block space-y-1 text-sm">
+              <span>Contraseña de administrador</span>
+              <Input
+                type="password"
+                autoComplete="current-password"
+                autoFocus
+                required
+                value={editPassword}
+                onChange={(e) => setEditPassword(e.target.value)}
+              />
+            </label>
+            {err ? <p role="alert" className="text-sm text-pf-danger">{err}</p> : null}
+            <Button type="submit" disabled={busy || !editPassword} className="w-full">
+              {busy ? "Guardando…" : "Autorizar y guardar"}
+            </Button>
+          </form>
+        </Modal>
+
+        <Modal
           open={creditFullPaymentConfirmOpen}
           title="Abono igual al total"
           onClose={() => setCreditFullPaymentConfirmOpen(false)}
@@ -3504,8 +3530,8 @@ export function NewSalePage() {
             </p>
             <div className="rounded-xl border border-pf-border bg-pf-surface-elevated px-4 py-3">
               <div className="flex items-center justify-between gap-4 text-sm">
-                <span className="font-bold uppercase tracking-wide text-pf-text-tertiary">Total</span>
-                <span className="text-lg font-black tabular-nums text-pf-text">{formatMoney(sym, totals.total)}</span>
+                <span className="font-semibold text-pf-text-tertiary">Total</span>
+                <span className="text-lg font-semibold tabular-nums text-pf-text">{formatMoney(sym, totals.total)}</span>
               </div>
             </div>
             <div className="grid gap-2 sm:grid-cols-2">

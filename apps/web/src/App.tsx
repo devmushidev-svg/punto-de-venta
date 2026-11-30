@@ -1,13 +1,13 @@
 import { lazy, Suspense, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./auth/AuthContext";
-import { AppShell } from "./layouts/AppShell";
 import { SalesHubLayout } from "./layouts/SalesHubLayout";
 import { hasPermission, PERMISSION_KEYS, type PermissionKey } from "./lib/permissions";
-import { HelpPage } from "./pages/HelpPage";
 import { LoginPage } from "./pages/LoginPage";
-import { PublicHelpPage } from "./pages/PublicHelpPage";
 
+const AppShell = lazy(() => import("./layouts/AppShell").then((m) => ({ default: m.AppShell })));
+const HelpPage = lazy(() => import("./pages/HelpPage").then((m) => ({ default: m.HelpPage })));
+const PublicHelpPage = lazy(() => import("./pages/PublicHelpPage").then((m) => ({ default: m.PublicHelpPage })));
 const DashboardPage = lazy(() => import("./pages/DashboardPage").then((m) => ({ default: m.DashboardPage })));
 const ProductsPage = lazy(() => import("./pages/ProductsPage").then((m) => ({ default: m.ProductsPage })));
 const NewSalePage = lazy(() => import("./pages/NewSalePage").then((m) => ({ default: m.NewSalePage })));
@@ -97,7 +97,7 @@ function RequireAdminOrAnyPermission({ permissions, children }: { permissions: P
 export default function App() {
   return (
     <Routes>
-      <Route path="/ayuda-publica" element={<PublicHelpPage />} />
+      <Route path="/ayuda-publica" element={<Suspense fallback={<RouteFallback />}><PublicHelpPage /></Suspense>} />
       <Route path="/login" element={<LoginPage />} />
       <Route
         path="/"

@@ -31,7 +31,7 @@ export const ALL_PERMISSION_KEYS: PermissionKey[] = [
 
 export const PERMISSION_LABELS: Record<PermissionKey, string> = {
   [PERMISSION_KEYS.REPORTS_VIEW]:
-    "Ver reportes (ventas, inventario, top productos). Pestañas Gastos/Planillas en la misma pantalla requieren además expenses.view / payroll.view. Resúmenes JSON gastos/planillas en API siguen esas claves.",
+    "Ver reportes de ventas, inventario y productos más vendidos",
   [PERMISSION_KEYS.INVENTORY_TRANSFERS]: "Traslados entre ubicaciones",
   [PERMISSION_KEYS.ACCOUNTS_RECEIVABLE]: "Cuentas por cobrar (lista, abonos y recargos)",
   [PERMISSION_KEYS.ACCOUNTS_PAYABLE]: "Cuentas por pagar (lista, pagos y recargos)",
@@ -47,17 +47,11 @@ export const PERMISSION_LABELS: Record<PermissionKey, string> = {
     "Eliminar ventas. La venta deja de contar en reportes y caja, pero queda registrada con el motivo y quién la eliminó",
 };
 
-const DEFAULT_AR_AP_PURCHASES: PermissionKey[] = [
-  PERMISSION_KEYS.ACCOUNTS_RECEIVABLE,
-  PERMISSION_KEYS.ACCOUNTS_PAYABLE,
-  PERMISSION_KEYS.PURCHASES_RECORD,
-];
-
 /** Baseline por rol (admin se ignora: tiene todo). */
 export const ROLE_DEFAULT_PERMISSIONS: Record<string, PermissionKey[]> = {
   admin: [],
-  vendedor: [PERMISSION_KEYS.REPORTS_VIEW, PERMISSION_KEYS.INVENTORY_TRANSFERS, ...DEFAULT_AR_AP_PURCHASES],
-  cajero: [...DEFAULT_AR_AP_PURCHASES],
+  vendedor: [PERMISSION_KEYS.REPORTS_VIEW, PERMISSION_KEYS.INVENTORY_TRANSFERS],
+  cajero: [],
 };
 
 export type UserPermUser = {

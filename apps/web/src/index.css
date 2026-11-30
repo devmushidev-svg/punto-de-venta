@@ -584,9 +584,43 @@ body {
 }
 
 @media print {
+  @page {
+    size: 80mm auto;
+    margin: 3mm;
+  }
   body {
     background: white !important;
     background-image: none !important;
+  }
+  body * {
+    visibility: hidden !important;
+  }
+  #ticket, #ticket * {
+    visibility: visible !important;
+  }
+  #ticket {
+    position: absolute !important;
+    inset: 0 auto auto 0 !important;
+    width: 74mm !important;
+    max-width: 74mm !important;
+    margin: 0 !important;
+    color: #000 !important;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace !important;
+    font-size: 10pt !important;
+    box-shadow: none !important;
+  }
+  #ticket table {
+    table-layout: fixed;
+  }
+  #ticket th:first-child, #ticket td:first-child {
+    width: 75%;
+    overflow-wrap: anywhere;
+  }
+  #ticket th:last-child, #ticket td:last-child {
+    width: 25%;
+  }
+  #ticket tr, #ticket p, #ticket div {
+    break-inside: avoid;
   }
   .pf-print-root-comprobante {
     break-inside: avoid;
@@ -651,7 +685,7 @@ body {
   color: var(--pf-hero-title-1);
   font-size: 1.5rem;
   line-height: 2rem;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: -0.025em;
 
   @media (width >= 640px) {
@@ -680,7 +714,7 @@ body {
   background-color: var(--pf-table-head-2);
   font-size: 0.75rem;
   line-height: 1rem;
-  font-weight: 800;
+  font-weight: 600;
   color: var(--pf-text-secondary);
   box-shadow: inset 0 -1px 0 rgb(15 23 42 / 0.08);
 }
@@ -691,7 +725,7 @@ body {
   transition-duration: 150ms;
 
   &:hover {
-    background: linear-gradient(to right, var(--pf-row-hover-from), transparent);
+    background: var(--pf-row-hover-from);
   }
 }
 
@@ -810,7 +844,7 @@ body {
 
 @utility pf-table-row-hoverable {
   &:hover {
-    background: linear-gradient(to right, var(--pf-row-hover-from), transparent);
+    background: var(--pf-row-hover-from);
   }
 }
 
@@ -873,7 +907,7 @@ body {
   padding: 0.25rem 0.625rem;
   font-size: 0.6875rem;
   line-height: 1rem;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--pf-text-secondary);
 }
 
@@ -904,7 +938,7 @@ body {
   color: var(--pf-hero-title-1);
   font-size: 1.125rem;
   line-height: 1.75rem;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: -0.025em;
 }
 
@@ -912,7 +946,7 @@ body {
   color: var(--pf-hero-title-1);
   font-size: 1.875rem;
   line-height: 2.25rem;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: -0.025em;
 
   @media (width >= 640px) {
@@ -924,10 +958,8 @@ body {
 @utility pf-page-eyebrow {
   margin-bottom: 1.25rem;
   text-align: center;
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.25em;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--pf-muted);
 }
 
@@ -937,11 +969,7 @@ body {
   position: absolute;
   inset: 0;
   z-index: -10;
-  background:
-    radial-gradient(ellipse 120% 80% at 50% -20%, color-mix(in srgb, var(--pf-primary) 45%, transparent), transparent 50%),
-    radial-gradient(ellipse 90% 60% at 100% 0%, color-mix(in srgb, var(--pf-sky) 35%, transparent), transparent 45%),
-    radial-gradient(ellipse 80% 50% at 0% 100%, color-mix(in srgb, var(--pf-lilac-soft) 55%, transparent), transparent 50%),
-    linear-gradient(165deg, var(--pf-mesh-base-1) 0%, color-mix(in srgb, var(--pf-mint-soft) 40%, white) 40%, var(--pf-mesh-base-3) 100%);
+  background: var(--pf-surface);
 }
 
 @utility pf-auth-backdrop-alt {
@@ -949,27 +977,21 @@ body {
   position: absolute;
   inset: 0;
   z-index: -10;
-  background:
-    radial-gradient(ellipse 100% 70% at 0% -10%, color-mix(in srgb, var(--pf-primary) 40%, transparent), transparent 50%),
-    radial-gradient(ellipse 80% 50% at 100% 20%, color-mix(in srgb, var(--pf-sky) 35%, transparent), transparent 45%),
-    radial-gradient(ellipse 70% 40% at 50% 100%, color-mix(in srgb, var(--pf-lilac-soft) 40%, transparent), transparent 50%),
-    linear-gradient(180deg, var(--pf-mesh-base-1) 0%, color-mix(in srgb, var(--pf-mint-soft) 50%, white) 50%, var(--pf-mesh-base-3) 100%);
+  background: var(--pf-surface);
 }
 
 @utility pf-login-logo-shell {
   border-radius: 1.5rem;
-  background: linear-gradient(to bottom right, rgb(255 255 255 / 0.9), rgb(255 255 255 / 0.4));
-  padding: 0.25rem;
-  box-shadow: var(--pf-shadow-warm-md);
-  border: 1px solid rgb(255 255 255 / 0.8);
-  backdrop-filter: blur(12px);
+  background: #ffffff;
+  padding: 0.125rem;
+  border: 1px solid var(--pf-border);
 }
 
 @utility pf-login-card {
   width: 100%;
   max-width: 28rem;
-  border: 1px solid rgb(255 255 255 / 0.6);
-  box-shadow: var(--pf-shadow-warm-md);
+  border: 1px solid var(--pf-border);
+  box-shadow: var(--pf-shadow-warm-sm);
 }
 
 /** Cabecera “documento” nueva venta (continúa con tabla) */
@@ -978,7 +1000,7 @@ body {
   color: var(--pf-hero-title-1);
   font-size: 1.25rem;
   line-height: 1.75rem;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: -0.025em;
 
   @media (width >= 640px) {
@@ -1112,29 +1134,18 @@ body {
   }
 }
 
-@utility pf-settings-tabs-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  border-radius: var(--radius-pf);
-  border: 1px solid var(--pf-glass-border);
-  background-color: rgb(255 255 255 / 0.5);
-  padding: 0.5rem;
-  box-shadow: inset 0 2px 4px 0 rgb(0 0 0 / 0.04);
-  backdrop-filter: blur(8px);
-}
-
 @utility pf-settings-tab-active {
-  background-image: linear-gradient(to right, var(--pf-nav-ink-from), var(--pf-primary-hover));
-  color: white;
-  box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.12);
+  border: 1px solid var(--pf-primary-mid);
+  background: var(--pf-primary-soft);
+  color: var(--pf-primary-hover);
+  box-shadow: none;
 }
 
 @utility pf-settings-tab-idle {
   color: var(--pf-text-tertiary);
 
   &:hover {
-    background-color: rgb(255 255 255 / 0.8);
+    background-color: var(--pf-surface-muted);
     color: var(--pf-text);
   }
 }
@@ -1589,7 +1600,7 @@ body {
   padding-inline: 0.5rem;
   color: var(--pf-text-secondary);
   font-size: 0.75rem;
-  font-weight: 700;
+  font-weight: 600;
   list-style: none;
 }
 

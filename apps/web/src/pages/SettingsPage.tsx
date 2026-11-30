@@ -1,11 +1,10 @@
-import { ChevronDown, ChevronUp, Cloud, CloudOff, Download, Eye, EyeOff, RefreshCw, Save, UploadCloud } from "lucide-react";
+import { Cloud, CloudOff, Download, RefreshCw, Save, UploadCloud } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { PageHero } from "../components/PageHero";
-import { Link, Navigate } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import {
   apiDownload,
   apiFetch,
-  apiUrl,
+  getApiBase,
   getCloudApiBase,
   getConnectionMode,
   setCloudApiBase,
@@ -23,7 +22,13 @@ import {
 } from "../lib/posBehavior";
 import { SALE_TERMS_OPTIONS } from "../lib/saleTerms";
 
-type Tab = "apariencia" | "ticket" | "sync" | "avanzado";
+const SETTINGS_SECTIONS = [
+  { id: "apariencia", label: "Apariencia" },
+  { id: "ventas", label: "Ventas" },
+  { id: "ticket", label: "Facturación" },
+  { id: "sync", label: "Conexión" },
+  { id: "respaldo", label: "Respaldo" },
+] as const;
 
 type TicketSettings = {
   headerLine: string;
@@ -45,6 +50,10 @@ type SarSettings = {
   /** Fecha límite de autorización (YYYY-MM-DD); bloquea ventas con fecha posterior. */
   rangeValidUntil?: string;
   footerSar?: string;
+  cai?: string;
+  rangeStartLabel?: string;
+  rangeEndLabel?: string;
+  exemptBuyerLabels?: string[];
 };
 
 type InvoiceShape = {
@@ -80,10 +89,11 @@ function normalizeSalesWorkflow(v: unknown): SalesWorkflow {
 
 function Toggle({ checked, onChange, label, disabled = false }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
   return (
-    <label className={`flex items-center gap-3 touch-manipulation ${disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}>
+    <div className={`flex items-center gap-3 ${disabled ? "opacity-60" : ""}`}>
       <button
         type="button"
         role="switch"
+        aria-label={label}
         aria-checked={checked}
         aria-disabled={disabled}
         disabled={disabled}
@@ -101,15 +111,18 @@ function Toggle({ checked, onChange, label, disabled = false }: { checked: boole
         />
       </button>
       <span className="text-sm font-medium text-pf-text">{label}</span>
-    </label>
+    </div>
   );
 }
 
 export function SettingsPage() {
-  const { token, user } = useAuth();
+  const { token, user, logout } = useAuth();
   const { theme, setTheme } = usePfTheme();
   const admin = user?.role === "admin";
-  const [tab, setTab] = useState<Tab>("apariencia");
+  const [params, setParams] = useSearchParams();
+  const section = params.get("seccion");
+  const tab = SETTINGS_SECTIONS.find(({ id }) => id === section)?.id ?? "apariencia";
+  const [settingsState, setSettingsState] = useState<"loading" | "ready" | "error">("loading");
 
   const [ticket, setTicket] = useState<TicketSettings>({ ...DEFAULT_TICKET });
   const [comprobante, setComprobante] = useState<ComprobanteSettings>({ ...DEFAULT_COMPROBANTE });
@@ -118,14 +131,17 @@ export function SettingsPage() {
   const [sarAutoNumber, setSarAutoNumber] = useState(false);
   const [sarSeries, setSarSeries] = useState("");
   const [sarNextNum, setSarNextNum] = useState("");
+  const [sarNextNumEdited, setSarNextNumEdited] = useState(false);
   const [sarRangeEnd, setSarRangeEnd] = useState("");
   const [sarRangeValidUntil, setSarRangeValidUntil] = useState("");
   const [sarFooter, setSarFooter] = useState("");
+  const [sarCai, setSarCai] = useState("");
+  const [sarRangeStartLabel, setSarRangeStartLabel] = useState("");
+  const [sarRangeEndLabel, setSarRangeEndLabel] = useState("");
+  const [exemptBuyerLabels, setExemptBuyerLabels] = useState("N. ORDEN DE COMPRA EXENTA:\nN. CONST. REGISTRO EXONERADO:\nN. REGISTRO SAG:");
 
-  const [generalJson, setGeneralJson] = useState("{}");
   const [salesWorkflow, setSalesWorkflow] = useState<SalesWorkflow>("mixed");
   const [posBehavior, setPosBehavior] = useState<PosBehavior>({ ...DEFAULT_POS_BEHAVIOR });
-  const [showRawInvoice, setShowRawInvoice] = useState(false);
   const [connectionMode, setConnectionModeState] = useState<ConnectionMode>(() => getConnectionMode());
   const [cloudApiBase, setCloudApiBaseState] = useState(() => getCloudApiBase());
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
@@ -141,6 +157,7 @@ export function SettingsPage() {
 
   const load = useCallback(async () => {
     if (!token || !admin) return;
+    setSettingsState("loading");
     try {
       const data = await apiFetch<{ general: Record<string, unknown>; invoice: InvoiceShape }>(
         "/api/settings",
@@ -149,36 +166,33 @@ export function SettingsPage() {
       const gen = (data.general ?? {}) as Record<string, unknown>;
       setSalesWorkflow(normalizeSalesWorkflow(gen.salesWorkflow));
       setPosBehavior(parsePosBehavior(gen.posBehavior));
-      setGeneralJson(JSON.stringify(gen, null, 2));
-      if (data.invoice?.ticket) {
-        setTicket({
-          headerLine: data.invoice.ticket.headerLine ?? DEFAULT_TICKET.headerLine,
-          footerLine: data.invoice.ticket.footerLine ?? DEFAULT_TICKET.footerLine,
-          showTaxBreakdown: data.invoice.ticket.showTaxBreakdown ?? DEFAULT_TICKET.showTaxBreakdown,
-        });
-      }
-      if (data.invoice?.comprobante) {
-        setComprobante({
-          title: data.invoice.comprobante.title ?? DEFAULT_COMPROBANTE.title,
-          showSku: data.invoice.comprobante.showSku ?? DEFAULT_COMPROBANTE.showSku,
-        });
-      }
+      setTicket({
+          headerLine: data.invoice?.ticket?.headerLine ?? DEFAULT_TICKET.headerLine,
+          footerLine: data.invoice?.ticket?.footerLine ?? DEFAULT_TICKET.footerLine,
+          showTaxBreakdown: data.invoice?.ticket?.showTaxBreakdown ?? DEFAULT_TICKET.showTaxBreakdown,
+      });
+      setComprobante({
+          title: data.invoice?.comprobante?.title ?? DEFAULT_COMPROBANTE.title,
+          showSku: data.invoice?.comprobante?.showSku ?? DEFAULT_COMPROBANTE.showSku,
+      });
       const k = data.invoice?.kitchen;
-      if (k) {
-        setKitchenPrintEnabled(!!k.kitchenPrintEnabled);
-        setKitchenPrinterName(typeof k.kitchenPrinterName === "string" ? k.kitchenPrinterName : "");
-      }
+      setKitchenPrintEnabled(!!k?.kitchenPrintEnabled);
+      setKitchenPrinterName(k?.kitchenPrinterName ?? "");
       const sar = data.invoice?.sar;
-      if (sar) {
-        setSarAutoNumber(!!sar.autoNumber);
-        setSarSeries(typeof sar.series === "string" ? sar.series : "");
-        setSarNextNum(sar.nextNum != null ? String(sar.nextNum) : "");
-        setSarRangeEnd(sar.rangeEnd != null ? String(sar.rangeEnd) : "");
-        setSarRangeValidUntil(typeof sar.rangeValidUntil === "string" ? sar.rangeValidUntil : "");
-        setSarFooter(typeof sar.footerSar === "string" ? sar.footerSar : "");
-      }
+      setSarAutoNumber(!!sar?.autoNumber);
+      setSarSeries(sar?.series ?? "");
+      setSarNextNum(sar?.nextNum != null ? String(sar.nextNum) : "");
+      setSarNextNumEdited(false);
+      setSarRangeEnd(sar?.rangeEnd != null ? String(sar.rangeEnd) : "");
+      setSarRangeValidUntil(sar?.rangeValidUntil?.slice(0, 10) ?? "");
+      setSarFooter(sar?.footerSar ?? "");
+      setSarCai(sar?.cai ?? "");
+      setSarRangeStartLabel(sar?.rangeStartLabel ?? "");
+      setSarRangeEndLabel(sar?.rangeEndLabel ?? "");
+      setExemptBuyerLabels(Array.isArray(sar?.exemptBuyerLabels) ? sar.exemptBuyerLabels.join("\n") : "N. ORDEN DE COMPRA EXENTA:\nN. CONST. REGISTRO EXONERADO:\nN. REGISTRO SAG:");
+      setSettingsState("ready");
     } catch {
-      /* ignore */
+      setSettingsState("error");
     }
   }, [token, admin]);
 
@@ -195,16 +209,33 @@ export function SettingsPage() {
   }, [token, admin]);
 
   useEffect(() => {
-    loadSyncStatus();
-  }, [loadSyncStatus]);
+    if (tab === "sync") void loadSyncStatus();
+  }, [loadSyncStatus, tab]);
 
   function saveConnectionMode(mode: ConnectionMode) {
+    const previous = getApiBase();
     setConnectionMode(mode);
     setConnectionModeState(mode);
+    if (getApiBase() !== previous) logout();
   }
 
   function saveCloudBase() {
-    setCloudApiBase(cloudApiBase);
+    const value = cloudApiBase.trim();
+    if (value) {
+      try {
+        const url = new URL(value);
+        if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) throw new Error();
+      } catch {
+        setSyncMsg("Escribe una URL HTTPS sin credenciales ni parámetros.");
+        return;
+      }
+    }
+    const previous = getApiBase();
+    setCloudApiBase(value);
+    if (getApiBase() !== previous) {
+      logout();
+      return;
+    }
     setSyncMsg("URL cloud guardada en este navegador");
     setTimeout(() => setSyncMsg(""), 3000);
   }
@@ -230,41 +261,56 @@ export function SettingsPage() {
   }
 
   async function save() {
-    if (!token || !admin) return;
+    if (!token || !admin || settingsState !== "ready") return;
     setErr("");
     setOk("");
-    let general: Record<string, unknown>;
-    try {
-      general = JSON.parse(generalJson) as Record<string, unknown>;
-    } catch {
-      setErr("JSON inválido en la pestaña Avanzado");
+    const general = tab === "ventas" ? { salesWorkflow, posBehavior } : undefined;
+    const fiscalInteger = (value: string) => /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 99999999;
+    if (tab === "ticket" && ((sarNextNumEdited && !fiscalInteger(sarNextNum)) ||
+        (sarRangeEnd && !fiscalInteger(sarRangeEnd)))) {
+      setErr("El siguiente número y el fin del rango deben ser enteros entre 1 y 99999999.");
       return;
     }
-    general.salesWorkflow = salesWorkflow;
-    general.posBehavior = posBehavior;
-    const invoice: InvoiceShape = {
+    if (tab === "ticket" && sarAutoNumber && (!sarNextNum || !sarRangeEnd || !sarRangeValidUntil || !sarCai.trim() || !sarRangeStartLabel.trim() || !sarRangeEndLabel.trim())) {
+      setErr("Completa el CAI, ambos números autorizados, el siguiente número, el tope y la fecha límite antes de activar la numeración SAR.");
+      return;
+    }
+    const invoice = tab === "ticket" ? {
       ticket,
       comprobante,
       kitchen: {
         kitchenPrintEnabled,
-        kitchenPrinterName: kitchenPrinterName.trim() || undefined,
+        kitchenPrinterName: kitchenPrinterName.trim(),
       },
       sar: {
         autoNumber: sarAutoNumber,
-        series: sarSeries.trim() || undefined,
-        nextNum: sarNextNum.trim() ? Math.trunc(Number(sarNextNum)) || undefined : undefined,
-        rangeEnd: sarRangeEnd.trim() ? Math.trunc(Number(sarRangeEnd)) || undefined : undefined,
-        rangeValidUntil: sarRangeValidUntil.trim() || undefined,
-        footerSar: sarFooter.trim() || undefined,
+        series: sarSeries.trim(),
+        nextNum: sarNextNumEdited ? Number(sarNextNum) : undefined,
+        rangeEnd: sarRangeEnd ? Number(sarRangeEnd) : null,
+        rangeValidUntil: sarRangeValidUntil,
+        footerSar: sarFooter.trim(),
+        cai: sarCai.trim(),
+        rangeStartLabel: sarRangeStartLabel.trim(),
+        rangeEndLabel: sarRangeEndLabel.trim(),
+        exemptBuyerLabels: exemptBuyerLabels.split("\n").map((line) => line.trim()).filter(Boolean),
       },
-    };
+    } : undefined;
     setBusy(true);
     try {
-      await apiFetch("/api/settings", {
+      const saved = await apiFetch<{ general: Record<string, unknown>; invoice: InvoiceShape }>("/api/settings", {
         method: "PATCH",
         body: JSON.stringify({ general, invoice }),
         token,
       });
+      if (general) {
+        setSalesWorkflow(normalizeSalesWorkflow(saved.general.salesWorkflow));
+        setPosBehavior(parsePosBehavior(saved.general.posBehavior));
+      }
+      if (tab === "ticket") {
+        const next = saved.invoice?.sar?.nextNum;
+        setSarNextNum(next != null ? String(next) : "");
+        setSarNextNumEdited(false);
+      }
       setOk("Configuración guardada correctamente");
       window.dispatchEvent(new Event("pf-settings-saved"));
       setTimeout(() => setOk(""), 4000);
@@ -283,13 +329,11 @@ export function SettingsPage() {
       const fd = new FormData();
       fd.set("type", kind);
       fd.set("file", file);
-      const res = await fetch(apiUrl("/api/import/excel"), {
+      const j = await apiFetch<{ imported?: number; errors?: string[] }>("/api/import/excel", {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
+        token,
         body: fd,
       });
-      const j = (await res.json()) as { imported?: number; errors?: string[]; error?: string };
-      if (!res.ok) throw new Error(j.error ?? "Error");
       const errs = j.errors?.length ? ` · Avisos: ${j.errors.slice(0, 5).join("; ")}` : "";
       setImportMsg(`Importados: ${j.imported ?? 0}${errs}`);
     } catch (e) {
@@ -342,7 +386,7 @@ export function SettingsPage() {
       });
       setImportMsg("Restauración completa. Debe iniciar sesión de nuevo.");
       window.setTimeout(() => {
-        localStorage.removeItem("pf_token");
+        logout();
         window.location.href = "/login";
       }, 1500);
     } catch (e) {
@@ -410,35 +454,35 @@ export function SettingsPage() {
 
   if (!admin) return <Navigate to="/" replace />;
 
-  const tabs: { id: Tab; label: string }[] = [
-    { id: "apariencia", label: "Apariencia" },
-    { id: "ticket", label: "Factura y ticket" },
-    { id: "sync", label: "Nube / offline" },
-    { id: "avanzado", label: "Avanzado" },
-  ];
+  const needsSave = tab === "ventas" || tab === "ticket";
 
   return (
-    <div className="space-y-4 pf-safe-page">
-      <PageHero title="Configuración">
-        <p className="pf-page-lead">
-          Personaliza la apariencia, configura tickets y respalda tus datos.{" "}
-          <Link
-            to="/ayuda"
-            className="font-bold text-pf-primary-hover underline-offset-2 hover:underline touch-manipulation"
-          >
-            Ayuda / FAQ
-          </Link>
-        </p>
-      </PageHero>
+    <div className="mx-auto max-w-5xl space-y-5 pf-safe-page">
+      <header className="flex flex-wrap items-end justify-between gap-x-5 gap-y-2">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-pf-text">Configuración</h1>
+          <p className="mt-1 text-sm text-pf-text-secondary">Ajustes de la empresa y de este navegador.</p>
+        </div>
+        <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm font-medium text-pf-primary-hover">
+          <Link to="/empresa" className="underline-offset-4 hover:underline">Datos de empresa</Link>
+          <Link to="/usuarios" className="underline-offset-4 hover:underline">Usuarios y permisos</Link>
+          <Link to="/ayuda" className="underline-offset-4 hover:underline">Ayuda</Link>
+        </div>
+      </header>
 
-      {/* Tab navigation */}
-      <nav className="pf-settings-tabs-nav" aria-label="Secciones de configuración">
-        {tabs.map(({ id, label }) => (
+      <nav className="grid grid-cols-2 gap-1 border-b border-pf-border pb-2 sm:flex sm:flex-wrap" aria-label="Secciones de configuración">
+        {SETTINGS_SECTIONS.map(({ id, label }) => (
           <button
             key={id}
             type="button"
-            onClick={() => setTab(id)}
-            className={`min-h-[44px] touch-manipulation rounded-xl px-4 py-2.5 text-sm font-bold transition sm:min-h-0 sm:py-2 ${
+            aria-current={tab === id ? "page" : undefined}
+            disabled={busy}
+            onClick={() => {
+              setErr("");
+              setOk("");
+              setParams({ seccion: id });
+            }}
+            className={`min-h-11 touch-manipulation rounded-lg px-3 text-sm font-semibold ${
               tab === id ? "pf-settings-tab-active" : "pf-settings-tab-idle"
             }`}
           >
@@ -447,13 +491,20 @@ export function SettingsPage() {
         ))}
       </nav>
 
-      <div className="min-w-0 space-y-4">
+      {needsSave && settingsState !== "ready" && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-pf-border bg-pf-surface-elevated p-4 text-sm" role="status">
+          {settingsState === "loading" ? "Cargando ajustes de la empresa…" : "No se pudieron cargar los ajustes de la empresa."}
+          {settingsState === "error" && <Button variant="secondary" onClick={() => void load()}>Volver a cargar</Button>}
+        </div>
+      )}
+
+      <fieldset disabled={needsSave && (busy || settingsState !== "ready")} className="min-w-0 space-y-4">
         {/* ─── Apariencia ─── */}
         {tab === "apariencia" && (
-          <Card className="pf-glass-card-panel space-y-5 p-4 md:p-5">
+          <Card className="space-y-5 p-4 md:p-5">
             <div>
-              <p className="text-sm font-bold text-pf-text">Tema visual</p>
-              <p className="mt-0.5 text-xs text-pf-text-tertiary">Se guarda solo en este navegador.</p>
+              <h2 className="text-base font-semibold text-pf-text">Tema visual</h2>
+              <p className="mt-1 text-sm text-pf-text-secondary">El cambio se aplica de inmediato en este navegador.</p>
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
               {[
@@ -465,26 +516,31 @@ export function SettingsPage() {
                 <button
                   key={t.id}
                   type="button"
+                  aria-pressed={theme === t.id}
                   onClick={() => setTheme(t.id)}
                   className={`flex items-center gap-3 rounded-xl border p-4 text-left transition touch-manipulation ${
                     theme === t.id
-                      ? "border-pf-primary bg-pf-primary-soft/40 shadow-md"
+                      ? "border-pf-primary bg-pf-primary-soft/40"
                       : "border-pf-border-soft bg-pf-surface-elevated hover:bg-pf-surface-muted"
                   }`}
                 >
                   <div className={`h-8 w-8 shrink-0 rounded-full shadow-sm ${t.color}`} />
                   <div>
-                    <p className="text-sm font-bold text-pf-text">{t.label}</p>
+                    <p className="text-sm font-semibold text-pf-text">{t.label}</p>
                     <p className="text-xs text-pf-text-tertiary">{t.desc}</p>
                   </div>
                 </button>
               ))}
             </div>
-            <div className="border-t border-pf-border-soft pt-5">
-              <p className="text-sm font-bold text-pf-text">Flujo de ventas (cinta)</p>
+          </Card>
+        )}
+
+        {tab === "ventas" && (
+          <Card className="space-y-5 p-4 md:p-5">
+            <div>
+              <h2 className="text-base font-semibold text-pf-text">Flujo de ventas</h2>
               <p className="mt-0.5 text-xs text-pf-text-tertiary">
-                Orden y énfasis en el menú Facturación (PreVentas vs punto de venta). Equivale a <code className="text-[11px]">general.salesWorkflow</code>{" "}
-                en Avanzado.
+                Elige qué aparece primero en el menú de facturación de tu empresa.
               </p>
               <Field label="Modo de operación" className="mt-3">
                 <Select
@@ -499,10 +555,7 @@ export function SettingsPage() {
               </Field>
             </div>
             <div className="border-t border-pf-border-soft pt-5">
-              <p className="text-sm font-bold text-pf-text">Comportamiento en punto de venta</p>
-              <p className="mt-0.5 text-xs text-pf-text-tertiary">
-                Opciones en <code className="text-[11px]">general.posBehavior</code>. La venta nueva y táctil las consumen al vuelo.
-              </p>
+              <h2 className="text-base font-semibold text-pf-text">Comportamiento en punto de venta</h2>
               <div className="mt-3 space-y-3">
                 <Toggle
                   checked={posBehavior.warnOutOfStock}
@@ -531,7 +584,7 @@ export function SettingsPage() {
                   </Select>
                 </Field>
                 <div className="space-y-2 rounded-xl border border-pf-border bg-pf-surface-elevated p-3">
-                  <p className="text-sm font-bold text-pf-text">Tipos de venta permitidos</p>
+                  <p className="text-sm font-semibold text-pf-text">Tipos de venta permitidos</p>
                   <div className="grid gap-2 sm:grid-cols-2">
                     {SALE_TERMS_OPTIONS.map((option) => {
                       const checked = posBehavior.allowedSaleTerms.includes(option.value);
@@ -556,7 +609,7 @@ export function SettingsPage() {
                   </div>
                 </div>
                 <div className="space-y-2 rounded-xl border border-pf-border bg-pf-surface-elevated p-3">
-                  <p className="text-sm font-bold text-pf-text">Reglas de ventas</p>
+                  <p className="text-sm font-semibold text-pf-text">Reglas de ventas</p>
                   <Toggle
                     checked={posBehavior.creditRequiresCustomer}
                     onChange={(v) => setPosBehavior({ ...posBehavior, creditRequiresCustomer: v })}
@@ -607,8 +660,8 @@ export function SettingsPage() {
                     }
                     className="w-full max-w-md"
                   >
-                    <option value="comprobante">Abrir factura carta / comprobante</option>
                     <option value="ticket">Abrir ticket térmico</option>
+                    <option value="comprobante">Abrir factura carta / comprobante</option>
                     <option value="none">Solo guardar, no abrir documento</option>
                   </Select>
                 </Field>
@@ -635,8 +688,8 @@ export function SettingsPage() {
         {/* ─── Factura y Ticket ─── */}
         {tab === "ticket" && (
           <>
-            <Card className="pf-glass-card-panel space-y-4 p-4 md:p-5">
-              <p className="text-sm font-bold text-pf-text">Ticket térmico</p>
+            <Card className="space-y-4 p-4 md:p-5">
+              <h2 className="text-base font-semibold text-pf-text">Ticket térmico</h2>
               <p className="text-xs text-pf-text-tertiary">Texto que aparece en la impresión del ticket de venta.</p>
               <Field label="Encabezado del ticket">
                 <Input
@@ -659,8 +712,8 @@ export function SettingsPage() {
               />
             </Card>
 
-            <Card className="pf-glass-card-panel space-y-4 p-4 md:p-5">
-              <p className="text-sm font-bold text-pf-text">Comprobante (carta / PDF)</p>
+            <Card className="space-y-4 p-4 md:p-5">
+              <h2 className="text-base font-semibold text-pf-text">Comprobante (carta / PDF)</h2>
               <p className="text-xs text-pf-text-tertiary">Configuración del documento impreso en formato carta.</p>
               <Field label="Título del comprobante">
                 <Input
@@ -676,8 +729,8 @@ export function SettingsPage() {
               />
             </Card>
 
-            <Card className="pf-glass-card-panel space-y-4 p-4 md:p-5">
-              <p className="text-sm font-bold text-pf-text">PreVenta / cocina</p>
+            <Card className="space-y-4 p-4 md:p-5">
+              <h2 className="text-base font-semibold text-pf-text">PreVenta / cocina</h2>
               <p className="text-xs text-pf-text-tertiary">
                 Al guardar cotización o PreVenta, puede abrirse una ventana de impresión con los productos marcados para cocina.
               </p>
@@ -695,8 +748,8 @@ export function SettingsPage() {
               </Field>
             </Card>
 
-            <Card className="pf-glass-card-panel space-y-4 p-4 md:p-5">
-              <p className="text-sm font-bold text-pf-text">Facturación SAR (Honduras)</p>
+            <Card className="space-y-4 p-4 md:p-5">
+              <h2 className="text-base font-semibold text-pf-text">Facturación SAR (Honduras)</h2>
               <p className="text-xs text-pf-text-tertiary">
                 Numeración automática al crear ventas. El API valida el tope del rango si está configurado.
               </p>
@@ -706,7 +759,10 @@ export function SettingsPage() {
                   <Input value={sarSeries} onChange={(e) => setSarSeries(e.target.value)} placeholder="Ej: A" />
                 </Field>
                 <Field label="Siguiente número">
-                  <Input value={sarNextNum} onChange={(e) => setSarNextNum(e.target.value)} inputMode="numeric" />
+                  <Input value={sarNextNum} onChange={(e) => {
+                    setSarNextNum(e.target.value);
+                    setSarNextNumEdited(true);
+                  }} inputMode="numeric" />
                 </Field>
                 <Field label="Fin de rango (tope)">
                   <Input value={sarRangeEnd} onChange={(e) => setSarRangeEnd(e.target.value)} inputMode="numeric" />
@@ -715,57 +771,35 @@ export function SettingsPage() {
               <Field label="Válido hasta (autorización SAR)">
                 <Input type="date" value={sarRangeValidUntil} onChange={(e) => setSarRangeValidUntil(e.target.value)} />
                 <p className="mt-1 text-[11px] text-pf-text-tertiary">
-                  Opcional. Bloquea ventas con fecha de documento posterior a este día.
+                  El sistema bloquea facturas posteriores a esta fecha.
                 </p>
               </Field>
               <Field label="Texto pie SAR / CAI">
                 <Input value={sarFooter} onChange={(e) => setSarFooter(e.target.value)} placeholder="Texto legal en factura" />
               </Field>
+              <p className="text-sm font-semibold text-pf-text">Datos que aparecen en el ticket</p>
+              <p className="text-xs text-pf-text-tertiary">Ingresa los datos de la autorización vigente de esta empresa.</p>
+              <Field label="CAI"><Input value={sarCai} onChange={(e) => setSarCai(e.target.value)} /></Field>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Número inicial autorizado"><Input value={sarRangeStartLabel} onChange={(e) => setSarRangeStartLabel(e.target.value)} /></Field>
+                <Field label="Número final autorizado"><Input value={sarRangeEndLabel} onChange={(e) => setSarRangeEndLabel(e.target.value)} /></Field>
+              </div>
+              <Field label="Datos del adquirente exonerado (una etiqueta por línea)">
+                <Textarea value={exemptBuyerLabels} onChange={(e) => setExemptBuyerLabels(e.target.value)} rows={3} />
+              </Field>
             </Card>
 
-            <button
-              type="button"
-              onClick={() => setShowRawInvoice(!showRawInvoice)}
-              className="flex items-center gap-1.5 text-xs font-medium text-pf-muted hover:text-pf-text-tertiary transition touch-manipulation"
-            >
-              {showRawInvoice ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-              {showRawInvoice ? "Ocultar JSON" : "Ver JSON generado"}
-              {showRawInvoice ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-            </button>
-            {showRawInvoice && (
-              <Card className="pf-glass-card-panel p-4">
-                <pre className="overflow-x-auto rounded-lg bg-pf-surface-muted/60 p-3 text-xs font-mono text-pf-text-tertiary">
-                  {JSON.stringify(
-                    {
-                      ticket,
-                      comprobante,
-                      kitchen: { kitchenPrintEnabled, kitchenPrinterName },
-                      sar: {
-                        autoNumber: sarAutoNumber,
-                        series: sarSeries,
-                        nextNum: sarNextNum,
-                        rangeEnd: sarRangeEnd,
-                        rangeValidUntil: sarRangeValidUntil,
-                        footerSar: sarFooter,
-                      },
-                    },
-                    null,
-                    2
-                  )}
-                </pre>
-              </Card>
-            )}
           </>
         )}
 
         {/* ─── Nube / Offline ─── */}
         {tab === "sync" && (
           <>
-            <Card className="pf-glass-card-panel space-y-4 p-4 md:p-5">
+            <Card className="space-y-4 p-4 md:p-5">
               <div>
-                <p className="text-sm font-bold text-pf-text">Modo de conexion de este navegador</p>
+                <p className="text-sm font-semibold text-pf-text">Conexión de este navegador</p>
                 <p className="mt-0.5 text-xs text-pf-text-tertiary">
-                  Normalmente use nube. Si falla internet en Windows, cambie a local para operar con SQLite y sincronizar luego.
+                  Cambiar de servidor cierra la sesión. Para operar sin internet se necesita una API local ya configurada.
                 </p>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
@@ -777,7 +811,7 @@ export function SettingsPage() {
                   }`}
                 >
                   <Cloud className="mb-2 h-5 w-5 text-pf-info" strokeWidth={2} aria-hidden />
-                  <p className="text-sm font-bold text-pf-text">Nube</p>
+                  <p className="text-sm font-semibold text-pf-text">Nube</p>
                   <p className="text-xs text-pf-muted">Para celular, varias cajas y acceso remoto.</p>
                 </button>
                 <button
@@ -788,7 +822,7 @@ export function SettingsPage() {
                   }`}
                 >
                   <CloudOff className="mb-2 h-5 w-5 text-pf-warning" strokeWidth={2} aria-hidden />
-                  <p className="text-sm font-bold text-pf-text">Local offline</p>
+                  <p className="text-sm font-semibold text-pf-text">Local offline</p>
                   <p className="text-xs text-pf-muted">Para Windows con API local y SQLite cuando no hay internet.</p>
                 </button>
               </div>
@@ -806,10 +840,10 @@ export function SettingsPage() {
               </div>
             </Card>
 
-            <Card className="pf-glass-card-panel space-y-4 p-4 md:p-5">
+            <Card className="space-y-4 p-4 md:p-5">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div>
-                  <p className="text-sm font-bold text-pf-text">Sincronizacion con Supabase</p>
+                  <p className="text-sm font-semibold text-pf-text">Sincronización con Supabase</p>
                   <p className="mt-0.5 text-xs text-pf-text-tertiary">
                     Supabase es la nube administrada. Esta PC guarda cambios offline y los sube cuando vuelve internet.
                   </p>
@@ -821,22 +855,22 @@ export function SettingsPage() {
               </div>
               <div className="grid gap-2 sm:grid-cols-4">
                 <div className="rounded-xl border border-pf-border-soft bg-pf-surface-soft p-3">
-                  <p className="text-[11px] font-bold uppercase text-pf-muted">Estado nube</p>
-                  <p className={`mt-1 text-sm font-bold ${syncStatus?.cloudConnected ? "text-pf-success" : "text-pf-warning"}`}>
+                  <p className="text-[11px] font-semibold text-pf-muted">Estado nube</p>
+                  <p className={`mt-1 text-sm font-semibold ${syncStatus?.cloudConnected ? "text-pf-success" : "text-pf-warning"}`}>
                     {syncStatus?.cloudConnected ? "Conectada" : syncStatus?.cloudConfigured ? "Configurada con error" : "No configurada"}
                   </p>
                 </div>
                 <div className="rounded-xl border border-pf-border-soft bg-pf-surface-soft p-3">
-                  <p className="text-[11px] font-bold uppercase text-pf-muted">Pendientes</p>
-                  <p className="mt-1 text-sm font-bold text-pf-text">{syncStatus?.pendingEvents ?? 0}</p>
+                  <p className="text-[11px] font-semibold text-pf-muted">Pendientes</p>
+                  <p className="mt-1 text-sm font-semibold text-pf-text">{syncStatus?.pendingEvents ?? 0}</p>
                 </div>
                 <div className="rounded-xl border border-pf-border-soft bg-pf-surface-soft p-3">
-                  <p className="text-[11px] font-bold uppercase text-pf-muted">Revision</p>
-                  <p className="mt-1 text-sm font-bold text-pf-text">{syncStatus?.reviewEvents ?? 0}</p>
+                  <p className="text-[11px] font-semibold text-pf-muted">Revision</p>
+                  <p className="mt-1 text-sm font-semibold text-pf-text">{syncStatus?.reviewEvents ?? 0}</p>
                 </div>
                 <div className="rounded-xl border border-pf-border-soft bg-pf-surface-soft p-3">
-                  <p className="text-[11px] font-bold uppercase text-pf-muted">Errores</p>
-                  <p className="mt-1 text-sm font-bold text-pf-danger">{syncStatus?.failedEvents ?? 0}</p>
+                  <p className="text-[11px] font-semibold text-pf-muted">Errores</p>
+                  <p className="mt-1 text-sm font-semibold text-pf-danger">{syncStatus?.failedEvents ?? 0}</p>
                 </div>
               </div>
               <p className="text-xs text-pf-muted">
@@ -865,30 +899,11 @@ export function SettingsPage() {
           </>
         )}
 
-        {/* ─── Avanzado ─── */}
-        {tab === "avanzado" && (
+        {tab === "respaldo" && (
           <>
-            <Card className="pf-glass-card-panel space-y-4 p-4 md:p-5">
+            <Card className="space-y-4 p-4 md:p-5">
               <div>
-                <p className="text-sm font-bold text-pf-text">Configuración general (JSON)</p>
-                <p className="mt-0.5 text-xs text-pf-text-tertiary">
-                  Objeto JSON fusionado con el existente. Aquí viven ajustes de
-                  toda la empresa, como{" "}
-                  <code className="rounded bg-pf-surface-muted px-1 text-[11px] font-semibold">posBehavior</code>. Los
-                  favoritos de venta táctil ya no están aquí: ahora son de cada usuario.
-                </p>
-              </div>
-              <Textarea
-                className="font-mono text-xs min-h-[240px]"
-                value={generalJson}
-                onChange={(e) => setGeneralJson(e.target.value)}
-                spellCheck={false}
-              />
-            </Card>
-
-            <Card className="pf-glass-card-panel space-y-4 p-4 md:p-5">
-              <div>
-                <p className="text-sm font-bold text-pf-text">Copia de seguridad</p>
+                <h2 className="text-base font-semibold text-pf-text">Copia de seguridad</h2>
                 <p className="mt-0.5 text-xs text-pf-text-tertiary">
                   Descarga un archivo JSON con todos los datos de tu organización.
                 </p>
@@ -904,7 +919,7 @@ export function SettingsPage() {
                 {backupBusy ? "Descargando…" : "Descargar respaldo JSON"}
               </Button>
               <div className="border-t border-pf-border/60 pt-4">
-                <p className="text-sm font-bold text-pf-text">Importar datos maestros (merge)</p>
+                <p className="text-sm font-semibold text-pf-text">Importar datos maestros (merge)</p>
                 <p className="mt-0.5 text-xs text-pf-text-tertiary">
                   Fusiona productos, clientes, proveedores, ubicaciones y libros de gastos desde un JSON exportado. No elimina ventas.
                 </p>
@@ -917,10 +932,9 @@ export function SettingsPage() {
                 />
               </div>
               <div className="border-t border-pf-danger-soft/80 bg-pf-danger-soft/40 pt-4">
-                <p className="text-sm font-bold text-pf-danger">Restauración total (peligro)</p>
+                <p className="text-sm font-semibold text-pf-danger">Restauración total (peligro)</p>
                 <p className="mt-0.5 text-xs text-pf-danger/80">
-                  Solo si descargó un JSON de respaldo <strong>nuevo</strong> (incluye <code className="text-[11px]">passwordHash</code> en
-                  usuarios). El archivo debe ser de <strong>esta misma</strong> organización.
+                  Usa una copia de seguridad reciente de esta misma empresa. La restauración reemplaza también sus usuarios.
                 </p>
                 <Input
                   type="file"
@@ -932,9 +946,9 @@ export function SettingsPage() {
               </div>
             </Card>
 
-            <Card className="pf-glass-card-panel space-y-4 p-4 md:p-5">
+            <Card className="space-y-4 p-4 md:p-5">
               <div>
-                <p className="text-sm font-bold text-pf-text">Importar Excel</p>
+                <h2 className="text-base font-semibold text-pf-text">Importar Excel</h2>
                 <p className="mt-0.5 text-xs text-pf-text-tertiary">
                   Plantillas: productos, clientes o proveedores. Primera fila = encabezados.
                 </p>
@@ -1007,20 +1021,23 @@ export function SettingsPage() {
           </>
         )}
 
-        {/* Messages */}
+      </fieldset>
+
+      {needsSave && (
+        <div className="space-y-2 border-t border-pf-border pt-4">
         {err && (
-          <p className="rounded-xl border border-pf-danger-soft bg-pf-danger-soft/40 px-3 py-2 text-sm font-medium text-pf-danger">{err}</p>
+          <p role="alert" className="rounded-lg bg-pf-danger-soft/40 px-3 py-2 text-sm font-medium text-pf-danger">{err}</p>
         )}
         {ok && (
-          <p className="rounded-xl border border-pf-success-soft bg-pf-success-soft/40 px-3 py-2 text-sm font-medium text-pf-success">{ok}</p>
+          <p role="status" className="rounded-lg bg-pf-success-soft/40 px-3 py-2 text-sm font-medium text-pf-success">{ok}</p>
         )}
 
-        {/* Save button */}
-        <Button type="button" className="min-h-[52px] w-full shadow-lg sm:w-auto sm:min-h-11" onClick={save} disabled={busy}>
+        <Button type="button" className="min-h-11 w-full sm:w-auto" onClick={save} disabled={busy || settingsState !== "ready"}>
           <Save className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-          {busy ? "Guardando…" : "Guardar cambios"}
+          {busy ? "Guardando…" : tab === "ticket" ? "Guardar facturación" : "Guardar ajustes de ventas"}
         </Button>
-      </div>
+        </div>
+      )}
     </div>
   );
 }
