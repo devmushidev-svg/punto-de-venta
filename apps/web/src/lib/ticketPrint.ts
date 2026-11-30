@@ -1,4 +1,5 @@
 import { absoluteAppUrl } from "./appUrl";
+import { desktopPrintUrl, getDesktop } from "./desktop";
 
 /** SaleTicketPage en iframe avisa al padre para retirar el iframe tras imprimir o cancelar el diálogo. */
 export const PF_TICKET_PRINT_DONE = "PF_TICKET_PRINT_DONE";
@@ -8,6 +9,17 @@ export const PF_TICKET_PRINT_DONE = "PF_TICKET_PRINT_DONE";
  * No abre pestañas ni navega fuera de Nueva venta / venta táctil.
  */
 export function printSaleTicketInHiddenFrame(saleId: string): void {
+  // En la app de escritorio sale directo a la impresora de tickets; si falla, diálogo normal.
+  if (getDesktop()) {
+    void desktopPrintUrl(`/ventas/${encodeURIComponent(saleId)}/ticket`, "ticket").then((ok) => {
+      if (!ok) printInIframe(saleId);
+    });
+    return;
+  }
+  printInIframe(saleId);
+}
+
+function printInIframe(saleId: string): void {
   const iframe = document.createElement("iframe");
   iframe.setAttribute("title", "Impresión de ticket");
   iframe.setAttribute("aria-hidden", "true");

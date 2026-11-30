@@ -30,6 +30,7 @@ import {
   User,
   UserCog,
   History,
+  Printer,
   UserSquare,
   Users,
   Wallet,
@@ -44,6 +45,7 @@ import { BrandLockup, BrandLogo } from "../components/BrandLogo";
 import { Button } from "../components/ui";
 import { OfflineBadge } from "../components/OfflineBadge";
 import { AppAmbient } from "../components/AppAmbient";
+import { getDesktop } from "../lib/desktop";
 import { apiFetch } from "../api/client";
 
 type NavItem = {
@@ -346,6 +348,20 @@ function UserMenu({ onLock, onLogout, buildVersion }: { onLock: () => void; onLo
             <Lock className="h-4 w-4 shrink-0" strokeWidth={1.9} aria-hidden />
             Bloquear pantalla
           </button>
+          {getDesktop() ? (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                void getDesktop()?.openPrinterSettings();
+              }}
+              className="pf-menu-item flex min-h-10 w-full items-center gap-2.5 rounded-md px-2.5 text-sm"
+            >
+              <Printer className="h-4 w-4 shrink-0" strokeWidth={1.9} aria-hidden />
+              Impresoras de esta PC
+            </button>
+          ) : null}
           <button
             type="button"
             role="menuitem"

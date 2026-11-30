@@ -595,7 +595,8 @@ body {
   body * {
     visibility: hidden !important;
   }
-  #ticket, #ticket * {
+  #ticket, #ticket *,
+  .pf-print-root-comprobante, .pf-print-root-comprobante * {
     visibility: visible !important;
   }
   #ticket {
@@ -622,8 +623,12 @@ body {
   #ticket tr, #ticket p, #ticket div {
     break-inside: avoid;
   }
+  /* Factura en carta (SaleComprobantePage pone su propio @page tamaño carta). */
   .pf-print-root-comprobante {
-    break-inside: avoid;
+    position: absolute !important;
+    inset: 0 0 auto 0 !important;
+    width: 100% !important;
+    padding: 0 !important;
   }
 }
 

@@ -7,6 +7,7 @@ import { Button, Card } from "../components/ui";
 import { formatDate, formatMoney } from "../lib/format";
 import type { OrganizationFull } from "./CompanyInfoPage";
 import type { Sale } from "../types";
+import { desktopPrintUrl, getDesktop, markPrintReady } from "../lib/desktop";
 
 type TicketCfg = {
   headerLine?: string;
@@ -38,6 +39,8 @@ export function SaleComprobantePage() {
   const [ticket, setTicket] = useState<TicketCfg>({});
   const [comp, setComp] = useState<ComprobanteCfg>({});
   const [pdfBusy, setPdfBusy] = useState(false);
+  const [metaLoaded, setMetaLoaded] = useState(0);
+  const ready = Boolean(sale) && metaLoaded >= 2;
 
   useEffect(() => {
     if (!token || !id) return;
@@ -48,7 +51,8 @@ export function SaleComprobantePage() {
     if (!token) return;
     apiFetch<OrganizationFull>("/api/organizations/current", { token })
       .then(setOrg)
-      .catch(() => setOrg(null));
+      .catch(() => setOrg(null))
+      .finally(() => setMetaLoaded((n) => n + 1));
     apiFetch<{ invoice: Record<string, unknown> }>("/api/settings", { token })
       .then((s) => {
         const inv = s.invoice ?? {};
@@ -58,11 +62,31 @@ export function SaleComprobantePage() {
       .catch(() => {
         setTicket({});
         setComp({});
-      });
+      })
+      .finally(() => setMetaLoaded((n) => n + 1));
   }, [token]);
 
+  // Esta página se imprime en carta: su @page va después del de 80 mm del ticket y lo reemplaza.
+  useEffect(() => {
+    const style = document.createElement("style");
+    style.textContent = "@media print { @page { size: letter; margin: 12mm; } }";
+    document.head.appendChild(style);
+    return () => style.remove();
+  }, []);
+
+  // La app de escritorio espera esta señal antes de imprimir en segundo plano.
+  useEffect(() => {
+    if (!ready) return;
+    const raf = window.requestAnimationFrame(() => window.requestAnimationFrame(() => markPrintReady(true)));
+    return () => {
+      cancelAnimationFrame(raf);
+      markPrintReady(false);
+    };
+  }, [ready]);
+
   function printDoc() {
-    window.print();
+    if (getDesktop()) void desktopPrintUrl(window.location.pathname, "carta").then((ok) => !ok && window.print());
+    else window.print();
   }
 
   async function downloadServerPdf() {
