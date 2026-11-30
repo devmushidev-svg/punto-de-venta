@@ -66,6 +66,34 @@ const LANG_OPTIONS = [
   { code: "en", label: "English" },
 ] as const;
 
+/**
+ * Achica el logo en el navegador antes de subirlo (máx. 600×300 px).
+ * Así una foto de celular de varios MB queda en unas decenas de KB. PNG para
+ * conservar el fondo transparente; si aun así pesa mucho, JPEG con fondo blanco.
+ */
+async function shrinkLogo(file: File): Promise<Blob> {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 600 / bitmap.width, 300 / bitmap.height);
+  const w = Math.max(1, Math.round(bitmap.width * scale));
+  const h = Math.max(1, Math.round(bitmap.height * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("No se pudo preparar la imagen");
+  ctx.drawImage(bitmap, 0, 0, w, h);
+  const toBlob = (type: string, quality?: number) =>
+    new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("No se pudo preparar la imagen"))), type, quality),
+    );
+  const png = await toBlob("image/png");
+  if (png.size <= 150 * 1024) return png;
+  ctx.globalCompositeOperation = "destination-over";
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, w, h);
+  return toBlob("image/jpeg", 0.85);
+}
+
 function logoPreviewSrc(url: string | null | undefined): string {
   const u = (url ?? "").trim();
   if (!u) return "";
@@ -131,8 +159,10 @@ export function CompanyInfoPage() {
     setMsg("");
     setLogoUploading(true);
     try {
+      if (!file.type.startsWith("image/")) throw new Error("Elija una imagen (PNG, JPEG o WebP)");
       const fd = new FormData();
-      fd.append("file", file);
+      const small = await shrinkLogo(file);
+      fd.append("file", small, small.type === "image/png" ? "logo.png" : "logo.jpg");
       const data = await apiFetch<{ logoUrl?: string | null }>("/api/org/logo", { method: "POST", body: fd, token });
       if (data.logoUrl != null) setForm((f) => ({ ...f, logoUrl: data.logoUrl ?? null }));
       setMsg("Logo subido correctamente.");
@@ -141,6 +171,23 @@ export function CompanyInfoPage() {
       setForm(mergeOrg(updated as OrganizationFull));
     } catch (e) {
       setErr(e instanceof Error ? e.message : "No se pudo subir el logo");
+    } finally {
+      setLogoUploading(false);
+    }
+  }
+
+  async function removeLogo() {
+    if (!token || !admin) return;
+    setErr("");
+    setMsg("");
+    setLogoUploading(true);
+    try {
+      await apiFetch("/api/organizations/current", { method: "PATCH", body: JSON.stringify({ logoUrl: "" }), token });
+      setForm((f) => ({ ...f, logoUrl: null }));
+      setMsg("Logo quitado.");
+      await refreshMe();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "No se pudo quitar el logo");
     } finally {
       setLogoUploading(false);
     }
@@ -238,32 +285,45 @@ export function CompanyInfoPage() {
                     onChange={(e) => setForm((f) => ({ ...f, slogan: e.target.value }))}
                   />
                 </Field>
-                <Field label="Tipo de registro">
-                  <Select
-                    value={form.taxIdType ?? "RTN"}
-                    disabled={ro}
-                    onChange={(e) => setForm((f) => ({ ...f, taxIdType: e.target.value }))}
-                  >
-                    {TAX_ID_TYPES.map((t) => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                <Field label="Número">
+                {/* Datos fiscales aparte: antes "Número" junto a "Teléfono" se confundía con el celular. */}
+                <div className="sm:col-span-2 rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface p-3">
+                  <p className="mb-2 text-xs font-semibold text-pf-text-secondary">Datos fiscales (salen en las facturas)</p>
+                  <div className="grid gap-3 sm:grid-cols-[96px_1fr]">
+                    <Field label="Tipo">
+                      <Select
+                        value={form.taxIdType ?? "RTN"}
+                        disabled={ro}
+                        onChange={(e) => setForm((f) => ({ ...f, taxIdType: e.target.value }))}
+                      >
+                        {TAX_ID_TYPES.map((t) => (
+                          <option key={t} value={t}>
+                            {t}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                    <Field label={(form.taxIdType ?? "RTN") === "RTN" ? "RTN de la empresa" : `Número de ${form.taxIdType === "Otro" ? "registro" : form.taxIdType}`}>
+                      <Input
+                        value={form.taxId ?? ""}
+                        disabled={ro}
+                        inputMode={(form.taxIdType ?? "RTN") === "RTN" ? "numeric" : undefined}
+                        onChange={(e) => setForm((f) => ({ ...f, taxId: e.target.value }))}
+                        placeholder={(form.taxIdType ?? "RTN") === "RTN" ? "Ej. 08011990123456" : ""}
+                      />
+                    </Field>
+                    {(form.taxIdType ?? "RTN") === "RTN" ? (
+                      <p className="text-xs text-pf-muted sm:col-start-2 -mt-2">14 dígitos, sin guiones. No es el teléfono.</p>
+                    ) : null}
+                  </div>
+                </div>
+                <p className="sm:col-span-2 -mb-1 mt-1 text-xs font-semibold text-pf-text-secondary">Contacto</p>
+                <Field label="Teléfono o celular">
                   <Input
-                    value={form.taxId ?? ""}
-                    disabled={ro}
-                    onChange={(e) => setForm((f) => ({ ...f, taxId: e.target.value }))}
-                    placeholder="0801…"
-                  />
-                </Field>
-                <Field label="Teléfono">
-                  <Input
+                    type="tel"
                     value={form.phone ?? ""}
                     disabled={ro}
                     onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
+                    placeholder="Ej. 9999-9999"
                   />
                 </Field>
                 <Field label="Correo electrónico">
@@ -336,7 +396,7 @@ export function CompanyInfoPage() {
             <section>
               <h2 className="text-sm font-semibold text-pf-muted mb-3">Logo</h2>
               <p className="text-xs text-pf-muted mb-2">
-                Puede subir PNG, JPEG o WebP (se guarda en el servidor) o pegar una URL pública.
+                PNG, JPEG o WebP. Se ajusta de tamaño solo; queda mejor con fondo transparente. Sale en el comprobante y en el PDF.
               </p>
               {admin ? (
                 <Field label="Subir imagen" className="mb-3">
@@ -349,14 +409,17 @@ export function CompanyInfoPage() {
                   />
                 </Field>
               ) : null}
-              <Field label="URL del logo (opcional)">
-                <Input
-                  value={form.logoUrl ?? ""}
-                  disabled={ro}
-                  onChange={(e) => setForm((f) => ({ ...f, logoUrl: e.target.value }))}
-                  placeholder="https://… o ruta /uploads/…"
-                />
-              </Field>
+              {/* Un logo subido se guarda incrustado (data:image…): no tiene sentido mostrar ese texto. */}
+              {form.logoUrl?.startsWith("data:") ? null : (
+                <Field label="O pegue la dirección web de una imagen (opcional)">
+                  <Input
+                    value={form.logoUrl ?? ""}
+                    disabled={ro}
+                    onChange={(e) => setForm((f) => ({ ...f, logoUrl: e.target.value }))}
+                    placeholder="https://…"
+                  />
+                </Field>
+              )}
               <div className="mt-3 flex min-h-[120px] items-center justify-center rounded-[var(--radius-pf)] border-2 border-dashed border-pf-border bg-pf-surface p-4">
                 {form.logoUrl ? (
                   <img
@@ -368,6 +431,11 @@ export function CompanyInfoPage() {
                   <span className="text-sm text-pf-muted">Vista previa del logo</span>
                 )}
               </div>
+              {admin && form.logoUrl ? (
+                <Button type="button" variant="ghost" className="mt-2 text-sm" disabled={logoUploading} onClick={() => void removeLogo()}>
+                  Quitar logo
+                </Button>
+              ) : null}
             </section>
 
             <section className="rounded-2xl border border-pf-warning-soft/40 bg-pf-primary-soft p-4 shadow-md">

@@ -112,6 +112,7 @@ function splitTaxIncluded(gross: number, taxPercent: number): { net: number; tax
 }
 
 const LOGO_UPLOAD_DIR = join(process.cwd(), "uploads", "logos");
+const MAX_LOGO_BYTES = 600 * 1024;
 
 function isValidProductType(pt: string): pt is (typeof PRODUCT_TYPES)[number] {
   return (PRODUCT_TYPES as readonly string[]).includes(pt);
@@ -905,16 +906,14 @@ api.post("/org/logo", requireAdmin, async (c) => {
   }
   const blob = file as Blob;
   const type = blob.type || "";
-  const ext =
-    type === "image/png" ? "png" : type === "image/jpeg" || type === "image/jpg" ? "jpg" : type === "image/webp" ? "webp" : null;
-  if (!ext) return c.json({ error: "Use imagen PNG, JPEG o WebP" }, 400);
-  // ponytail: logo en disco local. En la nube no persiste tras redeploy; subir al bucket Supabase punto-flow si molesta.
-  await mkdir(LOGO_UPLOAD_DIR, { recursive: true });
+  const mime = type === "image/png" ? "image/png" : type === "image/jpeg" || type === "image/jpg" ? "image/jpeg" : null;
+  if (!mime) return c.json({ error: "Use una imagen PNG o JPEG" }, 400);
   const buf = Buffer.from(await blob.arrayBuffer());
-  const filename = `${jwt.orgId}.${ext}`;
-  await writeFile(join(LOGO_UPLOAD_DIR, filename), buf);
-  const base = process.env.API_PUBLIC_URL?.replace(/\/$/, "") ?? "";
-  const logoUrl = base ? `${base}/uploads/logos/${filename}` : `/uploads/logos/${filename}`;
+  // La pantalla lo achica antes de subirlo; esto es solo el tope.
+  if (buf.length > MAX_LOGO_BYTES) return c.json({ error: "El logo es muy pesado (máximo 600 KB)" }, 400);
+  // Se guarda incrustado en la base: Vercel no tiene disco donde escribir archivos
+  // (antes daba "Error interno del servidor"). El PDF del comprobante ya lee data:image.
+  const logoUrl = `data:${mime};base64,${buf.toString("base64")}`;
   const org = await prisma.organization.update({ where: { id: jwt.orgId }, data: { logoUrl } });
   return c.json({ logoUrl: org.logoUrl });
 });
