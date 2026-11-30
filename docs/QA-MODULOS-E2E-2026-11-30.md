@@ -34,3 +34,27 @@ Caja (apertura, movimientos, validaciones, cierre con diferencia), clientes, cue
 ## No cubierto
 
 Impresión física, importación desde Excel, restaurar respaldos (solo se probó exportar), subir logo, ventas sin conexión, instalación local de Windows y uso simultáneo de varios usuarios (Codex lo probó el 29/11).
+
+## Segunda ronda: pruebas en pantalla (madrugada del 30/11)
+
+Flujos de dinero operados en el navegador sobre PostgreSQL 16 con datos demo: venta táctil (tarjeta, crédito, kit, granel, tarifa 2), nueva venta (contado y crédito), lista de ventas (filtros y búsqueda), productos (alta, duplicado, edición, búsqueda por barras), caja (movimientos, diario digital), abonos de clientes y a proveedores, compra a crédito, cotización y preventa convertidas en venta, ticket y comprobante en carta.
+
+### Errores encontrados y corregidos
+
+| # | Pantalla | Error | Gravedad | Arreglo |
+|---|---|---|---|---|
+| 5 | Venta táctil, crédito | El abono escrito en "Cantidad" al cobrar se ignoraba: la pantalla mostraba el saldo con el abono, pero la venta se guardaba con pagado L 0. El cliente quedaba debiendo de más y sobraba efectivo en caja. | Alta | En crédito, lo escrito al cobrar se usa como abono si no se puso en los datos de la venta. |
+| 6 | Nueva venta y venta táctil | Se podía vender a crédito a "Consumidor final", el cliente genérico: la deuda quedaba a nombre de nadie. | Alta | La API rechaza el crédito a Consumidor final con un mensaje claro. El contado sigue igual. |
+| 7 | Lista de ventas, reportes de ventas, diario de caja por fecha | Las fechas se filtraban en hora universal: toda venta hecha después de las 6 p. m. aparecía en el día siguiente y no en el suyo. | Alta | Los filtros usan el día calendario de Honduras. Prueba automática incluida. |
+| 8 | Caja | El aviso de efectivo insuficiente decía "hay 1121.00". | Baja | Ahora dice "hay L 1,121.00". |
+
+### Verificado correcto en pantalla
+
+Tarifa 2 aplicada; kit descuenta 0.25 lb de café y 1 leche; granel descuenta 1.5 lb; vencimiento a 15 días; nueva venta bloquea pago insuficiente y calcula cambio; búsqueda por folio y filtros por cliente y términos; alta de producto, SKU duplicado rechazado, precio negativo bloqueado, cambio de existencia con movimiento de ajuste; efectivo esperado y diario cuadran con fondo, ventas, abonos y retiros; retiro mayor al efectivo bloqueado con aviso visible; abono de cliente y pago a proveedor con sobrepago rechazado; cotización y preventa convertidas descuentan inventario; ticket y comprobante con totales, ISV, saldo y vencimiento correctos.
+
+### Observaciones nuevas sin corregir
+
+- **Venta táctil con tarjeta**: el cobro pide "Cantidad" y muestra saldo, aunque con tarjeta se cobra el total exacto (se puede confirmar sin escribir nada).
+- **Venta táctil a granel**: la cantidad solo cambia de 0.1 en 0.1 con los botones; 1.5 lb son cinco toques.
+- **Cuentas por pagar**: una compra sin referencia muestra un código interno en la columna de referencia.
+- **Convertir cotización o preventa**: no pide monto recibido ni calcula cambio (asume pago exacto).

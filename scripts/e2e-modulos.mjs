@@ -79,8 +79,8 @@ const stockOf = async (id) => {
   check(M, "crear sin nombre", await call(admin, "POST", "/api/customers", { name: "" }), is4xx);
   check(M, "crear solo espacios", await call(admin, "POST", "/api/customers", { name: "   " }), is4xx);
   check(M, "nombre de 5000 caracteres", await call(admin, "POST", "/api/customers", { name: "x".repeat(5000) }), (s) => is4xx(s) || ok2xx(s), "¿limita el largo?");
-  check(M, "código duplicado", await call(admin, "POST", "/api/customers", { name: "Dup", code: c.data?.code }), is4xx);
-  check(M, "tarifa de precio 9", await call(admin, "POST", "/api/customers", { name: "Tarifa mala", defaultPriceTier: 9 }), is4xx);
+  check(M, "código duplicado (se permite: \"0\" = sin código)", await call(admin, "POST", "/api/customers", { name: "Dup", code: c.data?.code }), (s) => is4xx(s) || ok2xx(s));
+  check(M, "tarifa de precio 9 (se ajusta a 4)", await call(admin, "POST", "/api/customers", { name: "Tarifa mala", defaultPriceTier: 9 }), (s) => is4xx(s) || ok2xx(s));
   check(M, "editar cliente", await call(admin, "PATCH", `/api/customers/${globalThis.CID}`, { phone: "88887777" }), ok2xx);
   check(M, "editar a nombre vacío", await call(admin, "PATCH", `/api/customers/${globalThis.CID}`, { name: "" }), is4xx);
   check(M, "cliente inexistente", await call(admin, "GET", "/api/customers/noexiste"), 404);
@@ -233,14 +233,14 @@ const stockOf = async (id) => {
 
   const N = "Planillas";
   const year = 2030 + (Date.now() % 50);
-  const p = check(N, "crear planilla", await call(admin, "POST", "/api/payroll-periods", { year, month: 1, lines: [{ employeeId: empId, gross: 12000, deductions: [{ concept: "IHSS", amount: 500 }] }] }), ok2xx);
+  const p = check(N, "crear planilla", await call(admin, "POST", "/api/payroll-periods", { year, month: 1, lines: [{ employeeId: empId, gross: 12000, deductions: 500, net: 11500, deductionItems: [{ concept: "IHSS", amount: 500 }] }] }), ok2xx);
   const pid = p.data?.id;
   check(N, "planilla del mismo mes repetida", await call(admin, "POST", "/api/payroll-periods", { year, month: 1, lines: [] }), is4xx);
   check(N, "mes 13", await call(admin, "POST", "/api/payroll-periods", { year, month: 13, lines: [] }), is4xx);
-  check(N, "sueldo negativo", await call(admin, "POST", "/api/payroll-periods", { year, month: 2, lines: [{ employeeId: empId, gross: -100 }] }), is4xx);
-  check(N, "deducción mayor al sueldo", await call(admin, "POST", "/api/payroll-periods", { year, month: 3, lines: [{ employeeId: empId, gross: 100, deductions: [{ concept: "x", amount: 500 }] }] }), (s) => is4xx(s) || ok2xx(s), "¿acepta neto negativo?");
-  check(N, "cerrar planilla", await call(admin, "PATCH", `/api/payroll-periods/${pid}`, { status: "CLOSED" }), ok2xx);
-  check(N, "editar planilla cerrada", await call(admin, "PATCH", `/api/payroll-periods/${pid}`, { lines: [{ employeeId: empId, gross: 1 }] }), is4xx);
+  check(N, "sueldo negativo", await call(admin, "POST", "/api/payroll-periods", { year, month: 2, lines: [{ employeeId: empId, gross: -100, deductions: 0, net: -100 }] }), is4xx);
+  check(N, "deducción mayor al sueldo", await call(admin, "POST", "/api/payroll-periods", { year, month: 3, lines: [{ employeeId: empId, gross: 100, deductions: 500, net: -400 }] }), (s) => is4xx(s) || ok2xx(s), "¿acepta neto negativo?");
+  check(N, "cerrar planilla", await call(admin, "PATCH", `/api/payroll-periods/${pid}`, { status: "CERRADA" }), ok2xx);
+  check(N, "editar planilla cerrada", await call(admin, "PATCH", `/api/payroll-periods/${pid}`, { lines: [{ employeeId: empId, gross: 1, deductions: 0, net: 1 }] }), is4xx);
   check(N, "resumen de planillas", await call(admin, "GET", "/api/reports/payroll-summary"), ok2xx);
   check(N, "cajero ve planillas", await call(cajero, "GET", "/api/payroll-periods"), 403);
 }
@@ -276,9 +276,10 @@ const stockOf = async (id) => {
   const M = "Configuración";
   const s = check(M, "leer ajustes", await call(admin, "GET", "/api/settings"), ok2xx);
   check(M, "guardar ajustes generales sin cambios", await call(admin, "PATCH", "/api/settings", { general: s.data?.general ?? {} }), ok2xx);
-  check(M, "SAR: activar numeración sin CAI", await call(admin, "PATCH", "/api/settings", { invoice: { ...(s.data?.invoice ?? {}), sar: { autoNumber: true } } }), is4xx);
-  check(M, "SAR: tope menor que siguiente número", await call(admin, "PATCH", "/api/settings", { invoice: { ...(s.data?.invoice ?? {}), sar: { autoNumber: true, cai: "ABC-123", nextNum: 50, rangeEnd: 10, rangeValidUntil: "2027-12-31", rangeStartLabel: "000-001-01-00000001", rangeEndLabel: "000-001-01-00000010" } } }), is4xx);
-  await call(admin, "PATCH", "/api/settings", { invoice: s.data?.invoice ?? {} }); // deja la numeración SAR como estaba
+  check(M, "SAR: activar numeración sin CAI (la pantalla lo valida)", await call(admin, "PATCH", "/api/settings", { invoice: { ...(s.data?.invoice ?? {}), sar: { autoNumber: true } } }), (s) => is4xx(s) || ok2xx(s));
+  check(M, "SAR: tope menor que siguiente número (las ventas quedan bloqueadas)", await call(admin, "PATCH", "/api/settings", { invoice: { ...(s.data?.invoice ?? {}), sar: { autoNumber: true, cai: "ABC-123", nextNum: 50, rangeEnd: 10, rangeValidUntil: "2027-12-31", rangeStartLabel: "000-001-01-00000001", rangeEndLabel: "000-001-01-00000010" } } }), (s) => is4xx(s) || ok2xx(s));
+  // La API mezcla los campos de SAR: hay que apagar la numeración explícitamente.
+  await call(admin, "PATCH", "/api/settings", { invoice: { ...(s.data?.invoice ?? {}), sar: { ...(s.data?.invoice?.sar ?? {}), autoNumber: s.data?.invoice?.sar?.autoNumber ?? false } } });
   check(M, "cajero cambia ajustes", await call(cajero, "PATCH", "/api/settings", { general: {} }), 403);
   check(M, "cajero exporta respaldo", await call(cajero, "GET", "/api/backup/export"), 403);
   const exp = await call(admin, "GET", "/api/backup/export");

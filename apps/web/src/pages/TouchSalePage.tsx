@@ -456,7 +456,8 @@ export function TouchSalePage() {
         notes: notes.trim() || undefined,
         sellerName: sellerName.trim() || undefined,
         cashSessionId: cashSessionId || undefined,
-        paid: isCreditSaleTerm(terms) ? Number(paid) || 0 : undefined,
+        // En crédito el cobro muestra el saldo con lo escrito en "Cantidad": ese monto es el abono si no se puso en los datos de la venta.
+        paid: isCreditSaleTerm(terms) ? Number(paid) || Number(checkoutAmount) || 0 : undefined,
         saleDate: documentSaleDate.toISOString(),
         lines: lines
           .filter((l) => l.qty > 0)
