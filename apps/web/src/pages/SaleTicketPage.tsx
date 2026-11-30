@@ -5,6 +5,7 @@ import { useAuth } from "../auth/AuthContext";
 import { Button, Card } from "../components/ui";
 import { formatDate, formatMoney } from "../lib/format";
 import { PF_TICKET_PRINT_DONE } from "../lib/ticketPrint";
+import { desktopPrintUrl, getDesktop, markPrintReady } from "../lib/desktop";
 import { formatCalendarDate } from "../lib/dateOnly";
 import type { Sale } from "../types";
 import type { OrganizationFull } from "./CompanyInfoPage";
@@ -66,6 +67,9 @@ export function SaleTicketPage() {
   const [ticket, setTicket] = useState<TicketCfg>({});
   const [sar, setSar] = useState<SarCfg>({});
   const [company, setCompany] = useState<OrganizationFull | null>(null);
+  /** Empresa y ajustes (encabezado, SAR) ya respondieron: sin esto el ticket saldría sin encabezado. */
+  const [metaLoaded, setMetaLoaded] = useState(0);
+  const ready = Boolean(sale) && metaLoaded >= 2;
 
   useEffect(() => {
     if (!token || !id) return;
@@ -74,7 +78,10 @@ export function SaleTicketPage() {
 
   useEffect(() => {
     if (!token) return;
-    apiFetch<OrganizationFull>("/api/organizations/current", { token }).then(setCompany).catch(() => setCompany(null));
+    apiFetch<OrganizationFull>("/api/organizations/current", { token })
+      .then(setCompany)
+      .catch(() => setCompany(null))
+      .finally(() => setMetaLoaded((n) => n + 1));
     apiFetch<{ invoice: { ticket?: TicketCfg; sar?: SarCfg } }>("/api/settings", { token })
       .then((s) => {
         setTicket(s.invoice?.ticket ?? {});
@@ -83,11 +90,22 @@ export function SaleTicketPage() {
       .catch(() => {
         setTicket({});
         setSar({});
-      });
+      })
+      .finally(() => setMetaLoaded((n) => n + 1));
   }, [token]);
 
+  // La app de escritorio espera esta señal antes de imprimir en segundo plano.
   useEffect(() => {
-    if (!sale) return;
+    if (!ready) return;
+    const raf = window.requestAnimationFrame(() => window.requestAnimationFrame(() => markPrintReady(true)));
+    return () => {
+      cancelAnimationFrame(raf);
+      markPrintReady(false);
+    };
+  }, [ready]);
+
+  useEffect(() => {
+    if (!ready) return;
     const params = new URLSearchParams(location.search);
     if (params.get("print") !== "1") return;
     const embed = params.get("embed") === "1";
@@ -109,7 +127,8 @@ export function SaleTicketPage() {
             { once: true },
           );
         }
-        window.print();
+        if (getDesktop()) void desktopPrintUrl(location.pathname, "ticket").then((ok) => !ok && window.print());
+        else window.print();
         params.delete("print");
         const qs = params.toString();
         const path = qs ? `${location.pathname}?${qs}` : location.pathname;
@@ -120,10 +139,11 @@ export function SaleTicketPage() {
       cancelled = true;
       cancelAnimationFrame(outer);
     };
-  }, [sale, location.pathname, location.search]);
+  }, [ready, location.pathname, location.search]);
 
   function printTicket() {
-    window.print();
+    if (getDesktop()) void desktopPrintUrl(location.pathname, "ticket").then((ok) => !ok && window.print());
+    else window.print();
   }
 
   const isEmbed = new URLSearchParams(location.search).get("embed") === "1";

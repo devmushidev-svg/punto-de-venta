@@ -7,6 +7,7 @@ import { Button, Card, Field, Input, Select } from "../components/ui";
 import { formatMoney } from "../lib/format";
 import { resolveProductUnitPrice } from "../lib/volumePrice";
 import type { Customer, Product } from "../types";
+import { getDesktop } from "../lib/desktop";
 
 type Line = {
   productId: string;
@@ -47,13 +48,24 @@ function printKitchenOrder(opts: { docLabel: string; serviceLabel: string; lines
   const refBlock = opts.serviceLabel.trim()
     ? `<p><strong>Mesa / ref.:</strong> ${escapeKitchenHtml(opts.serviceLabel.trim())}</p>`
     : "";
-  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"/><title>Orden</title>
+  const body = `<!DOCTYPE html><html><head><meta charset="utf-8"/><title>Orden</title>
 <style>body{font-family:system-ui,sans-serif;padding:12px} table{border-collapse:collapse;width:100%} td,th{border:1px solid #ccc;padding:6px}</style></head>
-<body><h2>Orden cocina / preparación</h2><p>${escapeKitchenHtml(opts.docLabel)}</p>${refBlock}<table><thead><tr><th>Producto</th><th>Cant.</th></tr></thead><tbody>${rowsHtml}</tbody></table><script>window.onload=function(){window.print()}</script></body></html>`;
+<body><h2>Orden cocina / preparación</h2><p>${escapeKitchenHtml(opts.docLabel)}</p>${refBlock}<table><thead><tr><th>Producto</th><th>Cant.</th></tr></thead><tbody>${rowsHtml}</tbody></table>`;
+  // App de escritorio: directo a la impresora de tickets, sin ventana ni diálogo.
+  const desktop = getDesktop();
+  if (desktop) {
+    void desktop.printHtml(`${body}</body></html>`, "ticket").then((r) => !r.ok && openKitchenWindow());
+    return;
+  }
+  openKitchenWindow();
+
+  function openKitchenWindow() {
+    const html = `${body}<script>window.onload=function(){window.print()}</script></body></html>`;
   const w = window.open("", "_blank");
   if (w) {
     w.document.write(html);
     w.document.close();
+  }
   }
 }
 
