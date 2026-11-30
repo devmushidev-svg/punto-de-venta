@@ -1483,6 +1483,7 @@ api.post("/customers", async (c) => {
     defaultPriceTier?: number | null;
   }>();
   if (!strOrEmpty(body.name)) return c.json({ error: "Nombre requerido" }, 400);
+  if (strOrEmpty(body.name).length > 150) return c.json({ error: "El nombre admite hasta 150 caracteres" }, 400);
   const tier =
     body.defaultPriceTier == null
       ? null
@@ -1531,6 +1532,7 @@ api.patch("/customers/:id", async (c) => {
     data[k] = body[k];
   }
   if (data.name !== undefined && !strOrEmpty(data.name)) return c.json({ error: "Nombre requerido" }, 400);
+  if (strOrEmpty(data.name).length > 150) return c.json({ error: "El nombre admite hasta 150 caracteres" }, 400);
   if (body.defaultPriceTier !== undefined) {
     const t = body.defaultPriceTier;
     if (t !== null && !Number.isFinite(Number(t))) return c.json({ error: "Lista de precios inválida" }, 400);
@@ -1563,6 +1565,7 @@ api.post("/suppliers", requireAdmin, async (c) => {
     address?: string;
   }>();
   if (!strOrEmpty(body.name)) return c.json({ error: "Nombre requerido" }, 400);
+  if (strOrEmpty(body.name).length > 150) return c.json({ error: "El nombre admite hasta 150 caracteres" }, 400);
   const s = await prisma.supplier.create({
     data: {
       organizationId: jwt.orgId,
@@ -1584,6 +1587,9 @@ api.patch("/suppliers/:id", requireAdmin, async (c) => {
   for (const k of ["name", "phone", "email", "taxId", "address"]) {
     if (body[k] !== undefined) data[k] = body[k];
   }
+  if (data.name !== undefined && !strOrEmpty(data.name)) return c.json({ error: "Nombre requerido" }, 400);
+  if (strOrEmpty(data.name).length > 150) return c.json({ error: "El nombre admite hasta 150 caracteres" }, 400);
+  if (data.name !== undefined) data.name = strOrEmpty(data.name);
   const r = await prisma.supplier.updateMany({ where: { id, organizationId: jwt.orgId }, data });
   if (r.count === 0) return c.json({ error: "No encontrado" }, 404);
   return c.json(await prisma.supplier.findUnique({ where: { id } }));
@@ -1790,6 +1796,9 @@ api.post("/sales", async (c) => {
       where: { id: cid, organizationId: jwt.orgId },
     }) : null;
     if (creditRequiresCustomer && !cust) return c.json({ error: "Cliente no encontrado" }, 400);
+    if (creditRequiresCustomer && cust && /consumidor\s*final/i.test(cust.name)) {
+      return c.json({ error: "Para vender a crédito elija el cliente que va a pagar, no Consumidor final" }, 400);
+    }
     if (creditRequiresInitialPayment && !(Number(body.paid) > 0)) {
       return c.json({ error: "Esta empresa exige un abono inicial para las ventas a plazo" }, 400);
     }
@@ -1943,11 +1952,9 @@ api.get("/sales", async (c) => {
 
   if (from || to) {
     where.saleDate = {};
-    if (from) where.saleDate.gte = new Date(from);
+    if (from) where.saleDate.gte = hnDayStart(from);
     if (to) {
-      const end = new Date(to);
-      end.setHours(23, 59, 59, 999);
-      where.saleDate.lte = end;
+      where.saleDate.lte = hnDayEnd(to);
     }
   }
   if (q) {
@@ -2120,6 +2127,9 @@ api.patch("/sales/:id", requireAdmin, async (c) => {
       where: { id: cid, organizationId: jwt.orgId },
     }) : null;
     if (creditRequiresCustomerPatch && !cust) return c.json({ error: "Cliente no encontrado" }, 400);
+    if (creditRequiresCustomerPatch && cust && /consumidor\s*final/i.test(cust.name)) {
+      return c.json({ error: "Para vender a crédito elija el cliente que va a pagar, no Consumidor final" }, 400);
+    }
     if (creditRequiresInitialPaymentPatch && !(Number(body.paid) > 0)) {
       return c.json({ error: "Esta empresa exige un abono inicial para las ventas a plazo" }, 400);
     }
@@ -2808,12 +2818,21 @@ api.get("/cash-sessions/:id/diary", async (c) => {
   return c.json(payload);
 });
 
-function dayBounds(d: Date): { start: Date; end: Date } {
-  const start = new Date(d);
-  start.setHours(0, 0, 0, 0);
-  const end = new Date(d);
-  end.setHours(23, 59, 59, 999);
-  return { start, end };
+/** Día calendario de Honduras (UTC−6, sin horario de verano). Las ventas guardan el momento real: filtrar en UTC corría las de la noche al día siguiente. */
+export function hnDayStart(ymd: string): Date {
+  return /^\d{4}-\d{2}-\d{2}$/.test(ymd) ? new Date(`${ymd}T00:00:00-06:00`) : new Date(ymd);
+}
+export function hnDayEnd(ymd: string): Date {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return new Date(`${ymd}T23:59:59.999-06:00`);
+  const d = new Date(ymd);
+  d.setHours(23, 59, 59, 999);
+  return d;
+}
+
+export function dayBounds(d: Date): { start: Date; end: Date } {
+  const { year, month, day } = Object.fromEntries(cashCalendar.formatToParts(d).map(({ type, value }) => [type, value]));
+  const ymd = `${year}-${month}-${day}`;
+  return { start: hnDayStart(ymd), end: hnDayEnd(ymd) };
 }
 
 api.get("/cash-diary", async (c) => {
@@ -2955,6 +2974,14 @@ api.post("/cash-movements", async (c) => {
     where: { id: body.sessionId, organizationId: jwt.orgId, userId: jwt.sub, closedAt: null },
   });
   if (!sess) return c.json({ error: "Sesión no encontrada o cerrada" }, 404);
+  if (body.category === "RETIRO" || body.category === "GASTO") {
+    // Un retiro mayor al efectivo deja el esperado en negativo y el cierre no cuadra.
+    const { efectivoCajaSugerido } = await buildCashDiaryForSession(jwt.orgId, jwt.sub, sess, new Date());
+    if (efectivoCajaSugerido + cashMovementDelta(body.category, amt) < 0) {
+      const hay = efectivoCajaSugerido.toLocaleString("es-HN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return c.json({ error: `No hay suficiente efectivo en caja: hay L ${hay}.` }, 400);
+    }
+  }
   const row = await prisma.cashMovement.create({
     data: {
       organizationId: jwt.orgId,
@@ -3072,11 +3099,9 @@ api.get("/reports/sales-summary", requirePermission(PERMISSION_KEYS.REPORTS_VIEW
   const where: { organizationId: string; saleDate?: { gte?: Date; lte?: Date } } = { organizationId: jwt.orgId };
   if (from || to) {
     where.saleDate = {};
-    if (from) where.saleDate.gte = new Date(from);
+    if (from) where.saleDate.gte = hnDayStart(from);
     if (to) {
-      const end = new Date(to);
-      end.setHours(23, 59, 59, 999);
-      where.saleDate.lte = end;
+      where.saleDate.lte = hnDayEnd(to);
     }
   }
   const agg = await prisma.sale.aggregate({
@@ -3111,11 +3136,9 @@ api.get("/reports/top-products", requirePermission(PERMISSION_KEYS.REPORTS_VIEW)
   const saleWhere: { organizationId: string; saleDate?: { gte?: Date; lte?: Date } } = { organizationId: jwt.orgId };
   if (from || to) {
     saleWhere.saleDate = {};
-    if (from) saleWhere.saleDate.gte = new Date(from);
+    if (from) saleWhere.saleDate.gte = hnDayStart(from);
     if (to) {
-      const end = new Date(to);
-      end.setHours(23, 59, 59, 999);
-      saleWhere.saleDate.lte = end;
+      saleWhere.saleDate.lte = hnDayEnd(to);
     }
   }
   const grouped = await prisma.saleLine.groupBy({

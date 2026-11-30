@@ -424,6 +424,12 @@ export function TouchSalePage() {
       setErr("Indique una cantidad mayor que cero en al menos una línea.");
       return;
     }
+    // Igual que venta estándar: un pago al contado menor al total dejaría un faltante en caja. Vacío = pago exacto.
+    const received = Number(checkoutAmount);
+    if (!isCreditSaleTerm(terms) && terms !== "TARJETA" && checkoutAmount.trim() !== "" && received < totals.total) {
+      setErr(`Cantidad recibida insuficiente: faltan ${formatMoney(sym, totals.total - received)} para completar la factura.`);
+      return;
+    }
     setBusy(true);
     try {
       if (customerId.trim()) {
@@ -450,7 +456,8 @@ export function TouchSalePage() {
         notes: notes.trim() || undefined,
         sellerName: sellerName.trim() || undefined,
         cashSessionId: cashSessionId || undefined,
-        paid: isCreditSaleTerm(terms) ? Number(paid) || 0 : undefined,
+        // En crédito el cobro muestra el saldo con lo escrito en "Cantidad": ese monto es el abono si no se puso en los datos de la venta.
+        paid: isCreditSaleTerm(terms) ? Number(paid) || Number(checkoutAmount) || 0 : undefined,
         saleDate: documentSaleDate.toISOString(),
         lines: lines
           .filter((l) => l.qty > 0)
