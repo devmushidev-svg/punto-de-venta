@@ -7,14 +7,10 @@ import { formatDate, formatMoney } from "../lib/format";
 import { PF_TICKET_PRINT_DONE } from "../lib/ticketPrint";
 import { desktopPrintUrl, getDesktop, markPrintReady } from "../lib/desktop";
 import { formatCalendarDate } from "../lib/dateOnly";
+import { isCreditSaleTerm } from "../lib/saleTerms";
+import { DEFAULT_TICKET_SETTINGS, parseTicketSettings, type TicketSettings } from "../lib/ticketSettings";
 import type { Sale } from "../types";
 import type { OrganizationFull } from "./CompanyInfoPage";
-
-type TicketCfg = {
-  headerLine?: string;
-  footerLine?: string;
-  showTaxBreakdown?: boolean;
-};
 
 type SarCfg = { footerSar?: string; cai?: string; rangeStartLabel?: string; rangeEndLabel?: string; rangeValidUntil?: string; exemptBuyerLabels?: string[] };
 
@@ -45,7 +41,9 @@ function amountInWords(value: number): string {
   const rounded = Math.round((Number(value) + Number.EPSILON) * 100);
   const whole = Math.floor(Math.abs(rounded) / 100);
   const cents = Math.abs(rounded) % 100;
-  return `${numberWords(whole)} LEMPIRAS CON ${String(cents).padStart(2, "0")}/100`;
+  // Delante de "lempiras" se dice "un" y "veintiún", no "uno" ni "veintiuno".
+  const words = numberWords(whole).replace(/VEINTIUNO$/, "VEINTIÚN").replace(/UNO$/, "UN");
+  return `${words} LEMPIRAS CON ${String(cents).padStart(2, "0")}/100`;
 }
 
 function ticketDateTime(value: string): { date: string; time: string } {
@@ -74,7 +72,7 @@ export function SaleTicketPage() {
   const { token, organization } = useAuth();
   const sym = organization?.currencySymbol ?? "L";
   const [sale, setSale] = useState<Sale | null>(null);
-  const [ticket, setTicket] = useState<TicketCfg>({});
+  const [ticket, setTicket] = useState<TicketSettings>(DEFAULT_TICKET_SETTINGS);
   const [sar, setSar] = useState<SarCfg>({});
   const [company, setCompany] = useState<OrganizationFull | null>(null);
   /** Empresa y ajustes (encabezado, SAR) ya respondieron: sin esto el ticket saldría sin encabezado. */
@@ -92,13 +90,13 @@ export function SaleTicketPage() {
       .then(setCompany)
       .catch(() => setCompany(null))
       .finally(() => setMetaLoaded((n) => n + 1));
-    apiFetch<{ invoice: { ticket?: TicketCfg; sar?: SarCfg } }>("/api/settings", { token })
+    apiFetch<{ invoice: { ticket?: unknown; sar?: SarCfg } }>("/api/settings", { token })
       .then((s) => {
-        setTicket(s.invoice?.ticket ?? {});
+        setTicket(parseTicketSettings(s.invoice?.ticket));
         setSar(s.invoice?.sar ?? {});
       })
       .catch(() => {
-        setTicket({});
+        setTicket(DEFAULT_TICKET_SETTINGS);
         setSar({});
       })
       .finally(() => setMetaLoaded((n) => n + 1));
@@ -167,7 +165,15 @@ export function SaleTicketPage() {
   }, {} as Record<string, { base: number; tax: number }>);
   const address = [company?.address, company?.city, company?.department].filter(Boolean).join(", ");
   const rateGroup = (rate: string) => lineGroups?.[rate] ?? { base: 0, tax: 0 };
-  const plain = (n: number) => (Number(n) || 0).toLocaleString("es-HN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const plain = (n: number, decimals = 2) =>
+    (Number(n) || 0).toLocaleString("es-HN", { minimumFractionDigits: decimals, maximumFractionDigits: Math.max(decimals, 3) });
+  /** Lo rebajado en la línea (precio de lista por cantidad menos lo cobrado), con ISV incluido. */
+  const lineDiscountOf = (l: { qty: number; unitPrice: number; lineTotal: number }) =>
+    Math.max(0, (Number(l.unitPrice) || 0) * (Number(l.qty) || 0) - (Number(l.lineTotal) || 0));
+  const discountTotal = sale?.lines.reduce((acc, l) => acc + lineDiscountOf(l), 0) ?? 0;
+  const pending = sale ? Math.max(0, sale.total - sale.paid) : 0;
+  const creditSale = sale ? isCreditSaleTerm(sale.terms) : false;
+  const plainStyle = ticket.receiptStyle === "plain";
   const cai = sar.cai?.trim();
   const rangeStart = sar.rangeStartLabel?.trim();
   const rangeEnd = sar.rangeEndLabel?.trim();
@@ -218,58 +224,83 @@ export function SaleTicketPage() {
         </div>
       )}
 
-      {/* Ticket térmico al estilo de la factura que ya usaba el negocio: letra normal (cabe más por
-          línea), totales alineados a la derecha y el desglose completo del SAR. El ancho de impresión
-          lo fija index.css (68 mm, dentro de lo que imprime un rollo de 80 mm). */}
-      <Card className="pf-thermal-ticket mx-auto w-full max-w-[320px] border-pf-border bg-white px-5 py-6 text-[11px] leading-[1.3] text-black shadow-lg print:max-w-none print:border-0 print:px-0 print:py-0 print:shadow-none" id="ticket">
-        <div className="text-center">
-          {company?.logoUrl ? <img src={company.logoUrl} alt="" className="mx-auto mb-1 max-h-[22mm] max-w-[45mm] object-contain grayscale" /> : null}
-          <h1 className="text-[15px] font-bold uppercase leading-tight text-black">{company?.name ?? organization?.name ?? "MultiPOS"}</h1>
-          {company?.slogan ? <p className="uppercase">{company.slogan}</p> : null}
-          {ticket.headerLine ? <p className="whitespace-pre-line">{ticket.headerLine}</p> : null}
-          {company?.taxId ? <p>{company.taxIdType ?? "RTN"}: {company.taxId}</p> : null}
-          {company?.phone ? <p>TEL: {company.phone}</p> : null}
-          {address ? <p className="uppercase">{address}</p> : null}
+      {/* Ticket térmico con los mismos datos y el mismo orden que la factura que el negocio ya
+          usaba en su sistema anterior; Configuración > Factura y ticket decide qué partes salen.
+          El ancho de impresión lo fija index.css (68 mm, dentro de lo que imprime un rollo de 80 mm). */}
+      <Card
+        className={`pf-thermal-ticket mx-auto w-full max-w-[320px] border-pf-border bg-white px-5 py-6 leading-[1.3] text-black shadow-lg print:max-w-none print:border-0 print:px-0 print:py-0 print:shadow-none ${
+          plainStyle ? "pf-ticket-plain font-mono text-[10.5px]" : "text-[11px]"
+        }`}
+        id="ticket"
+      >
+        <div className="text-center uppercase">
+          {!plainStyle && company?.logoUrl ? <img src={company.logoUrl} alt="" className="mx-auto mb-1 max-h-[22mm] max-w-[45mm] object-contain grayscale" /> : null}
+          <h1 className={`${plainStyle ? "text-[12px]" : "text-[14px]"} font-bold leading-tight text-black`}>{company?.name ?? organization?.name ?? "MultiPOS"}</h1>
+          {company?.slogan ? <p>{company.slogan}</p> : null}
+          {address ? <p>{address}</p> : null}
           {company?.email ? <p>{company.email}</p> : null}
+          {company?.phone ? <p>TEL {company.phone}</p> : null}
+          {company?.taxId ? <p>{company.taxIdType ?? "RTN"} {company.taxId}</p> : null}
+          {ticket.headerLine.trim() ? <p className="mt-1 whitespace-pre-line">{ticket.headerLine}</p> : null}
         </div>
-        <div className="mt-2 flex items-start justify-between gap-2 font-bold">
-          <div>
-            <p>FACTURA</p>
-            <p>{sale.invoiceNumber ?? sale.id.slice(0, 8)}</p>
+
+        <div className="mt-3 text-center font-bold uppercase">
+          <p>{ticket.title.trim() || "FACTURA"}</p>
+          <p>{sale.invoiceNumber ?? sale.id.slice(0, 8)}</p>
+        </div>
+        <div className="mt-2 flex justify-between gap-2">
+          <span>FECHA: {saleDateTime?.date}</span>
+          {ticket.showTermsTimeStatus ? <span>HORA: {saleDateTime?.time}</span> : null}
+        </div>
+
+        {ticket.showPeople ? (
+          <div className="mt-1 border-y border-dashed border-black py-1.5 text-center uppercase">
+            <p className="font-bold">{sale.customer?.name ?? "Consumidor final"}</p>
+            {sale.customer?.taxId?.trim() ? <p>RTN: {sale.customer.taxId.trim()}</p> : null}
           </div>
-          <div className="text-right">
-            <p>FECHA</p>
-            <p>{saleDateTime?.date} {saleDateTime?.time}</p>
+        ) : (
+          <div className="mt-1 border-t border-dashed border-black" />
+        )}
+
+        {ticket.showPeople || ticket.showTermsTimeStatus ? (
+          <div className="mt-2 uppercase">
+            {ticket.showPeople && sale.sellerName ? <p>VENDEDOR: {sale.sellerName}</p> : null}
+            {ticket.showPeople && sale.user ? <p>CAJERO: {sale.user.displayName || sale.user.username}</p> : null}
+            {ticket.showTermsTimeStatus ? (
+              <>
+                <p>TÉRMINOS: {sale.terms}</p>
+                <p>ESTADO: {pending > 0.005 ? "PENDIENTE" : "PAGADA"}</p>
+              </>
+            ) : null}
           </div>
+        ) : null}
+
+        <div className="mt-2 flex justify-between gap-2 border-b-[3px] border-double border-black pb-0.5">
+          <span>CANT/PRECIO/DESCRIPCIÓN</span>
+          <span>TOTAL</span>
         </div>
-        <p className="mt-2 text-center font-bold uppercase">CLIENTE: {sale.customer?.name ?? "Consumidor final"}</p>
-        <div className="mt-1 uppercase">
-          {sale.customer?.taxId?.trim() ? <p>RTN: {sale.customer.taxId.trim()}</p> : null}
-          {sale.user ? <p>CAJERO: {sale.user.displayName || sale.user.username}</p> : null}
-          {sale.sellerName ? <p>VENDEDOR: {sale.sellerName}</p> : null}
-          <p>TÉRMINOS: {sale.terms}</p>
-          <p>ESTADO: {sale.total - sale.paid <= 0.005 ? "PAGADA" : "PENDIENTE"}</p>
+        <div className="py-1">
+          {sale.lines.map((l) => {
+            const lineDiscount = lineDiscountOf(l);
+            return (
+              <div key={l.id} className="py-0.5">
+                <div className="flex justify-between gap-2">
+                  <span className="min-w-0 uppercase [overflow-wrap:anywhere]">
+                    {plain(l.qty, 0)} X {plain(l.unitPrice)} {ticket.showProductCode && l.product.sku ? `${l.product.sku} ` : ""}
+                    {l.product.name}
+                  </span>
+                  <span className="shrink-0 tabular-nums">{plain(l.lineTotal)}</span>
+                </div>
+                {ticket.showDiscounts && lineDiscount > 0.005 ? <TotalRow label="DESC. Y REBAJA" value={plain(lineDiscount)} /> : null}
+              </div>
+            );
+          })}
         </div>
-        <table className="mt-2 w-full">
-          <thead>
-            <tr className="border-y border-black text-left">
-              <th className="py-0.5 pr-1 font-bold">CANTIDAD / PRECIO / DESCRIPCIÓN</th>
-              <th className="py-0.5 text-right font-bold">TOTAL</th>
-            </tr>
-          </thead>
-          <tbody>
-            {sale.lines.map((l) => (
-              <tr key={l.id} className="align-bottom">
-                <td className="py-0.5 pr-1 uppercase">{l.qty} X {plain(l.unitPrice)} {l.product.name}</td>
-                <td className="whitespace-nowrap py-0.5 text-right">{plain(l.lineTotal)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <div className="mt-1 border-t border-black pt-1">
-          <TotalRow label="DESCUENTOS Y REBAJAS" value={formatMoney(sym, sale.discount ?? 0)} />
+
+        <div className="border-t-[3px] border-double border-black pt-1">
+          {ticket.showDiscounts ? <TotalRow label="DESCUENTOS Y REBAJAS" value={formatMoney(sym, discountTotal)} /> : null}
           <TotalRow label="SUBTOTAL" value={formatMoney(sym, sale.subtotal)} />
-          {ticket.showTaxBreakdown !== false ? (
+          {ticket.showTaxBreakdown ? (
             <>
               <TotalRow label="IMPORTE EXENTO" value={formatMoney(sym, rateGroup("0").base)} />
               <TotalRow label="IMPORTE EXONERADO" value={formatMoney(sym, 0)} />
@@ -278,31 +309,62 @@ export function SaleTicketPage() {
               <TotalRow label="ISV 15%" value={formatMoney(sym, rateGroup("15").tax)} />
               <TotalRow label="ISV 18%" value={formatMoney(sym, rateGroup("18").tax)} />
             </>
-          ) : null}
-          <TotalRow label="TOTAL A PAGAR" value={formatMoney(sym, sale.total)} strong />
-          <p className="pt-1 text-center uppercase">{amountInWords(sale.total)}</p>
-          <TotalRow label={sale.terms === "CREDITO" ? "ABONADO" : "PAGADO"} value={formatMoney(sym, sale.paid)} />
-          {sale.total - sale.paid > 0.005 ? <TotalRow label="SALDO" value={formatMoney(sym, sale.total - sale.paid)} strong /> : null}
-        </div>
-        {exemptLabels.length ? (
-          <div className="mt-3 text-center">
-            {exemptLabels.map((label) => (
-              <p key={label}>{label}</p>
-            ))}
+          ) : (
+            <TotalRow label="ISV" value={formatMoney(sym, sale.tax)} />
+          )}
+          <div className="mt-1 border-t border-dashed border-black pt-1">
+            <TotalRow label="T O T A L" value={formatMoney(sym, sale.total)} strong />
           </div>
+        </div>
+        {ticket.showAmountInWords ? <p className="mt-2 text-center uppercase">{amountInWords(sale.total)}</p> : null}
+
+        <div className="mt-2">
+          {sale.terms === "TRANSFERENCIA" ? (
+            <>
+              <TotalRow label="TRANSFERENCIA" value={formatMoney(sym, sale.paid)} />
+              {sale.paymentReference ? <p className="text-center">TRANSFERENCIA No. {sale.paymentReference}</p> : null}
+            </>
+          ) : sale.terms === "TARJETA" ? (
+            <TotalRow label="TARJETA" value={formatMoney(sym, sale.paid)} />
+          ) : sale.amountTendered != null && sale.amountTendered > 0 ? (
+            <>
+              <TotalRow label="EFECTIVO" value={formatMoney(sym, sale.amountTendered)} />
+              <TotalRow label="CAMBIO" value={formatMoney(sym, Math.max(0, sale.amountTendered - sale.total))} />
+            </>
+          ) : pending > 0.005 ? (
+            <TotalRow label="ABONADO" value={formatMoney(sym, sale.paid)} />
+          ) : (
+            <TotalRow label="EFECTIVO" value={formatMoney(sym, sale.paid)} />
+          )}
+        </div>
+        {pending > 0.005 ? <p className="mt-2 text-center font-bold">PENDIENTE {formatMoney(sym, pending)}</p> : null}
+        {ticket.showDiscounts && discountTotal > 0.005 ? <p className="mt-2 text-center">USTED AHORRÓ: {formatMoney(sym, discountTotal)}</p> : null}
+        {creditSale && ticket.creditNote.trim() ? <p className="mt-2 whitespace-pre-line text-center">{ticket.creditNote}</p> : null}
+
+        {ticket.showSarFormat ? (
+          <>
+            {exemptLabels.length ? (
+              <div className="mt-3 text-center">
+                <p>DATOS DEL ADQUIRIENTE EXONERADO</p>
+                {exemptLabels.map((label) => (
+                  <p key={label}>{label}</p>
+                ))}
+              </div>
+            ) : null}
+            {cai ? <p className="mt-3 text-center [overflow-wrap:anywhere]">CAI: {cai}</p> : null}
+            <p className="mt-2 text-center">ORIGINAL: CLIENTE / COPIA: EMISOR</p>
+            {rangeStart || rangeEnd || rangeValidUntilLabel || sar.footerSar ? (
+              <p className="whitespace-pre-line text-center leading-snug">
+                {rangeStart && rangeEnd ? `RANGO AUTORIZADO:\n${rangeStart} AL ${rangeEnd}\n` : ""}
+                {rangeStart && !rangeEnd ? `NÚMERO INICIAL AUTORIZADO: ${rangeStart}\n` : ""}
+                {rangeEnd && !rangeStart ? `NÚMERO FINAL AUTORIZADO: ${rangeEnd}\n` : ""}
+                {rangeValidUntilLabel ? `FECHA LÍMITE DE EMISIÓN: ${rangeValidUntilLabel}\n` : ""}
+                {sar.footerSar?.trim() ?? ""}
+              </p>
+            ) : null}
+          </>
         ) : null}
-        {cai || rangeStart || rangeEnd || rangeValidUntilLabel || sar.footerSar ? (
-          <p className="mt-2 whitespace-pre-line text-center text-[10px] leading-snug">
-            {cai ? `CAI: ${cai}\n` : ""}
-            {rangeStart && rangeEnd ? `RANGO AUTORIZADO:\n${rangeStart} AL ${rangeEnd}\n` : ""}
-            {rangeStart && !rangeEnd ? `NÚMERO INICIAL AUTORIZADO: ${rangeStart}\n` : ""}
-            {rangeEnd && !rangeStart ? `NÚMERO FINAL AUTORIZADO: ${rangeEnd}\n` : ""}
-            {rangeValidUntilLabel ? `FECHA LÍMITE DE EMISIÓN: ${rangeValidUntilLabel}\n` : ""}
-            {sar.footerSar?.trim() ?? ""}
-          </p>
-        ) : null}
-        <p className="mt-2 text-center">ORIGINAL: CLIENTE / COPIA: EMISOR</p>
-        <p className="mt-2 whitespace-pre-line text-center">{ticket.footerLine ?? "Gracias por su compra"}</p>
+        {ticket.footerLine.trim() ? <p className="mt-1 whitespace-pre-line text-center uppercase">{ticket.footerLine}</p> : null}
       </Card>
     </div>
   );

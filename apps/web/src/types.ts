@@ -139,6 +139,10 @@ export type Sale = {
   discount?: number;
   total: number;
   paid: number;
+  /** Número de la transferencia cuando se pagó así. */
+  paymentReference?: string | null;
+  /** Efectivo que entregó el cliente (EFECTIVO y CAMBIO en la factura). */
+  amountTendered?: number | null;
   saleDate: string;
   dueDate?: string | null;
    notes?: string | null;

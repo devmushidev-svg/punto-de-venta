@@ -316,10 +316,11 @@ export function SalesPage() {
             Términos
             <Select className="mt-1 min-h-10" value={termsFilter} onChange={(e) => setTermsFilter(e.target.value)}>
               <option value="">Todos</option>
-              <option value="__immediate__">Contado / tarjeta / efectivo</option>
+              <option value="__immediate__">Contado / tarjeta / transferencia / efectivo</option>
               <option value="__credit__">Todos los créditos</option>
               <option value="CONTADO">Solo contado</option>
               <option value="TARJETA">Solo tarjeta</option>
+              <option value="TRANSFERENCIA">Solo transferencia</option>
               <option value="EFECTIVO">Solo efectivo</option>
               <option value="CREDITO">Crédito</option>
               <option value="15 DIAS">15 días</option>

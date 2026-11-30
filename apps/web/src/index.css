@@ -614,6 +614,11 @@ body {
     line-height: 1.25 !important;
     box-shadow: none !important;
   }
+  /* Recibo de texto plano, como el de la impresora del sistema anterior: unos 40 caracteres por línea. */
+  #ticket.pf-ticket-plain {
+    font-family: "Courier New", Courier, monospace !important;
+    font-size: 8pt !important;
+  }
   #ticket table {
     table-layout: fixed;
   }

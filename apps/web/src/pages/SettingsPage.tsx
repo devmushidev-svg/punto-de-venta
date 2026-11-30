@@ -22,6 +22,7 @@ import {
   type PosBehavior,
 } from "../lib/posBehavior";
 import { SALE_TERMS_OPTIONS } from "../lib/saleTerms";
+import { DEFAULT_TICKET_SETTINGS, parseTicketSettings, type TicketSettings } from "../lib/ticketSettings";
 
 const SETTINGS_SECTIONS = [
   { id: "apariencia", label: "Apariencia" },
@@ -31,11 +32,6 @@ const SETTINGS_SECTIONS = [
   { id: "respaldo", label: "Respaldo" },
 ] as const;
 
-type TicketSettings = {
-  headerLine: string;
-  footerLine: string;
-  showTaxBreakdown: boolean;
-};
 
 type ComprobanteSettings = {
   title: string;
@@ -76,7 +72,6 @@ type SyncStatus = {
   storageBucket?: string;
 };
 
-const DEFAULT_TICKET: TicketSettings = { headerLine: "", footerLine: "Gracias por su compra", showTaxBreakdown: true };
 const DEFAULT_COMPROBANTE: ComprobanteSettings = { title: "Comprobante de venta", showSku: true };
 
 /** Alineado a `general.salesWorkflow` en el API (Manual Smart: modos operación). */
@@ -125,7 +120,7 @@ export function SettingsPage() {
   const tab = SETTINGS_SECTIONS.find(({ id }) => id === section)?.id ?? "apariencia";
   const [settingsState, setSettingsState] = useState<"loading" | "ready" | "error">("loading");
 
-  const [ticket, setTicket] = useState<TicketSettings>({ ...DEFAULT_TICKET });
+  const [ticket, setTicket] = useState<TicketSettings>({ ...DEFAULT_TICKET_SETTINGS });
   const [comprobante, setComprobante] = useState<ComprobanteSettings>({ ...DEFAULT_COMPROBANTE });
   const [kitchenPrintEnabled, setKitchenPrintEnabled] = useState(false);
   const [kitchenPrinterName, setKitchenPrinterName] = useState("");
@@ -167,11 +162,7 @@ export function SettingsPage() {
       const gen = (data.general ?? {}) as Record<string, unknown>;
       setSalesWorkflow(normalizeSalesWorkflow(gen.salesWorkflow));
       setPosBehavior(parsePosBehavior(gen.posBehavior));
-      setTicket({
-          headerLine: data.invoice?.ticket?.headerLine ?? DEFAULT_TICKET.headerLine,
-          footerLine: data.invoice?.ticket?.footerLine ?? DEFAULT_TICKET.footerLine,
-          showTaxBreakdown: data.invoice?.ticket?.showTaxBreakdown ?? DEFAULT_TICKET.showTaxBreakdown,
-      });
+      setTicket(parseTicketSettings(data.invoice?.ticket));
       setComprobante({
           title: data.invoice?.comprobante?.title ?? DEFAULT_COMPROBANTE.title,
           showSku: data.invoice?.comprobante?.showSku ?? DEFAULT_COMPROBANTE.showSku,
@@ -661,26 +652,82 @@ export function SettingsPage() {
           <>
             <Card className="space-y-4 p-4 md:p-5">
               <h2 className="text-base font-semibold text-pf-text">Ticket térmico</h2>
-              <p className="text-xs text-pf-text-tertiary">Texto que aparece en la impresión del ticket de venta.</p>
-              <Field label="Encabezado del ticket">
+              <p className="text-xs text-pf-text-tertiary">Qué sale impreso en el ticket de venta. Los datos de la empresa se toman de Información de empresa.</p>
+              <Field label="Tipo de recibo">
+                <Select
+                  value={ticket.receiptStyle}
+                  onChange={(e) => setTicket({ ...ticket, receiptStyle: e.target.value === "plain" ? "plain" : "logo" })}
+                >
+                  <option value="logo">Con logo (letra normal)</option>
+                  <option value="plain">Texto plano (como impresora de recibos clásica)</option>
+                </Select>
+              </Field>
+              <Field label="Título del documento">
+                <Input
+                  value={ticket.title}
+                  onChange={(e) => setTicket({ ...ticket, title: e.target.value })}
+                  placeholder="FACTURA"
+                />
+              </Field>
+              <Field label="Nota al inicio (todas las facturas)">
                 <Input
                   value={ticket.headerLine}
                   onChange={(e) => setTicket({ ...ticket, headerLine: e.target.value })}
                   placeholder="Ej: Sucursal Centro"
                 />
               </Field>
+              <Field label="Nota solo para facturas a crédito">
+                <Input
+                  value={ticket.creditNote}
+                  onChange={(e) => setTicket({ ...ticket, creditNote: e.target.value })}
+                  placeholder="Ej: Esta factura vence según los términos acordados"
+                />
+              </Field>
               <Field label="Pie del ticket">
                 <Input
                   value={ticket.footerLine}
                   onChange={(e) => setTicket({ ...ticket, footerLine: e.target.value })}
-                  placeholder="Ej: Gracias por su compra"
+                  placeholder="Ej: Exija su factura, gracias por su compra..."
                 />
               </Field>
-              <Toggle
-                checked={ticket.showTaxBreakdown}
-                onChange={(v) => setTicket({ ...ticket, showTaxBreakdown: v })}
-                label="Mostrar desglose de impuestos"
-              />
+              <div className="space-y-3 border-t border-pf-border pt-3">
+                <p className="text-xs font-semibold text-pf-text-secondary">Datos que se imprimen</p>
+                <Toggle
+                  checked={ticket.showSarFormat}
+                  onChange={(v) => setTicket({ ...ticket, showSarFormat: v })}
+                  label="Formato SAR (CAI, rango autorizado, fecha límite y datos del exonerado)"
+                />
+                <Toggle
+                  checked={ticket.showPeople}
+                  onChange={(v) => setTicket({ ...ticket, showPeople: v })}
+                  label="Cliente, cajero y vendedor"
+                />
+                <Toggle
+                  checked={ticket.showTermsTimeStatus}
+                  onChange={(v) => setTicket({ ...ticket, showTermsTimeStatus: v })}
+                  label="Términos, hora y estado"
+                />
+                <Toggle
+                  checked={ticket.showDiscounts}
+                  onChange={(v) => setTicket({ ...ticket, showDiscounts: v })}
+                  label="Descuentos y rebajas (y cuánto ahorró el cliente)"
+                />
+                <Toggle
+                  checked={ticket.showProductCode}
+                  onChange={(v) => setTicket({ ...ticket, showProductCode: v })}
+                  label="Código del producto"
+                />
+                <Toggle
+                  checked={ticket.showAmountInWords}
+                  onChange={(v) => setTicket({ ...ticket, showAmountInWords: v })}
+                  label="Total en letras"
+                />
+                <Toggle
+                  checked={ticket.showTaxBreakdown}
+                  onChange={(v) => setTicket({ ...ticket, showTaxBreakdown: v })}
+                  label="Importe exento, exonerado, gravado e ISV (15% y 18%)"
+                />
+              </div>
             </Card>
 
             <Card className="space-y-4 p-4 md:p-5">

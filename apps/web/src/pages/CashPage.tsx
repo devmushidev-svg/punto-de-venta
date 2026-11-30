@@ -41,6 +41,8 @@ type Diary = {
   saleCount: number;
   contadoTotal: number;
   tarjetaTotal: number;
+  /** Ventas pagadas por transferencia: no entran al cajón. Falta en respuestas de una API anterior. */
+  transferenciaTotal?: number;
   efectivoVentasTotal: number;
   creditoTotal: number;
   creditoCobrado: number;
@@ -343,9 +345,13 @@ function CurrentCash({
               </small>
             </div>
             <div>
-              <span>Cobros con tarjeta</span>
-              <strong>{formatMoney(sym, diary.tarjetaTotal)}</strong>
-              <small>No son efectivo en el cajón</small>
+              <span>Tarjeta y transferencias</span>
+              <strong>{formatMoney(sym, diary.tarjetaTotal + (diary.transferenciaTotal ?? 0))}</strong>
+              <small>
+                {diary.transferenciaTotal
+                  ? `Tarjeta ${formatMoney(sym, diary.tarjetaTotal)} · Transferencia ${formatMoney(sym, diary.transferenciaTotal)}. No son efectivo en el cajón`
+                  : "No son efectivo en el cajón"}
+              </small>
             </div>
           </section>
           <div className="cash-actions">
@@ -838,6 +844,10 @@ function CashHistory({
                 <div>
                   <dt>Con tarjeta</dt>
                   <dd>{formatMoney(sym, diary.tarjetaTotal)}</dd>
+                </div>
+                <div>
+                  <dt>Con transferencia</dt>
+                  <dd>{formatMoney(sym, diary.transferenciaTotal ?? 0)}</dd>
                 </div>
                 <div>
                   <dt>Crédito facturado</dt>

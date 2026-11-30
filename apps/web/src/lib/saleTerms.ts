@@ -3,6 +3,7 @@
 export const SALE_TERMS_OPTIONS = [
   { value: "CONTADO", label: "Contado" },
   { value: "TARJETA", label: "Tarjeta" },
+  { value: "TRANSFERENCIA", label: "Transferencia" },
   { value: "EFECTIVO", label: "Efectivo" },
   { value: "CREDITO", label: "Crédito" },
   { value: "15 DIAS", label: "15 días" },
