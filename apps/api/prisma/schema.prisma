@@ -63,6 +63,8 @@ model OrganizationTrial {
   contactEmail   String       @unique
   createdAt      DateTime     @default(now())
   expiresAt      DateTime
+  /// "una_caja" o "varias_cajas"; define los límites de cajas y usuarios.
+  plan           String       @default("una_caja")
 }
 
 model Branch {
