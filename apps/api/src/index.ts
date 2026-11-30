@@ -3745,6 +3745,11 @@ api.post("/quotes/:id/convert-to-sale", async (c) => {
 
   const localContext = await ensureDefaultBranchDevice(jwt.orgId);
   try {
+  // Igual que la venta normal: con "Permitir vender aunque exceda la existencia"
+  // activado, convertir una cotización o preventa tampoco exige existencia.
+  const convertSettings = await prisma.organizationSettings.findUnique({ where: { organizationId: jwt.orgId }, select: { generalJson: true } });
+  const convertPosBehavior = (JSON.parse(convertSettings?.generalJson || "{}") as { posBehavior?: { warnOutOfStock?: unknown } }).posBehavior;
+  const convertAllowOversell = convertPosBehavior?.warnOutOfStock === true;
   const sale = await prisma.$transaction(async (tx) => {
     // Bloquear la cotizacion: dos clics en "convertir" ya no crean dos ventas
     // ni descuentan el inventario dos veces.
@@ -3754,7 +3759,7 @@ api.post("/quotes/:id/convert-to-sale", async (c) => {
     if (fresh.status === "CONVERTIDA") throw new Error("QUOTE_ALREADY_CONVERTED");
     if (fresh.lines.length === 0 || fresh.lines.some((l) => !(l.qty > 0) || !(l.unitPrice >= 0))) throw new Error("PRODUCT_NOT_FOUND");
 
-    await lockAndAssertSaleStock(tx, jwt.orgId, fresh.lines, false);
+    await lockAndAssertSaleStock(tx, jwt.orgId, fresh.lines, convertAllowOversell);
     let subtotal = 0;
     let tax = 0;
     const saleLines: { productId: string; qty: number; unitPrice: number; discountPercent: number; taxPercent: number; lineTotal: number }[] = [];
