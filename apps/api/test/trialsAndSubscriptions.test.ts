@@ -42,3 +42,15 @@ describe("POST /admin/subscriptions", () => {
     expect(res.status).toBe(400);
   });
 });
+
+describe("planes", () => {
+  it("una caja permite menos que varias cajas", () => {
+    expect(mod.PLAN_LIMITS.una_caja).toEqual({ cajas: 1, usuarios: 3 });
+    expect(mod.PLAN_LIMITS.varias_cajas).toEqual({ cajas: 3, usuarios: 8 });
+  });
+
+  it("rechaza un plan desconocido al registrar un pago", async () => {
+    const res = await mod.app.request("/admin/subscriptions", json({ slug: "x", paidUntil: "2027-01-31", plan: "gratis" }, { "X-Bootstrap-Secret": "s".repeat(40) }));
+    expect(res.status).toBe(400);
+  });
+});
