@@ -188,15 +188,15 @@ export function SaleTicketPage() {
 
       <Card className="pf-thermal-ticket mx-auto w-full max-w-[320px] border-pf-border bg-white px-5 py-6 font-mono text-[11px] leading-[1.35] text-black shadow-lg print:max-w-none print:border-0 print:px-0 print:py-0 print:shadow-none" id="ticket">
         <div className="text-center pb-3 mb-3 border-b border-dashed border-gray-400">
-          <h1 className="text-base font-bold uppercase tracking-wide text-black">{company?.name ?? organization?.name ?? "MultiPOS"}</h1>
+          <h1 className="text-base font-semibold text-black">{company?.name ?? organization?.name ?? "MultiPOS"}</h1>
           {company?.slogan ? <p>{company.slogan}</p> : null}
           {ticket.headerLine ? <p className="mt-1 whitespace-pre-line">{ticket.headerLine}</p> : null}
           {address ? <p>{address}</p> : null}
           {company?.email ? <p>{company.email}</p> : null}
           {company?.phone ? <p>TEL. {company.phone}</p> : null}
           {company?.taxId ? <p>{company.taxIdType ?? "RTN"} {company.taxId}</p> : null}
-          <p className="mt-3 font-bold tracking-[0.18em]">FACTURA</p>
-          <p className="text-xs font-bold">{sale.invoiceNumber ?? sale.id.slice(0, 8)}</p>
+          <p className="mt-3 font-semibold tracking-[0.18em]">FACTURA</p>
+          <p className="text-xs font-semibold">{sale.invoiceNumber ?? sale.id.slice(0, 8)}</p>
           <div className="mt-2 flex justify-between gap-2"><span>FECHA: {saleDateTime?.date}</span><span>HORA: {saleDateTime?.time}</span></div>
           <p className="mt-2 font-semibold">{sale.customer ? "CLIENTE" : "CONSUMIDOR FINAL"}</p>
         </div>
@@ -232,7 +232,7 @@ export function SaleTicketPage() {
             <div className="flex justify-between"><span>IMPORTE GRAVADO {rate}%</span><span>{formatMoney(sym, values.base)}</span></div>
             <div className="flex justify-between"><span>ISV {rate}%</span><span>{formatMoney(sym, values.tax)}</span></div>
           </div>) : null}
-          <div className="flex justify-between border-t border-dashed border-gray-400 pt-2 text-sm font-bold">
+          <div className="flex justify-between border-t border-dashed border-gray-400 pt-2 text-sm font-semibold">
             <span>TOTAL</span>
             <span>{formatMoney(sym, sale.total)}</span>
           </div>
@@ -240,7 +240,7 @@ export function SaleTicketPage() {
           <div className="flex justify-between"><span>{sale.terms === "CREDITO" ? "ABONADO" : "PAGADO"}</span>
             <span>{formatMoney(sym, sale.paid)}</span>
           </div>
-          {sale.total - sale.paid > 0 ? <div className="flex justify-between font-bold"><span>SALDO</span><span>{formatMoney(sym, sale.total - sale.paid)}</span></div> : null}
+          {sale.total - sale.paid > 0 ? <div className="flex justify-between font-semibold"><span>SALDO</span><span>{formatMoney(sym, sale.total - sale.paid)}</span></div> : null}
         </div>
         {exemptLabels.length ? <div className="mt-4 space-y-0.5">DATOS DEL ADQUIRENTE EXONERADO{exemptLabels.map((label) => <p key={label}>{label}</p>)}</div> : null}
         <p className="text-center mt-5 whitespace-pre-line">

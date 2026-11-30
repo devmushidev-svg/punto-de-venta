@@ -273,9 +273,9 @@ export function ReportsPage() {
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`min-h-[44px] touch-manipulation rounded-xl px-4 py-2.5 text-sm font-bold transition sm:min-h-0 sm:py-2 ${
+              className={`min-h-[44px] touch-manipulation rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors sm:min-h-0 sm:py-2 ${
                 tab === t.id
-                  ? "bg-gradient-to-r from-pf-primary-hover to-[color:var(--pf-nav-pill-warm-to)] text-[color:var(--pf-text-on-brand)] shadow-[var(--pf-shadow-btn-primary)]"
+                  ? "bg-pf-primary text-[color:var(--pf-primary-foreground)]"
                   : "text-pf-text-soft hover:bg-[color:var(--pf-surface-overlay)] hover:text-pf-text"
               }`}
             >
@@ -287,11 +287,11 @@ export function ReportsPage() {
 
       {(tab === "ventas" || tab === "top" || tab === "gastos") && (
         <Card className="flex flex-wrap items-end gap-3 p-3">
-          <label className="min-w-[140px] flex-1 text-xs font-bold text-pf-text-soft sm:flex-none">
+          <label className="min-w-[140px] flex-1 text-xs font-semibold text-pf-text-soft sm:flex-none">
             Desde
             <Input type="date" className="mt-1 min-h-11 sm:min-h-10" value={from} onChange={(e) => setFrom(e.target.value)} />
           </label>
-          <label className="min-w-[140px] flex-1 text-xs font-bold text-pf-text-soft sm:flex-none">
+          <label className="min-w-[140px] flex-1 text-xs font-semibold text-pf-text-soft sm:flex-none">
             Hasta
             <Input type="date" className="mt-1 min-h-11 sm:min-h-10" value={to} onChange={(e) => setTo(e.target.value)} />
           </label>
@@ -371,7 +371,7 @@ export function ReportsPage() {
               <span className="text-pf-text-soft">Impuesto</span>
               <span className="tabular-nums">{formatMoney(sym, salesSum.tax)}</span>
             </div>
-            <div className="flex justify-between border-t border-[var(--pf-border-soft)] pt-2 text-lg font-extrabold text-pf-text">
+            <div className="flex justify-between border-t border-[var(--pf-border-soft)] pt-2 text-lg font-semibold text-pf-text">
               <span>Total</span>
               <span className="tabular-nums">{formatMoney(sym, salesSum.total)}</span>
             </div>
@@ -387,8 +387,8 @@ export function ReportsPage() {
         <div className="space-y-4">
           <Card className="p-4">
             <p className="text-sm font-semibold text-pf-text-soft">Valor inventario a costo</p>
-            <p className="text-2xl font-extrabold tabular-nums text-pf-text">{formatMoney(sym, inventory.stockValueAtCost)}</p>
-            <p className="mt-2 text-sm font-bold text-pf-warning">
+            <p className="text-2xl font-semibold tabular-nums text-pf-text">{formatMoney(sym, inventory.stockValueAtCost)}</p>
+            <p className="mt-2 text-sm font-semibold text-pf-warning">
               Artículos bajo mínimo: {inventory.lowStock.length}
             </p>
           </Card>
@@ -464,7 +464,7 @@ export function ReportsPage() {
           <Card className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-sm font-semibold text-pf-text-soft">Total gastos registrados (rango)</p>
-              <p className="text-2xl font-extrabold tabular-nums text-pf-text">{formatMoney(sym, expensesSum.total)}</p>
+              <p className="text-2xl font-semibold tabular-nums text-pf-text">{formatMoney(sym, expensesSum.total)}</p>
               <p className="mt-1 text-xs font-medium text-pf-muted">{expensesSum.count} movimientos</p>
             </div>
             <Button

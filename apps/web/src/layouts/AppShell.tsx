@@ -275,7 +275,7 @@ function SidebarNav({
       {sections.map((section) => (
         <div key={section.id} className="flex flex-col gap-0.5">
           {expanded ? (
-            <p className="pf-sidebar-section-label mb-1 px-3 text-[11px] font-semibold uppercase tracking-wider">
+            <p className="pf-sidebar-section-label mb-1 px-3 text-[11px] font-semibold">
               {section.label}
             </p>
           ) : (
@@ -711,7 +711,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
               </button>
 
               <div className="flex min-w-0 flex-1 items-center gap-3">
-                <h1 className="min-w-0 shrink-0 truncate text-base font-bold tracking-tight text-pf-text">{title}</h1>
+                <h1 className="min-w-0 shrink-0 truncate text-base font-semibold tracking-tight text-pf-text">{title}</h1>
                 <div className="hidden min-w-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] md:flex">
                   {openDocChips}
                 </div>
@@ -809,7 +809,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
         {screenLocked ? (
           <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[color:var(--pf-modal-scrim-from)] px-4 print:hidden">
             <div className="w-full max-w-sm rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated p-5 shadow-[var(--pf-shadow-warm-xl)]">
-              <p className="text-center text-sm font-bold text-pf-text">Pantalla bloqueada</p>
+              <p className="text-center text-sm font-semibold text-pf-text">Pantalla bloqueada</p>
               <p className="mt-1 text-center text-xs text-pf-muted">Ingrese su contraseña para continuar.</p>
               <input
                 type="password"
@@ -838,7 +838,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
               aria-labelledby="new-sale-confirm-title"
               className="w-full max-w-md rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated p-5 shadow-[var(--pf-shadow-warm-xl)]"
             >
-              <p id="new-sale-confirm-title" className="text-base font-bold text-pf-text">
+              <p id="new-sale-confirm-title" className="text-base font-semibold text-pf-text">
                 Ya existe una venta activa
               </p>
               <p className="mt-2 text-sm leading-6 text-pf-muted">

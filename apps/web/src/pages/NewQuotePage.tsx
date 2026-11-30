@@ -320,7 +320,7 @@ export function NewQuotePage({
           <div className="overflow-x-auto rounded-2xl border border-white/60 bg-white/85 shadow-inner">
             <table className="w-full min-w-[480px] text-sm">
               <thead>
-                <tr className="bg-pf-surface text-left text-xs font-bold text-pf-text-secondary">
+                <tr className="bg-pf-surface text-left text-xs font-semibold text-pf-text-secondary">
                   <th className="p-2">Producto</th>
                   <th className="p-2 w-24">Cant.</th>
                   <th className="p-2 w-28">P. unit.</th>
@@ -337,7 +337,7 @@ export function NewQuotePage({
                 ) : (
                   lines.map((l, i) => (
                     <tr key={l.productId} className="border-t border-pf-border/90 transition hover:bg-pf-surface">
-                      <td className="p-2 font-bold text-pf-text">{l.product.name}</td>
+                      <td className="p-2 font-semibold text-pf-text">{l.product.name}</td>
                       <td className="p-2">
                         <Input
                           type="number"
@@ -365,7 +365,7 @@ export function NewQuotePage({
                       <td className="p-2">
                         <button
                           type="button"
-                          className="min-h-11 touch-manipulation text-xs font-bold text-pf-danger sm:min-h-9"
+                          className="min-h-11 touch-manipulation text-xs font-semibold text-pf-danger sm:min-h-9"
                           onClick={() => removeLine(i)}
                         >
                           Quitar
@@ -412,7 +412,7 @@ export function NewQuotePage({
               <span className="text-pf-muted">ISV incluido</span>
               <span>{formatMoney(sym, totals.tax)}</span>
             </div>
-            <div className="flex justify-between text-base font-bold pt-2 border-t border-pf-border">
+            <div className="flex justify-between text-base font-semibold pt-2 border-t border-pf-border">
               <span>Total</span>
               <span>{formatMoney(sym, totals.total)}</span>
             </div>

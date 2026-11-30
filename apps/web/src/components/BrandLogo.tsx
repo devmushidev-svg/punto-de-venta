@@ -50,9 +50,9 @@ export function BrandLockup({
     <span className={`inline-flex items-center gap-2.5 min-w-0 ${className}`.trim()}>
       <BrandLogo size={size} withShadow />
       <span className="flex min-w-0 flex-col leading-tight">
-        <span className="truncate text-[15px] font-bold tracking-tight text-pf-text">MultiPOS</span>
+        <span className="truncate text-[15px] font-semibold tracking-tight text-pf-text">MultiPOS</span>
         {showTagline ? (
-          <span className="truncate text-[10px] font-medium uppercase tracking-wider text-pf-muted">
+          <span className="truncate text-[10px] font-medium text-pf-muted">
             Punto de venta
           </span>
         ) : null}

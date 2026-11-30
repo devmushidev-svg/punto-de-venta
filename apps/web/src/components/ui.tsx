@@ -63,7 +63,7 @@ export function EmptyState({
   return (
     <div className={`pf-empty-state ${className}`}>
       {icon ? <div className="pf-empty-state-icon">{icon}</div> : null}
-      <p className="text-sm font-bold text-pf-text">{title}</p>
+      <p className="text-sm font-semibold text-pf-text">{title}</p>
       {description ? <p className="mt-1 max-w-md text-sm text-pf-muted">{description}</p> : null}
       {action ? <div className="mt-4 flex justify-center">{action}</div> : null}
     </div>

@@ -117,7 +117,7 @@ function kitRowsFromProduct(p: Product): KitRow[] {
 
 function fieldsetClass(title: string) {
   return (
-    <legend className="px-1 text-[11px] font-bold uppercase tracking-wide text-pf-text-tertiary">{title}</legend>
+    <legend className="px-1 text-[11px] font-semibold text-pf-text-tertiary">{title}</legend>
   );
 }
 
@@ -332,7 +332,7 @@ export function NewProductModal({ open, onClose, existingProductId = null, onSav
       key={id}
       type="button"
       onClick={() => setFormTab(id)}
-      className={`-mb-px px-3 py-2 text-xs font-semibold uppercase tracking-wide sm:text-sm rounded-t-md transition-colors ${
+      className={`-mb-px px-3 py-2 text-xs font-semibold sm:text-sm rounded-t-md transition-colors ${
         formTab === id
           ? "border-b-2 border-pf-primary text-pf-text bg-pf-primary-soft/40"
           : "text-pf-muted hover:bg-pf-primary-soft/25 hover:text-pf-text"
@@ -485,14 +485,14 @@ export function NewProductModal({ open, onClose, existingProductId = null, onSav
                   />
                 </Field>
                 <Field label="Utilidad">
-                  <div className={`flex min-h-[42px] items-center rounded-[var(--radius-pf)] border border-pf-border px-3 text-sm font-bold tabular-nums shadow-[var(--pf-control-shadow)] ${
+                  <div className={`flex min-h-[42px] items-center rounded-[var(--radius-pf)] border border-pf-border px-3 text-sm font-semibold tabular-nums shadow-[var(--pf-control-shadow)] ${
                     (Number(form.price) || 0) - (Number(form.cost) || 0) >= 0 ? "bg-pf-success-soft text-pf-success" : "bg-pf-danger-soft text-pf-danger"
                   }`}>
                     {((Number(form.price) || 0) - (Number(form.cost) || 0)).toFixed(2)}
                   </div>
                 </Field>
                 <Field label="Precio final (ISV incluido)">
-                  <div className="flex min-h-[42px] items-center rounded-[var(--radius-pf)] border border-pf-border bg-pf-primary-soft/25 px-3 text-sm font-bold tabular-nums text-pf-text shadow-[var(--pf-control-shadow)]">
+                  <div className="flex min-h-[42px] items-center rounded-[var(--radius-pf)] border border-pf-border bg-pf-primary-soft/25 px-3 text-sm font-semibold tabular-nums text-pf-text shadow-[var(--pf-control-shadow)]">
                     {(Number(form.price) || 0).toFixed(2)}
                   </div>
                 </Field>
@@ -626,13 +626,13 @@ export function NewProductModal({ open, onClose, existingProductId = null, onSav
       {loadingProduct ? null : formTab === "prices" ? (
         <div className="space-y-4">
           <div className="rounded-xl border border-pf-border bg-pf-surface-elevated/50 px-3 py-3 sm:px-4">
-            <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-pf-text-tertiary">
+            <p className="mb-1 text-[11px] font-semibold text-pf-text-tertiary">
               Costo: {Number(form.cost) || 0} · ISV: {form.taxPercent}%
             </p>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[540px] text-sm">
                 <thead>
-                  <tr className="border-b border-pf-border text-left text-[11px] font-bold uppercase tracking-wide text-pf-text-tertiary">
+                  <tr className="border-b border-pf-border text-left text-[11px] font-semibold text-pf-text-tertiary">
                     <th className="px-2 py-2">Lista</th>
                     <th className="px-2 py-2 text-right">Precio</th>
                     <th className="px-2 py-2 text-right">Utilidad %</th>
@@ -684,7 +684,7 @@ export function NewProductModal({ open, onClose, existingProductId = null, onSav
                             }
                           />
                         </td>
-                        <td className={`px-2 py-2 text-right tabular-nums font-bold ${profit >= 0 ? "text-pf-success" : "text-pf-danger"}`}>
+                        <td className={`px-2 py-2 text-right tabular-nums font-semibold ${profit >= 0 ? "text-pf-success" : "text-pf-danger"}`}>
                           {form[key] !== "" ? profit.toFixed(2) : "—"}
                         </td>
                         <td className="px-2 py-2 text-right tabular-nums font-medium text-pf-text-secondary">

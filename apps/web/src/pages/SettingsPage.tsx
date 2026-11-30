@@ -526,7 +526,7 @@ export function SettingsPage() {
                 >
                   <div className={`h-8 w-8 shrink-0 rounded-full shadow-sm ${t.color}`} />
                   <div>
-                    <p className="text-sm font-bold text-pf-text">{t.label}</p>
+                    <p className="text-sm font-semibold text-pf-text">{t.label}</p>
                     <p className="text-xs text-pf-text-tertiary">{t.desc}</p>
                   </div>
                 </button>
@@ -584,7 +584,7 @@ export function SettingsPage() {
                   </Select>
                 </Field>
                 <div className="space-y-2 rounded-xl border border-pf-border bg-pf-surface-elevated p-3">
-                  <p className="text-sm font-bold text-pf-text">Tipos de venta permitidos</p>
+                  <p className="text-sm font-semibold text-pf-text">Tipos de venta permitidos</p>
                   <div className="grid gap-2 sm:grid-cols-2">
                     {SALE_TERMS_OPTIONS.map((option) => {
                       const checked = posBehavior.allowedSaleTerms.includes(option.value);
@@ -609,7 +609,7 @@ export function SettingsPage() {
                   </div>
                 </div>
                 <div className="space-y-2 rounded-xl border border-pf-border bg-pf-surface-elevated p-3">
-                  <p className="text-sm font-bold text-pf-text">Reglas de ventas</p>
+                  <p className="text-sm font-semibold text-pf-text">Reglas de ventas</p>
                   <Toggle
                     checked={posBehavior.creditRequiresCustomer}
                     onChange={(v) => setPosBehavior({ ...posBehavior, creditRequiresCustomer: v })}
@@ -797,7 +797,7 @@ export function SettingsPage() {
           <>
             <Card className="space-y-4 p-4 md:p-5">
               <div>
-                <p className="text-sm font-bold text-pf-text">Conexión de este navegador</p>
+                <p className="text-sm font-semibold text-pf-text">Conexión de este navegador</p>
                 <p className="mt-0.5 text-xs text-pf-text-tertiary">
                   Cambiar de servidor cierra la sesión. Para operar sin internet se necesita una API local ya configurada.
                 </p>
@@ -811,7 +811,7 @@ export function SettingsPage() {
                   }`}
                 >
                   <Cloud className="mb-2 h-5 w-5 text-pf-info" strokeWidth={2} aria-hidden />
-                  <p className="text-sm font-bold text-pf-text">Nube</p>
+                  <p className="text-sm font-semibold text-pf-text">Nube</p>
                   <p className="text-xs text-pf-muted">Para celular, varias cajas y acceso remoto.</p>
                 </button>
                 <button
@@ -822,7 +822,7 @@ export function SettingsPage() {
                   }`}
                 >
                   <CloudOff className="mb-2 h-5 w-5 text-pf-warning" strokeWidth={2} aria-hidden />
-                  <p className="text-sm font-bold text-pf-text">Local offline</p>
+                  <p className="text-sm font-semibold text-pf-text">Local offline</p>
                   <p className="text-xs text-pf-muted">Para Windows con API local y SQLite cuando no hay internet.</p>
                 </button>
               </div>
@@ -843,7 +843,7 @@ export function SettingsPage() {
             <Card className="space-y-4 p-4 md:p-5">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div>
-                  <p className="text-sm font-bold text-pf-text">Sincronización con Supabase</p>
+                  <p className="text-sm font-semibold text-pf-text">Sincronización con Supabase</p>
                   <p className="mt-0.5 text-xs text-pf-text-tertiary">
                     Supabase es la nube administrada. Esta PC guarda cambios offline y los sube cuando vuelve internet.
                   </p>
@@ -855,22 +855,22 @@ export function SettingsPage() {
               </div>
               <div className="grid gap-2 sm:grid-cols-4">
                 <div className="rounded-xl border border-pf-border-soft bg-pf-surface-soft p-3">
-                  <p className="text-[11px] font-bold uppercase text-pf-muted">Estado nube</p>
-                  <p className={`mt-1 text-sm font-bold ${syncStatus?.cloudConnected ? "text-pf-success" : "text-pf-warning"}`}>
+                  <p className="text-[11px] font-semibold text-pf-muted">Estado nube</p>
+                  <p className={`mt-1 text-sm font-semibold ${syncStatus?.cloudConnected ? "text-pf-success" : "text-pf-warning"}`}>
                     {syncStatus?.cloudConnected ? "Conectada" : syncStatus?.cloudConfigured ? "Configurada con error" : "No configurada"}
                   </p>
                 </div>
                 <div className="rounded-xl border border-pf-border-soft bg-pf-surface-soft p-3">
-                  <p className="text-[11px] font-bold uppercase text-pf-muted">Pendientes</p>
-                  <p className="mt-1 text-sm font-bold text-pf-text">{syncStatus?.pendingEvents ?? 0}</p>
+                  <p className="text-[11px] font-semibold text-pf-muted">Pendientes</p>
+                  <p className="mt-1 text-sm font-semibold text-pf-text">{syncStatus?.pendingEvents ?? 0}</p>
                 </div>
                 <div className="rounded-xl border border-pf-border-soft bg-pf-surface-soft p-3">
-                  <p className="text-[11px] font-bold uppercase text-pf-muted">Revision</p>
-                  <p className="mt-1 text-sm font-bold text-pf-text">{syncStatus?.reviewEvents ?? 0}</p>
+                  <p className="text-[11px] font-semibold text-pf-muted">Revision</p>
+                  <p className="mt-1 text-sm font-semibold text-pf-text">{syncStatus?.reviewEvents ?? 0}</p>
                 </div>
                 <div className="rounded-xl border border-pf-border-soft bg-pf-surface-soft p-3">
-                  <p className="text-[11px] font-bold uppercase text-pf-muted">Errores</p>
-                  <p className="mt-1 text-sm font-bold text-pf-danger">{syncStatus?.failedEvents ?? 0}</p>
+                  <p className="text-[11px] font-semibold text-pf-muted">Errores</p>
+                  <p className="mt-1 text-sm font-semibold text-pf-danger">{syncStatus?.failedEvents ?? 0}</p>
                 </div>
               </div>
               <p className="text-xs text-pf-muted">
@@ -919,7 +919,7 @@ export function SettingsPage() {
                 {backupBusy ? "Descargando…" : "Descargar respaldo JSON"}
               </Button>
               <div className="border-t border-pf-border/60 pt-4">
-                <p className="text-sm font-bold text-pf-text">Importar datos maestros (merge)</p>
+                <p className="text-sm font-semibold text-pf-text">Importar datos maestros (merge)</p>
                 <p className="mt-0.5 text-xs text-pf-text-tertiary">
                   Fusiona productos, clientes, proveedores, ubicaciones y libros de gastos desde un JSON exportado. No elimina ventas.
                 </p>
@@ -932,7 +932,7 @@ export function SettingsPage() {
                 />
               </div>
               <div className="border-t border-pf-danger-soft/80 bg-pf-danger-soft/40 pt-4">
-                <p className="text-sm font-bold text-pf-danger">Restauración total (peligro)</p>
+                <p className="text-sm font-semibold text-pf-danger">Restauración total (peligro)</p>
                 <p className="mt-0.5 text-xs text-pf-danger/80">
                   Usa una copia de seguridad reciente de esta misma empresa. La restauración reemplaza también sus usuarios.
                 </p>

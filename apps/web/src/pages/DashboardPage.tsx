@@ -95,7 +95,6 @@ export function DashboardPage() {
   }, [token]);
 
   const now = new Date();
-  const greeting = now.getHours() < 12 ? "Buenos días" : now.getHours() < 18 ? "Buenas tardes" : "Buenas noches";
   const firstName = user?.displayName?.split(" ")[0] || user?.username || "";
   const todayLabel = new Intl.DateTimeFormat("es-HN", { weekday: "long", day: "numeric", month: "long" }).format(now);
 
@@ -154,13 +153,17 @@ export function DashboardPage() {
     <div className="mx-auto max-w-[78rem] pf-safe-page">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <h1 className="truncate text-xl font-bold tracking-tight text-pf-text sm:text-2xl">
-            {greeting}{firstName ? `, ${firstName}` : ""}
+          <h1 className="truncate text-xl font-semibold tracking-tight text-pf-text sm:text-2xl first-letter:uppercase">
+            {todayLabel}
           </h1>
           <p className="mt-1 truncate text-sm text-pf-text-tertiary">
             <span className="font-medium text-pf-text-secondary">{organization?.name ?? "Mi negocio"}</span>
-            <span className="mx-1.5 text-pf-border-strong" aria-hidden>·</span>
-            <span className="first-letter:uppercase">{todayLabel}</span>
+            {firstName ? (
+              <>
+                <span className="mx-1.5 text-pf-border-strong" aria-hidden>·</span>
+                <span>{firstName}</span>
+              </>
+            ) : null}
           </p>
         </div>
         <Link
@@ -177,8 +180,8 @@ export function DashboardPage() {
           {canReports ? (
             <section className="flex flex-wrap items-end gap-x-10 gap-y-5 border-b border-pf-border pb-5" aria-label="Resumen del día">
               <div className="min-w-0">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-pf-muted">Ventas de hoy</p>
-                <p className="mt-1 text-3xl font-bold tabular-nums tracking-tight text-pf-text">
+                <p className="text-[11px] font-semibold text-pf-muted">Ventas de hoy</p>
+                <p className="mt-1 text-3xl font-semibold tabular-nums tracking-tight text-pf-text">
                   {summary ? formatMoney(sym, summary.total) : "—"}
                 </p>
                 <p className="mt-0.5 text-xs text-pf-text-tertiary">
@@ -205,7 +208,7 @@ export function DashboardPage() {
               </div>
 
               <div className="min-w-0">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-pf-muted">Caja</p>
+                <p className="text-[11px] font-semibold text-pf-muted">Caja</p>
                 <p className={`mt-1 text-lg font-semibold tabular-nums ${cashOpen ? "text-pf-success" : "text-pf-text-tertiary"}`}>
                   {!sessionLoaded ? "—" : cashOpen ? "Abierta" : "Cerrada"}
                 </p>
@@ -220,7 +223,7 @@ export function DashboardPage() {
 
               {canSeeExpenses && expensesToday !== null ? (
                 <div className="min-w-0">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-pf-muted">Gastos de hoy</p>
+                  <p className="text-[11px] font-semibold text-pf-muted">Gastos de hoy</p>
                   <p className="mt-1 text-lg font-semibold tabular-nums text-pf-text-secondary">
                     {formatMoney(sym, expensesToday)}
                   </p>
@@ -232,7 +235,7 @@ export function DashboardPage() {
           {canReports && daily && daily.length > 1 ? (
             <section className="mt-6" aria-label="Tendencia de ventas">
               <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                <h2 className="text-sm font-bold tracking-tight text-pf-text">Ventas de los últimos 14 días</h2>
+                <h2 className="text-sm font-semibold tracking-tight text-pf-text">Ventas de los últimos 14 días</h2>
                 <p className="text-xs text-pf-text-tertiary">
                   Promedio diario{" "}
                   <span className="font-semibold tabular-nums text-pf-text-secondary">
@@ -259,7 +262,7 @@ export function DashboardPage() {
 
           <section className="mt-6" aria-label="Últimas ventas">
             <div className="mb-3 flex items-baseline justify-between gap-3">
-              <h2 className="text-sm font-bold tracking-tight text-pf-text">Últimas ventas</h2>
+              <h2 className="text-sm font-semibold tracking-tight text-pf-text">Últimas ventas</h2>
               <Link
                 to="/ventas"
                 className="inline-flex items-center gap-1 py-2 text-xs font-semibold text-pf-primary-hover hover:underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)]"
@@ -288,7 +291,7 @@ export function DashboardPage() {
                 <table className="w-full text-sm">
                   <caption className="sr-only">Últimas ventas registradas</caption>
                   <thead>
-                    <tr className="border-b border-pf-border text-left text-[11px] font-semibold uppercase tracking-wider text-pf-muted">
+                    <tr className="border-b border-pf-border text-left text-[11px] font-semibold text-pf-muted">
                       <th scope="col" className="px-4 py-2.5 font-semibold">Documento</th>
                       <th scope="col" className="px-4 py-2.5 font-semibold">Cliente</th>
                       <th scope="col" className="px-4 py-2.5 text-right font-semibold">Total</th>
@@ -326,7 +329,7 @@ export function DashboardPage() {
 
         <aside className="min-w-0" aria-label="Pendientes">
           <div className="mb-3 flex items-baseline justify-between gap-3">
-            <h2 className="text-sm font-bold tracking-tight text-pf-text">Requiere atención</h2>
+            <h2 className="text-sm font-semibold tracking-tight text-pf-text">Requiere atención</h2>
             {alerts.length > 0 ? <span className="text-xs font-semibold tabular-nums text-pf-muted">{alerts.length}</span> : null}
           </div>
           {alerts.length === 0 ? (

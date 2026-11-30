@@ -185,8 +185,8 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
       {/* Lo pendiente es lo unico accionable: cuantas esperan y cuanto valen. */}
       <section className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3 border-b border-pf-border pb-4">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-pf-muted">Pendientes de convertir</p>
-          <p className="mt-1 text-3xl font-bold tabular-nums tracking-tight text-pf-text">
+          <p className="text-[11px] font-semibold text-pf-muted">Pendientes de convertir</p>
+          <p className="mt-1 text-3xl font-semibold tabular-nums tracking-tight text-pf-text">
             {formatMoney(sym, pendingValue)}
           </p>
           <p className="mt-0.5 text-xs text-pf-text-tertiary">
@@ -265,7 +265,7 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
             <table className="w-full min-w-[820px] text-sm">
               <caption className="sr-only">Listado de {isPreventas ? "PreVentas" : "cotizaciones"}</caption>
               <thead>
-                <tr className="border-b border-pf-border text-left text-[11px] font-semibold uppercase tracking-wider text-pf-muted">
+                <tr className="border-b border-pf-border text-left text-[11px] font-semibold text-pf-muted">
                   <th scope="col" className="px-4 py-2.5 font-semibold">N°</th>
                   <th scope="col" className="px-4 py-2.5 font-semibold">Cliente</th>
                   <th scope="col" className="px-4 py-2.5 font-semibold">Contiene</th>
@@ -348,8 +348,8 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
               <p className="font-medium text-pf-text">{convertRow.customer?.name ?? "Sin cliente"}</p>
               <p className="mt-0.5 text-xs text-pf-text-tertiary">{contentSummary(convertRow.lines)}</p>
               <div className="mt-2 flex items-baseline justify-between border-t border-pf-border pt-2">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-pf-muted">Total</span>
-                <span className="text-xl font-bold tabular-nums text-pf-text">
+                <span className="text-[11px] font-semibold text-pf-muted">Total</span>
+                <span className="text-xl font-semibold tabular-nums text-pf-text">
                   {formatMoney(sym, convertRow.total)}
                 </span>
               </div>

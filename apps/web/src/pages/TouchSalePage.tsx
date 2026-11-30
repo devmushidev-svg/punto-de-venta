@@ -536,7 +536,7 @@ export function TouchSalePage() {
 
       <div>
         <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-pf-text-tertiary">Fecha</span>
+          <span className="text-[11px] font-semibold text-pf-text-tertiary">Fecha</span>
           <Button
             type="button"
             variant="ghost"
@@ -551,7 +551,7 @@ export function TouchSalePage() {
             Editar fecha
           </Button>
         </div>
-        <div className="flex min-h-[2.25rem] items-center rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated px-3 text-sm font-bold tabular-nums text-pf-text shadow-[var(--pf-control-shadow)]">
+        <div className="flex min-h-[2.25rem] items-center rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated px-3 text-sm font-semibold tabular-nums text-pf-text shadow-[var(--pf-control-shadow)]">
           {saleDateDisplayStr}
         </div>
       </div>
@@ -707,7 +707,7 @@ export function TouchSalePage() {
                 >
                   <Minus className="h-4 w-4" strokeWidth={2.5} aria-hidden />
                 </button>
-                <span className="w-10 shrink-0 text-center text-sm font-bold tabular-nums text-pf-text">{l.qty}</span>
+                <span className="w-10 shrink-0 text-center text-sm font-semibold tabular-nums text-pf-text">{l.qty}</span>
                 <button
                   type="button"
                   onClick={() => updateLineQty(i, 1)}
@@ -743,8 +743,8 @@ export function TouchSalePage() {
           <span className="tabular-nums">{formatMoney(sym, totals.tax)}</span>
         </div>
         <div className="mt-3 flex items-baseline justify-between border-t border-pf-border pt-3">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-pf-muted">Total</span>
-          <span className="text-3xl font-bold tabular-nums tracking-tight text-pf-text">
+          <span className="text-[11px] font-semibold text-pf-muted">Total</span>
+          <span className="text-3xl font-semibold tabular-nums tracking-tight text-pf-text">
             {formatMoney(sym, totals.total)}
           </span>
         </div>
@@ -859,13 +859,13 @@ export function TouchSalePage() {
           ) : (
             <CheckCircle2 className="h-5 w-5 shrink-0" strokeWidth={2} />
           )}
-          <span className="text-sm font-bold">{toast.message}</span>
+          <span className="text-sm font-semibold">{toast.message}</span>
         </div>
       )}
 
       {cashRequiredLoading ? (
         <div className="rounded-xl border border-pf-border bg-pf-surface-elevated p-6 text-center shadow-sm">
-          <p className="text-sm font-bold text-pf-text">Verificando caja abierta…</p>
+          <p className="text-sm font-semibold text-pf-text">Verificando caja abierta…</p>
           <p className="mt-1 text-sm text-pf-muted">Un momento antes de iniciar la venta táctil.</p>
         </div>
       ) : cashRequiredBlocked && token ? (
@@ -918,7 +918,7 @@ export function TouchSalePage() {
 
           {favorites.length > 0 && (
             <div>
-              <p className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-pf-text-tertiary">
+              <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-pf-text-tertiary">
                 <Star className="h-3 w-3 text-pf-warning" fill="currentColor" strokeWidth={0} />
                 Favoritos
               </p>
@@ -940,13 +940,13 @@ export function TouchSalePage() {
                         }`}
                       >
                         <span className="block line-clamp-2 text-sm font-semibold text-pf-text">{p.name}</span>
-                        <span className="mt-1 block text-xs font-bold tabular-nums text-pf-text">
+                        <span className="mt-1 block text-xs font-semibold tabular-nums text-pf-text">
                           {formatMoney(sym, resolveProductUnitPrice(p, 1, priceTier))}
                         </span>
                       </button>
                       {cartQty > 0 ? (
                         <>
-                          <span className="absolute right-2 top-2 flex min-h-7 min-w-7 items-center justify-center rounded-full bg-pf-primary px-2 text-xs font-bold tabular-nums text-[color:var(--pf-primary-foreground)] shadow-sm">
+                          <span className="absolute right-2 top-2 flex min-h-7 min-w-7 items-center justify-center rounded-full bg-pf-primary px-2 text-xs font-semibold tabular-nums text-[color:var(--pf-primary-foreground)] shadow-sm">
                             {cartQty}
                           </span>
                           <button
@@ -993,11 +993,11 @@ export function TouchSalePage() {
                         {outOfStock ? "Sin existencia" : `Stock ${p.stock}`}
                       </span>
                     ) : null}
-                    <span className="mt-auto block pt-2 text-base font-bold tabular-nums text-pf-text">
+                    <span className="mt-auto block pt-2 text-base font-semibold tabular-nums text-pf-text">
                       {formatMoney(sym, resolveProductUnitPrice(p, 1, priceTier))}
                     </span>
                     {cartQty > 0 ? (
-                      <span className="mt-1 inline-flex w-fit items-center rounded-full bg-pf-primary px-2 py-0.5 text-xs font-bold tabular-nums text-[color:var(--pf-primary-foreground)]">
+                      <span className="mt-1 inline-flex w-fit items-center rounded-full bg-pf-primary px-2 py-0.5 text-xs font-semibold tabular-nums text-[color:var(--pf-primary-foreground)]">
                         En carrito: {cartQty}
                       </span>
                     ) : null}
@@ -1036,7 +1036,7 @@ export function TouchSalePage() {
 
         {/* Desktop cart sidebar */}
         <aside id="touch-sale-cart" className="hidden h-fit lg:sticky lg:top-[7rem] lg:block" aria-label="Carrito">
-          <p className="mb-3 flex items-center gap-2 text-sm font-bold text-pf-text">
+          <p className="mb-3 flex items-center gap-2 text-sm font-semibold text-pf-text">
             <ShoppingCart className="h-4 w-4 text-pf-text-tertiary" strokeWidth={2} aria-hidden />
             Carrito
             {cartLineCount > 0 ? (
@@ -1053,10 +1053,10 @@ export function TouchSalePage() {
       <div className="fixed inset-x-0 bottom-[max(0.5rem,env(safe-area-inset-bottom))] z-30 px-3 lg:hidden">
         <div className="mx-auto flex w-full max-w-xl items-center gap-3 rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated p-2.5 shadow-[var(--pf-shadow-warm-xl)]">
           <div className="min-w-0 flex-1 pl-1">
-            <p className="truncate text-[11px] font-semibold uppercase tracking-wider text-pf-muted">
+            <p className="truncate text-[11px] font-semibold text-pf-muted">
               {cartLineCount} {cartLineCount === 1 ? "línea" : "líneas"}
             </p>
-            <p className="truncate text-xl font-bold tabular-nums text-pf-text">{formatMoney(sym, totals.total)}</p>
+            <p className="truncate text-xl font-semibold tabular-nums text-pf-text">{formatMoney(sym, totals.total)}</p>
           </div>
           <Button type="button" className="min-h-12 shrink-0" onClick={() => setShowCart(true)}>
             <ShoppingCart className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
@@ -1071,7 +1071,7 @@ export function TouchSalePage() {
           <div className="absolute inset-0 pf-mobile-menu-scrim" onClick={() => setShowCart(false)} />
           <div className="absolute inset-y-0 right-0 flex w-full max-w-md flex-col pf-mobile-drawer-shell overflow-y-auto">
             <div className="sticky top-0 z-10 flex items-center justify-between pf-mobile-drawer-head px-4 py-3">
-              <p className="flex items-center gap-2 text-sm font-bold text-pf-text">
+              <p className="flex items-center gap-2 text-sm font-semibold text-pf-text">
                 <ShoppingCart className="h-4 w-4 text-pf-primary-hover" strokeWidth={2} />
                 Carrito ({cartLineCount})
               </p>
@@ -1123,14 +1123,14 @@ export function TouchSalePage() {
             <div className="space-y-4">
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-4 rounded-xl border border-pf-border bg-pf-primary-soft/25 px-4 py-3">
-                  <span className="text-sm font-bold uppercase tracking-wide text-pf-text-tertiary">Total</span>
-                  <span className="text-2xl font-black tabular-nums tracking-tight text-pf-text">
+                  <span className="text-sm font-semibold text-pf-text-tertiary">Total</span>
+                  <span className="text-2xl font-semibold tabular-nums tracking-tight text-pf-text">
                     {formatMoney(sym, total)}
                   </span>
                 </div>
 
                 <div className="flex items-center justify-between gap-4 rounded-xl border-2 border-pf-primary/40 bg-pf-surface-elevated px-4 py-3">
-                  <label htmlFor="checkout-amount-touch" className="text-sm font-bold uppercase tracking-wide text-pf-text-tertiary">
+                  <label htmlFor="checkout-amount-touch" className="text-sm font-semibold text-pf-text-tertiary">
                     Cantidad
                   </label>
                   <Input
@@ -1139,7 +1139,7 @@ export function TouchSalePage() {
                     type="number"
                     step="any"
                     min={0}
-                    className="max-w-[180px] text-right text-xl font-bold"
+                    className="max-w-[180px] text-right text-xl font-semibold"
                     value={checkoutAmount}
                     onChange={(e) => setCheckoutAmount(e.target.value)}
                     onKeyDown={(e) => {
@@ -1158,8 +1158,8 @@ export function TouchSalePage() {
                     ? "border-pf-success-soft bg-pf-success-soft/40"
                     : "border-pf-border bg-pf-surface-elevated"
                 }`}>
-                  <span className="text-sm font-bold uppercase tracking-wide text-pf-text-tertiary">Cambio</span>
-                  <span className={`text-xl font-black tabular-nums ${cambio > 0 ? "text-pf-success" : "text-pf-text-tertiary"}`}>
+                  <span className="text-sm font-semibold text-pf-text-tertiary">Cambio</span>
+                  <span className={`text-xl font-semibold tabular-nums ${cambio > 0 ? "text-pf-success" : "text-pf-text-tertiary"}`}>
                     {formatMoney(sym, cambio)}
                   </span>
                 </div>
@@ -1169,8 +1169,8 @@ export function TouchSalePage() {
                     ? "border-pf-warning-soft bg-pf-warning-soft/40"
                     : "border-pf-border bg-pf-surface-elevated"
                 }`}>
-                  <span className="text-sm font-bold uppercase tracking-wide text-pf-text-tertiary">Saldo</span>
-                  <span className={`text-xl font-black tabular-nums ${saldo > 0 ? "text-pf-warning" : "text-pf-text-tertiary"}`}>
+                  <span className="text-sm font-semibold text-pf-text-tertiary">Saldo</span>
+                  <span className={`text-xl font-semibold tabular-nums ${saldo > 0 ? "text-pf-warning" : "text-pf-text-tertiary"}`}>
                     {formatMoney(sym, saldo)}
                   </span>
                 </div>

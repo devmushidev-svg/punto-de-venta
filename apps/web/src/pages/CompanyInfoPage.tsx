@@ -222,7 +222,7 @@ export function CompanyInfoPage() {
         <div className="grid gap-8 lg:grid-cols-2 lg:gap-10">
           <div className="space-y-8">
             <section>
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-pf-muted mb-3">Datos generales</h2>
+              <h2 className="text-sm font-semibold text-pf-muted mb-3">Datos generales</h2>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Nombre de la empresa" className="sm:col-span-2">
                   <Input
@@ -285,7 +285,7 @@ export function CompanyInfoPage() {
             </section>
 
             <section>
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-pf-muted mb-3">Dirección fiscal</h2>
+              <h2 className="text-sm font-semibold text-pf-muted mb-3">Dirección fiscal</h2>
               <Field label="Dirección">
                 <Textarea
                   value={form.address ?? ""}
@@ -320,7 +320,7 @@ export function CompanyInfoPage() {
             </section>
 
             <section>
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-pf-muted mb-3">Correo de recuperación</h2>
+              <h2 className="text-sm font-semibold text-pf-muted mb-3">Correo de recuperación</h2>
               <Field label="Correo para recuperación de acceso">
                 <Input
                   type="email"
@@ -334,7 +334,7 @@ export function CompanyInfoPage() {
 
           <div className="space-y-8">
             <section>
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-pf-muted mb-3">Logo</h2>
+              <h2 className="text-sm font-semibold text-pf-muted mb-3">Logo</h2>
               <p className="text-xs text-pf-muted mb-2">
                 Puede subir PNG, JPEG o WebP (se guarda en el servidor) o pegar una URL pública.
               </p>
@@ -371,7 +371,7 @@ export function CompanyInfoPage() {
             </section>
 
             <section className="rounded-2xl border border-pf-warning-soft/40 bg-pf-primary-soft p-4 shadow-md">
-              <h2 className="mb-3 text-sm font-bold text-pf-text">Idioma / formato de fecha y moneda</h2>
+              <h2 className="mb-3 text-sm font-semibold text-pf-text">Idioma / formato de fecha y moneda</h2>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Idioma">
                   <Select

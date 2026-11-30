@@ -2034,13 +2034,13 @@ export function NewSalePage() {
             ) : (
               <CheckCircle2 className="h-6 w-6 shrink-0" strokeWidth={2} />
             )}
-            <span className="text-base font-bold">{toast.message}</span>
+            <span className="text-base font-semibold">{toast.message}</span>
           </div>
         </div>
       )}
       {cashRequiredLoading ? (
         <div className="rounded-xl border border-pf-border bg-pf-surface-elevated p-6 text-center shadow-sm">
-          <p className="text-sm font-bold text-pf-text">Verificando caja abierta…</p>
+          <p className="text-sm font-semibold text-pf-text">Verificando caja abierta…</p>
           <p className="mt-1 text-sm text-pf-muted">Un momento antes de iniciar la venta.</p>
         </div>
       ) : cashRequiredBlocked && token ? (
@@ -2103,7 +2103,7 @@ export function NewSalePage() {
                   </Field>
                   <div>
                     <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0">
-                      <span className="text-[9px] font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">
+                      <span className="text-[9px] font-semibold text-pf-text-tertiary">
                         Fecha
                       </span>
                       {!isEditMode ? (
@@ -2134,7 +2134,7 @@ export function NewSalePage() {
                       role="textbox"
                       aria-readonly="true"
                       aria-label={`Fecha de la venta, ${saleDateDisplayStr}`}
-                      className="mt-0 flex !h-7 min-h-[28px] cursor-default items-center rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated px-1.5 text-[11px] font-bold tabular-nums text-pf-text shadow-[var(--pf-control-shadow)] outline-none focus-visible:ring-2 focus-visible:ring-pf-primary focus-visible:ring-offset-1"
+                      className="mt-0 flex !h-7 min-h-[28px] cursor-default items-center rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated px-1.5 text-[11px] font-semibold tabular-nums text-pf-text shadow-[var(--pf-control-shadow)] outline-none focus-visible:ring-2 focus-visible:ring-pf-primary focus-visible:ring-offset-1"
                       onKeyDown={(e) => {
                         tryHeaderArrowNav(e, "fecha");
                       }}
@@ -2357,7 +2357,7 @@ export function NewSalePage() {
                 {/* Los datos secundarios se pliegan en teléfono: cliente y productos
                     siguen siendo el primer tramo visible del flujo de cobro. */}
                 <div className="pf-sale-extra-details min-h-0 min-w-0 xl:col-span-6 xl:pl-1">
-                  <div className="mb-0.5 text-[11px] font-bold text-pf-text-secondary">Datos de venta y lista de precios</div>
+                  <div className="mb-0.5 text-[11px] font-semibold text-pf-text-secondary">Datos de venta y lista de precios</div>
                   <div className="pf-sale-extra-details-body min-h-0 min-w-0 flex-col gap-0.5">
                   <Field
                     label="Vendedor (opc.)"
@@ -2456,7 +2456,7 @@ export function NewSalePage() {
                 >
                   <div className="flex items-start gap-2">
                     <div className="min-w-0 flex-1">
-                      <p className="line-clamp-2 text-sm font-bold leading-snug text-pf-text">
+                      <p className="line-clamp-2 text-sm font-semibold leading-snug text-pf-text">
                         {l.product.name}
                       </p>
                       <p className="mt-0.5 font-mono text-[11px] text-pf-text-tertiary">
@@ -2492,7 +2492,7 @@ export function NewSalePage() {
 
                   <div className="mt-3 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2">
                     <label className="min-w-0">
-                      <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-pf-text-tertiary">
+                      <span className="mb-1 block text-[10px] font-semibold text-pf-text-tertiary">
                         Cant.
                       </span>
                       <Input
@@ -2548,7 +2548,7 @@ export function NewSalePage() {
                       />
                     </label>
                     <label className="min-w-0">
-                      <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-pf-text-tertiary">
+                      <span className="mb-1 block text-[10px] font-semibold text-pf-text-tertiary">
                         Precio final
                       </span>
                       <Input
@@ -2575,10 +2575,10 @@ export function NewSalePage() {
                       />
                     </label>
                     <div className="min-w-[4.75rem] rounded-lg bg-pf-surface px-2 py-2 text-right">
-                      <p className="text-[10px] font-bold uppercase tracking-wide text-pf-text-tertiary">
+                      <p className="text-[10px] font-semibold text-pf-text-tertiary">
                         Total
                       </p>
-                      <p className="mt-0.5 text-sm font-black tabular-nums text-pf-text">
+                      <p className="mt-0.5 text-sm font-semibold tabular-nums text-pf-text">
                         {formatMoney(sym, computeLineTotal(l))}
                       </p>
                     </div>
@@ -2586,7 +2586,7 @@ export function NewSalePage() {
 
                   {canOverridePrice ? (
                     <label className="mt-2 block max-w-[10rem]">
-                      <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-pf-text-tertiary">
+                      <span className="mb-1 block text-[10px] font-semibold text-pf-text-tertiary">
                         Descuento %
                       </span>
                       <Input
@@ -2620,7 +2620,7 @@ export function NewSalePage() {
         <div className="hidden flex-1 overflow-x-auto rounded-b-2xl border border-t-0 border-pf-border bg-pf-surface-elevated shadow-[var(--pf-shadow-sm)] sm:block">
           <table className="w-full min-w-[720px] text-sm">
             <thead>
-              <tr className="pf-table-thead text-left uppercase tracking-wide">
+              <tr className="pf-table-thead text-left">
                 <th className="px-2 py-2 w-24">Código</th>
                 <th className="px-2 py-2">Descripción</th>
                 <th className="px-2 py-2 w-[6rem] text-right">Cant.</th>
@@ -2641,7 +2641,7 @@ export function NewSalePage() {
                   onDoubleClick={() => openProductEditorFromLine(i)}
                   className={`pf-table-row cursor-pointer transition hover:bg-pf-surface ${
                     selectedLineIndex === i
-                      ? "bg-[linear-gradient(to_right,var(--pf-row-selected-from),var(--pf-row-selected-to))]"
+                      ? "bg-[color:var(--pf-row-selected-from)]"
                       : posBehavior.showStockWhileSelling &&
                           tracksStock(l.product) &&
                           l.qty > l.product.stock
@@ -2901,26 +2901,26 @@ export function NewSalePage() {
         {/* Resumen monetario (antes estaba duplicado en la cabecera) */}
         <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl border border-pf-border bg-white p-2 text-sm shadow-sm sm:grid-cols-4 sm:gap-3 sm:p-3">
           <div className="rounded-lg bg-pf-surface px-3 py-2.5">
-            <span className="block text-[10px] font-bold uppercase tracking-wide text-pf-muted">Total exento</span>
+            <span className="block text-[10px] font-semibold text-pf-muted">Total exento</span>
             <span className="mt-1 block font-semibold tabular-nums text-pf-text-secondary">
               {formatMoney(sym, totals.exento)}
             </span>
           </div>
           <div className="rounded-lg bg-pf-surface px-3 py-2.5">
-            <span className="block text-[10px] font-bold uppercase tracking-wide text-pf-muted">Total gravado</span>
+            <span className="block text-[10px] font-semibold text-pf-muted">Total gravado</span>
             <span className="mt-1 block font-semibold tabular-nums text-pf-text-secondary">
               {formatMoney(sym, totals.gravado)}
             </span>
           </div>
           <div className="rounded-lg bg-pf-surface px-3 py-2.5">
-            <span className="block text-[10px] font-bold uppercase tracking-wide text-pf-muted">Impuestos</span>
+            <span className="block text-[10px] font-semibold text-pf-muted">Impuestos</span>
             <span className="mt-1 block font-semibold tabular-nums text-pf-text-secondary">
               {formatMoney(sym, totals.tax)}
             </span>
           </div>
           <div className="rounded-lg bg-[color:var(--pf-text)] px-3 py-2.5 text-right text-white shadow-md">
-            <span className="block text-[10px] font-bold uppercase tracking-wide text-pf-surface-muted">Total</span>
-            <span className="mt-1 block text-base font-black tabular-nums text-white sm:text-xl">
+            <span className="block text-[10px] font-semibold text-pf-surface-muted">Total</span>
+            <span className="mt-1 block text-base font-semibold tabular-nums text-white sm:text-xl">
               {formatMoney(sym, totals.total)}
             </span>
           </div>
@@ -3161,7 +3161,7 @@ export function NewSalePage() {
           <div className="mt-3 max-h-[min(65vh,560px)] overflow-auto rounded-xl border border-pf-border bg-pf-surface-elevated shadow-sm">
             <table className="w-full min-w-[900px] text-sm">
               <thead className="sticky top-0 z-10">
-                <tr className="pf-table-thead text-left text-xs font-bold uppercase tracking-wide">
+                <tr className="pf-table-thead text-left text-xs font-semibold">
                   <th className="px-3 py-2.5">Código</th>
                   <th className="px-3 py-2.5">Descripción</th>
                   <th className="px-3 py-2.5">Und.</th>
@@ -3226,7 +3226,7 @@ export function NewSalePage() {
                             {p.name}
                           </span>
                           {outOfStock && (
-                            <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-pf-danger-soft/60 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-pf-danger">
+                            <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-pf-danger-soft/60 px-2 py-0.5 text-[10px] font-semibold text-pf-danger">
                               <AlertTriangle className="h-3 w-3" />
                               Sin stock
                             </span>
@@ -3363,10 +3363,10 @@ export function NewSalePage() {
               <div className="space-y-4">
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-4 rounded-xl border border-pf-border bg-pf-primary-soft/25 px-4 py-3">
-                    <span className="text-sm font-bold uppercase tracking-wide text-pf-text-tertiary">
+                    <span className="text-sm font-semibold text-pf-text-tertiary">
                       Total
                     </span>
-                    <span className="text-2xl font-black tabular-nums tracking-tight text-pf-text">
+                    <span className="text-2xl font-semibold tabular-nums tracking-tight text-pf-text">
                       {formatMoney(sym, total)}
                     </span>
                   </div>
@@ -3376,7 +3376,7 @@ export function NewSalePage() {
                   ) : <div className="flex items-center justify-between gap-4 rounded-xl border-2 border-pf-primary/40 bg-white px-4 py-3">
                     <label
                       htmlFor="checkout-amount"
-                      className="text-sm font-bold uppercase tracking-wide text-pf-text-tertiary"
+                      className="text-sm font-semibold text-pf-text-tertiary"
                     >
                       {creditCheckout ? "Abono" : "Cantidad"}
                     </label>
@@ -3386,7 +3386,7 @@ export function NewSalePage() {
                       type="number"
                       step="any"
                       min={0}
-                      className="max-w-[180px] text-right text-xl font-bold"
+                      className="max-w-[180px] text-right text-xl font-semibold"
                       value={checkoutAmountReceived}
                       onChange={(e) => {
                         setCheckoutAmountReceived(e.target.value);
@@ -3414,11 +3414,11 @@ export function NewSalePage() {
                           : "border-pf-border bg-pf-surface-elevated"
                       }`}
                     >
-                      <span className="text-sm font-bold uppercase tracking-wide text-pf-text-tertiary">
+                      <span className="text-sm font-semibold text-pf-text-tertiary">
                         Cambio
                       </span>
                       <span
-                        className={`text-xl font-black tabular-nums ${cambio > 0 ? "text-pf-success" : "text-pf-text-tertiary"}`}
+                        className={`text-xl font-semibold tabular-nums ${cambio > 0 ? "text-pf-success" : "text-pf-text-tertiary"}`}
                       >
                         {formatMoney(sym, cambio)}
                       </span>
@@ -3432,11 +3432,11 @@ export function NewSalePage() {
                         : "border-pf-border bg-pf-surface-elevated"
                     }`}
                   >
-                    <span className="text-sm font-bold uppercase tracking-wide text-pf-text-tertiary">
+                    <span className="text-sm font-semibold text-pf-text-tertiary">
                       Saldo
                     </span>
                     <span
-                      className={`text-xl font-black tabular-nums ${saldo > 0 ? "text-pf-warning" : "text-pf-text-tertiary"}`}
+                      className={`text-xl font-semibold tabular-nums ${saldo > 0 ? "text-pf-warning" : "text-pf-text-tertiary"}`}
                     >
                       {formatMoney(sym, saldo)}
                     </span>
@@ -3530,8 +3530,8 @@ export function NewSalePage() {
             </p>
             <div className="rounded-xl border border-pf-border bg-pf-surface-elevated px-4 py-3">
               <div className="flex items-center justify-between gap-4 text-sm">
-                <span className="font-bold uppercase tracking-wide text-pf-text-tertiary">Total</span>
-                <span className="text-lg font-black tabular-nums text-pf-text">{formatMoney(sym, totals.total)}</span>
+                <span className="font-semibold text-pf-text-tertiary">Total</span>
+                <span className="text-lg font-semibold tabular-nums text-pf-text">{formatMoney(sym, totals.total)}</span>
               </div>
             </div>
             <div className="grid gap-2 sm:grid-cols-2">

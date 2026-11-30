@@ -68,7 +68,7 @@ export function SalesTrend({ data, sym }: { data: DailySale[]; sym: string }) {
               return (
                 <div className="rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated px-3 py-2 shadow-[var(--pf-shadow-lg)]">
                   <p className="text-xs font-semibold capitalize text-pf-text">{fullFmt.format(parseDay(row.date))}</p>
-                  <p className="mt-0.5 text-sm font-bold tabular-nums text-pf-text">{formatMoney(sym, row.total)}</p>
+                  <p className="mt-0.5 text-sm font-semibold tabular-nums text-pf-text">{formatMoney(sym, row.total)}</p>
                   <p className="text-xs text-pf-text-tertiary">
                     {row.count} venta{row.count !== 1 ? "s" : ""}
                   </p>

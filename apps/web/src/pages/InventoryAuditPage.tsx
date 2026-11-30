@@ -139,7 +139,7 @@ export function InventoryAuditPage() {
       <Card className="space-y-4 p-4 shadow-lg md:p-5">
         <div className="flex items-center gap-2 text-pf-text">
           <ClipboardCheck className="h-5 w-5 shrink-0 text-pf-warning/80" strokeWidth={2} aria-hidden />
-          <h2 className="text-lg font-bold text-pf-text">Nuevo ajuste</h2>
+          <h2 className="text-lg font-semibold text-pf-text">Nuevo ajuste</h2>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Motivo">
@@ -178,7 +178,7 @@ export function InventoryAuditPage() {
           <div className="overflow-x-auto rounded-2xl border border-white/60 bg-white/85 shadow-inner">
             <table className="w-full min-w-[480px] text-sm">
               <thead>
-                <tr className="bg-pf-surface text-left text-xs font-bold text-pf-text-secondary">
+                <tr className="bg-pf-surface text-left text-xs font-semibold text-pf-text-secondary">
                   <th className="p-2">Producto</th>
                   <th className="p-2 w-36">Cambio (+/−)</th>
                   <th className="p-2 w-12" />
@@ -188,7 +188,7 @@ export function InventoryAuditPage() {
                 {lines.map((l, i) => (
                   <tr key={l.productId} className="border-t border-pf-border/90 transition hover:bg-pf-warning-soft/25">
                     <td className="p-2">
-                      <span className="font-bold text-pf-text">{l.product.name}</span>
+                      <span className="font-semibold text-pf-text">{l.product.name}</span>
                       <span className="block font-mono text-xs text-pf-muted">{l.product.sku}</span>
                     </td>
                     <td className="p-2">
@@ -211,7 +211,7 @@ export function InventoryAuditPage() {
                       <Button
                         type="button"
                         variant="ghost"
-                        className="min-h-11 touch-manipulation text-xs font-bold text-pf-danger sm:min-h-9"
+                        className="min-h-11 touch-manipulation text-xs font-semibold text-pf-danger sm:min-h-9"
                         onClick={() => removeLine(i)}
                       >
                         Quitar
@@ -237,7 +237,7 @@ export function InventoryAuditPage() {
       <Card className="overflow-x-auto p-0 shadow-lg">
         <div className="flex items-center gap-2 border-b border-pf-border/80 bg-pf-surface px-4 py-3">
           <History className="h-5 w-5 shrink-0 text-pf-muted" strokeWidth={2} aria-hidden />
-          <h2 className="text-lg font-bold text-pf-text">Ajustes recientes</h2>
+          <h2 className="text-lg font-semibold text-pf-text">Ajustes recientes</h2>
         </div>
         {loading ? (
           <p className="p-6 text-center font-medium text-pf-muted">Cargando…</p>
@@ -246,7 +246,7 @@ export function InventoryAuditPage() {
         ) : (
           <table className="w-full min-w-[640px] text-sm">
             <thead className="sticky top-0 z-10">
-              <tr className="border-b border-pf-border/80 bg-pf-surface text-left text-xs font-bold text-pf-text-secondary shadow-sm backdrop-blur-md">
+              <tr className="border-b border-pf-border/80 bg-pf-surface text-left text-xs font-semibold text-pf-text-secondary shadow-sm backdrop-blur-md">
                 <th className="p-2">Número</th>
                 <th className="p-2">Fecha</th>
                 <th className="p-2">Motivo</th>

@@ -160,7 +160,7 @@ export function SaleComprobantePage() {
             {o?.logoUrl ? (
               <img src={o.logoUrl} alt="" className="h-14 w-auto max-w-[200px] object-contain" />
             ) : null}
-            <h1 className="text-xl font-bold tracking-tight text-pf-text">{o?.name ?? organization?.name ?? "Empresa"}</h1>
+            <h1 className="text-xl font-semibold tracking-tight text-pf-text">{o?.name ?? organization?.name ?? "Empresa"}</h1>
             {o?.slogan ? <p className="text-sm text-pf-text-tertiary">{o.slogan}</p> : null}
             {ticket.headerLine ? (
               <p className="text-sm text-pf-text-secondary whitespace-pre-line">{ticket.headerLine}</p>
@@ -177,7 +177,7 @@ export function SaleComprobantePage() {
             </div>
           </div>
           <div className="shrink-0 text-left sm:text-right space-y-1">
-            <p className="text-xs font-semibold uppercase tracking-wide text-pf-muted">{title}</p>
+            <p className="text-xs font-semibold text-pf-muted">{title}</p>
             <p className="text-lg font-mono font-semibold text-pf-text">No. {sale.invoiceNumber ?? sale.id.slice(0, 8)}</p>
             <p className="text-sm text-pf-text-tertiary">{formatDate(sale.saleDate)}</p>
             {sale.terms ? (
@@ -196,7 +196,7 @@ export function SaleComprobantePage() {
         </header>
 
         <section className="py-5 space-y-1 text-sm">
-          <h2 className="text-xs font-semibold uppercase tracking-wide text-pf-muted">Cliente</h2>
+          <h2 className="text-xs font-semibold text-pf-muted">Cliente</h2>
           {sale.customer ? (
             <div className="text-pf-text">
               <p className="font-medium text-pf-text">{sale.customer.name}</p>
@@ -215,7 +215,7 @@ export function SaleComprobantePage() {
         <div className="overflow-x-auto border border-pf-border rounded-lg print:border-pf-border">
           <table className="w-full min-w-[640px] text-sm">
             <thead>
-              <tr className="bg-pf-surface border-b border-pf-border text-left text-xs font-medium uppercase tracking-wide text-pf-muted">
+              <tr className="bg-pf-surface border-b border-pf-border text-left text-xs font-medium text-pf-muted">
                 {showSku ? <th className="p-2 w-24">Código</th> : null}
                 <th className="p-2">Descripción</th>
                 <th className="p-2 text-right w-20">Cant.</th>
@@ -275,7 +275,7 @@ export function SaleComprobantePage() {
                 </div>
               </>
             ) : null}
-            <div className="flex justify-between text-base font-bold text-pf-text pt-1">
+            <div className="flex justify-between text-base font-semibold text-pf-text pt-1">
               <span>Total</span>
               <span className="tabular-nums">{formatMoney(sym, sale.total)}</span>
             </div>

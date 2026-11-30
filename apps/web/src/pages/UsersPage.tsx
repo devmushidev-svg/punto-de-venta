@@ -150,7 +150,7 @@ export function UsersPage() {
       <Card className="overflow-x-auto p-0 shadow-lg">
         <table className="w-full min-w-[520px] text-sm">
           <thead className="sticky top-0 z-10">
-            <tr className="border-b border-pf-border/80 bg-pf-surface text-left text-xs font-bold text-pf-text-secondary shadow-sm backdrop-blur-md">
+            <tr className="border-b border-pf-border/80 bg-pf-surface text-left text-xs font-semibold text-pf-text-secondary shadow-sm backdrop-blur-md">
               <th className="p-3">Usuario</th>
               <th className="p-3">Nombre</th>
               <th className="p-3">Rol</th>

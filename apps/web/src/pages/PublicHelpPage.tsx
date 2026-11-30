@@ -11,7 +11,7 @@ export function PublicHelpPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-pf-border bg-pf-surface-elevated px-4 py-3">
           <Link
             to="/login"
-            className="inline-flex min-h-[44px] items-center rounded-xl px-2 text-sm font-bold text-pf-primary-hover underline-offset-2 hover:underline touch-manipulation"
+            className="inline-flex min-h-[44px] items-center rounded-xl px-2 text-sm font-semibold text-pf-primary-hover underline-offset-2 hover:underline touch-manipulation"
           >
             ← Volver al inicio de sesión
           </Link>
