@@ -899,3 +899,20 @@ model SupplierOrderLine {
   unitPrice Float?
   notes     String?
 }
+
+/// Bitácora: quién hizo qué y cuándo (ventas, productos, caja, usuarios...).
+/// La API crea esta tabla sola si falta (lib/audit.ts) con la misma definición.
+model AuditLog {
+  id             String   @id @default(cuid())
+  organizationId String
+  userId         String?
+  action         String
+  entityType     String
+  entityId       String?
+  summary        String
+  detailJson     String   @default("{}")
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([entityType, entityId])
+}

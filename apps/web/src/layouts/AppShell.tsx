@@ -29,6 +29,7 @@ import {
   Truck,
   User,
   UserCog,
+  History,
   UserSquare,
   Users,
   Wallet,
@@ -141,6 +142,7 @@ const SECTIONS: NavSectionDef[] = [
     items: [
       { to: "/empresa", label: "Información empresa", icon: Building2 },
       { to: "/usuarios", label: "Usuarios y permisos", icon: UserCog, admin: true },
+      { to: "/bitacora", label: "Bitácora", icon: History, admin: true },
       { to: "/configuracion", label: "Configuración", icon: SlidersHorizontal, admin: true },
       { to: "/ayuda", label: "Ayuda y FAQ", icon: CircleHelp },
     ],
