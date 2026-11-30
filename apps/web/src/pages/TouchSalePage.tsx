@@ -424,6 +424,12 @@ export function TouchSalePage() {
       setErr("Indique una cantidad mayor que cero en al menos una línea.");
       return;
     }
+    // Igual que venta estándar: un pago al contado menor al total dejaría un faltante en caja. Vacío = pago exacto.
+    const received = Number(checkoutAmount);
+    if (!isCreditSaleTerm(terms) && terms !== "TARJETA" && checkoutAmount.trim() !== "" && received < totals.total) {
+      setErr(`Cantidad recibida insuficiente: faltan ${formatMoney(sym, totals.total - received)} para completar la factura.`);
+      return;
+    }
     setBusy(true);
     try {
       if (customerId.trim()) {

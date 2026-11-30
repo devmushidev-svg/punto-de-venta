@@ -1483,6 +1483,7 @@ api.post("/customers", async (c) => {
     defaultPriceTier?: number | null;
   }>();
   if (!strOrEmpty(body.name)) return c.json({ error: "Nombre requerido" }, 400);
+  if (strOrEmpty(body.name).length > 150) return c.json({ error: "El nombre admite hasta 150 caracteres" }, 400);
   const tier =
     body.defaultPriceTier == null
       ? null
@@ -1531,6 +1532,7 @@ api.patch("/customers/:id", async (c) => {
     data[k] = body[k];
   }
   if (data.name !== undefined && !strOrEmpty(data.name)) return c.json({ error: "Nombre requerido" }, 400);
+  if (strOrEmpty(data.name).length > 150) return c.json({ error: "El nombre admite hasta 150 caracteres" }, 400);
   if (body.defaultPriceTier !== undefined) {
     const t = body.defaultPriceTier;
     if (t !== null && !Number.isFinite(Number(t))) return c.json({ error: "Lista de precios inválida" }, 400);
@@ -1563,6 +1565,7 @@ api.post("/suppliers", requireAdmin, async (c) => {
     address?: string;
   }>();
   if (!strOrEmpty(body.name)) return c.json({ error: "Nombre requerido" }, 400);
+  if (strOrEmpty(body.name).length > 150) return c.json({ error: "El nombre admite hasta 150 caracteres" }, 400);
   const s = await prisma.supplier.create({
     data: {
       organizationId: jwt.orgId,
@@ -1584,6 +1587,9 @@ api.patch("/suppliers/:id", requireAdmin, async (c) => {
   for (const k of ["name", "phone", "email", "taxId", "address"]) {
     if (body[k] !== undefined) data[k] = body[k];
   }
+  if (data.name !== undefined && !strOrEmpty(data.name)) return c.json({ error: "Nombre requerido" }, 400);
+  if (strOrEmpty(data.name).length > 150) return c.json({ error: "El nombre admite hasta 150 caracteres" }, 400);
+  if (data.name !== undefined) data.name = strOrEmpty(data.name);
   const r = await prisma.supplier.updateMany({ where: { id, organizationId: jwt.orgId }, data });
   if (r.count === 0) return c.json({ error: "No encontrado" }, 404);
   return c.json(await prisma.supplier.findUnique({ where: { id } }));
@@ -2955,6 +2961,13 @@ api.post("/cash-movements", async (c) => {
     where: { id: body.sessionId, organizationId: jwt.orgId, userId: jwt.sub, closedAt: null },
   });
   if (!sess) return c.json({ error: "Sesión no encontrada o cerrada" }, 404);
+  if (body.category === "RETIRO" || body.category === "GASTO") {
+    // Un retiro mayor al efectivo deja el esperado en negativo y el cierre no cuadra.
+    const { efectivoCajaSugerido } = await buildCashDiaryForSession(jwt.orgId, jwt.sub, sess, new Date());
+    if (efectivoCajaSugerido + cashMovementDelta(body.category, amt) < 0) {
+      return c.json({ error: `No hay suficiente efectivo en caja: hay ${efectivoCajaSugerido.toFixed(2)}.` }, 400);
+    }
+  }
   const row = await prisma.cashMovement.create({
     data: {
       organizationId: jwt.orgId,
