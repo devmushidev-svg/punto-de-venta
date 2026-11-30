@@ -126,6 +126,8 @@ export const AUTHORIZATION_MANIFEST: Record<string, string> = {
   "GET /api/backup/export": "admin",
   "POST /api/backup/import": "admin",
   "GET /api/import/template": "admin",
+  "POST /api/import/analyze": "admin",
+  "POST /api/import/smart": "admin",
   "POST /api/import/excel": "admin",
 };
 

@@ -12,6 +12,7 @@ import {
   type ConnectionMode,
 } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
+import { ExcelImportButton } from "../components/ExcelImportButton";
 import { Button, Card, Field, Input, Select, Textarea } from "../components/ui";
 import type { PfThemeId } from "../theme/pfTheme";
 import { usePfTheme } from "../theme/ThemeProvider";
@@ -321,27 +322,6 @@ export function SettingsPage() {
     }
   }
 
-  async function uploadExcelImport(kind: "products" | "customers" | "suppliers", file: File | null) {
-    if (!token || !admin || !file) return;
-    setImportMsg("");
-    setImportBusy(true);
-    try {
-      const fd = new FormData();
-      fd.set("type", kind);
-      fd.set("file", file);
-      const j = await apiFetch<{ imported?: number; errors?: string[] }>("/api/import/excel", {
-        method: "POST",
-        token,
-        body: fd,
-      });
-      const errs = j.errors?.length ? ` · Avisos: ${j.errors.slice(0, 5).join("; ")}` : "";
-      setImportMsg(`Importados: ${j.imported ?? 0}${errs}`);
-    } catch (e) {
-      setImportMsg(e instanceof Error ? e.message : "Error");
-    } finally {
-      setImportBusy(false);
-    }
-  }
 
   async function replaceBackupFull(file: File | null) {
     if (!token || !admin || !file) return;
@@ -437,20 +417,6 @@ export function SettingsPage() {
     }
   }
 
-  async function downloadImportTemplate(kind: "products" | "customers" | "suppliers") {
-    if (!token || !admin) return;
-    setErr("");
-    try {
-      const blob = await apiDownload(`/api/import/template?type=${kind}`, token);
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = `plantilla-${kind}.xlsx`;
-      a.click();
-      URL.revokeObjectURL(a.href);
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Error al descargar plantilla");
-    }
-  }
 
   if (!admin) return <Navigate to="/" replace />;
 
@@ -953,71 +919,15 @@ export function SettingsPage() {
 
             <Card className="space-y-4 p-4 md:p-5">
               <div>
-                <h2 className="text-base font-semibold text-pf-text">Importar Excel</h2>
+                <h2 className="text-base font-semibold text-pf-text">Importar desde Excel</h2>
                 <p className="mt-0.5 text-xs text-pf-text-tertiary">
-                  Plantillas: productos, clientes o proveedores. Primera fila = encabezados.
+                  Suba el Excel como lo tenga (de otro sistema, con títulos arriba): se reconocen las columnas y se muestra una vista previa antes de guardar.
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="min-h-10"
-                  disabled={importBusy}
-                  onClick={() => void downloadImportTemplate("products")}
-                >
-                  Plantilla productos
-                </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="min-h-10"
-                  disabled={importBusy}
-                  onClick={() => void downloadImportTemplate("customers")}
-                >
-                  Plantilla clientes
-                </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="min-h-10"
-                  disabled={importBusy}
-                  onClick={() => void downloadImportTemplate("suppliers")}
-                >
-                  Plantilla proveedores
-                </Button>
-              </div>
-              <div className="grid gap-2 sm:grid-cols-3">
-                <label className="text-xs font-semibold text-pf-text-tertiary">
-                  Productos (.xlsx)
-                  <Input
-                    type="file"
-                    accept=".xlsx"
-                    className="mt-1"
-                    disabled={importBusy}
-                    onChange={(e) => void uploadExcelImport("products", e.target.files?.[0] ?? null)}
-                  />
-                </label>
-                <label className="text-xs font-semibold text-pf-text-tertiary">
-                  Clientes (.xlsx)
-                  <Input
-                    type="file"
-                    accept=".xlsx"
-                    className="mt-1"
-                    disabled={importBusy}
-                    onChange={(e) => void uploadExcelImport("customers", e.target.files?.[0] ?? null)}
-                  />
-                </label>
-                <label className="text-xs font-semibold text-pf-text-tertiary">
-                  Proveedores (.xlsx)
-                  <Input
-                    type="file"
-                    accept=".xlsx"
-                    className="mt-1"
-                    disabled={importBusy}
-                    onChange={(e) => void uploadExcelImport("suppliers", e.target.files?.[0] ?? null)}
-                  />
-                </label>
+                <ExcelImportButton kind="products" label="Productos" />
+                <ExcelImportButton kind="customers" label="Clientes" />
+                <ExcelImportButton kind="suppliers" label="Proveedores" />
               </div>
               {importMsg ? (
                 <p className="rounded-lg border border-pf-border bg-pf-surface-soft px-3 py-2 text-xs font-medium text-pf-text">{importMsg}</p>
