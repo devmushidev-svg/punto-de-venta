@@ -40,6 +40,7 @@ const ReportsPage = lazy(() => import("./pages/ReportsPage").then((m) => ({ defa
 const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 const CompanyInfoPage = lazy(() => import("./pages/CompanyInfoPage").then((m) => ({ default: m.CompanyInfoPage })));
 const UsersPage = lazy(() => import("./pages/UsersPage").then((m) => ({ default: m.UsersPage })));
+const AuditPage = lazy(() => import("./pages/AuditPage").then((m) => ({ default: m.AuditPage })));
 function RouteFallback() {
   return (
     <div className="flex min-h-[50vh] items-center justify-center text-sm text-pf-muted" aria-busy="true">
@@ -200,6 +201,7 @@ export default function App() {
         <Route path="ayuda" element={<HelpPage />} />
         <Route path="empresa" element={<CompanyInfoPage />} />
         <Route path="usuarios" element={<UsersPage />} />
+        <Route path="bitacora" element={<AuditPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

@@ -84,6 +84,7 @@ import { buildCashCloseReportHtml } from "./lib/cashCloseReportHtml.js";
 import { buildStockTransferPrintHtml } from "./lib/stockTransferPrintHtml.js";
 import { seedDemoData } from "./lib/demoSeeder.js";
 import { assertProductionConfig } from "./lib/productionConfig.js";
+import { AUDIT_ENTITY_LABELS, describeAuditEvent, ensureAuditTable, isAuditedRoute, loadAuditBefore, matchParams, writeAudit } from "./lib/audit.js";
 
 assertProductionConfig();
 
@@ -472,6 +473,7 @@ app.post("/auth/login", async (c) => {
 
   const localContext = await ensureDefaultBranchDevice(user.organizationId);
   const effectivePermissions = effectivePermissionList(user.role, user.permissionsJson);
+  await writeAudit(user.organizationId, user.id, { action: "Inició sesión", entityType: "sesion", summary: `Inició sesión como ${user.username}` });
   const token = signToken({
     sub: user.id,
     orgId: user.organizationId,
@@ -588,6 +590,69 @@ api.use("*", async (c, next) => {
     return c.json({ error: "Ruta sin autorizacion declarada en el manifiesto." }, 403);
   }
   await next();
+});
+
+/** Bitácora: tras cada operación exitosa que tenga regla en lib/audit.ts, anota quién, qué y cuándo. */
+api.use("*", async (c, next) => {
+  const matched = (c.req.matchedRoutes ?? []).filter((r) => r.method !== "ALL");
+  const final = matched[matched.length - 1];
+  const route = final ? `${final.method} ${final.path}` : "";
+  if (c.req.method === "GET" || !isAuditedRoute(route)) return next();
+  const jwt = c.get("jwt");
+  const params = matchParams(final!.path, c.req.path);
+  const isJson = (c.req.header("content-type") ?? "").includes("application/json");
+  // Hono guarda el cuerpo leído: la ruta lo puede volver a leer.
+  const body = isJson ? await c.req.json<Record<string, unknown>>().catch(() => ({})) : {};
+  const before = await loadAuditBefore(route, params, jwt.orgId).catch(() => null);
+  await next();
+  if (c.res.status >= 400) return;
+  const res = (c.res.headers.get("content-type") ?? "").includes("application/json")
+    ? await c.res.clone().json().catch(() => ({}))
+    : {};
+  const entry = describeAuditEvent({ route, params, body: body ?? {}, res: res ?? {}, before: before as Record<string, unknown> | null });
+  if (entry) await writeAudit(jwt.orgId, jwt.sub, entry);
+});
+
+/** Bitácora para el administrador: filtros por fecha (día de Honduras), usuario, tipo y texto. */
+api.get("/audit", requireAdmin, async (c) => {
+  const jwt = c.get("jwt");
+  const q = c.req.query();
+  const page = Math.max(1, Number(q.page) || 1);
+  const pageSize = Math.min(200, Math.max(10, Number(q.pageSize) || 50));
+  const where: Prisma.AuditLogWhereInput = { organizationId: jwt.orgId };
+  if (q.from || q.to) where.createdAt = { ...(q.from ? { gte: hnDayStart(q.from) } : {}), ...(q.to ? { lte: hnDayEnd(q.to) } : {}) };
+  if (q.userId) where.userId = q.userId;
+  if (q.entityType) where.entityType = q.entityType;
+  if (q.q?.trim()) where.summary = { contains: q.q.trim(), mode: "insensitive" };
+  try {
+    await ensureAuditTable();
+    const [total, rows, users] = await Promise.all([
+      prisma.auditLog.count({ where }),
+      prisma.auditLog.findMany({ where, orderBy: { createdAt: "desc" }, skip: (page - 1) * pageSize, take: pageSize }),
+      prisma.user.findMany({ where: { organizationId: jwt.orgId }, select: { id: true, username: true, displayName: true } }),
+    ]);
+    const names = new Map(users.map((u) => [u.id, u.displayName || u.username]));
+    return c.json({
+      total,
+      page,
+      pageSize,
+      entities: AUDIT_ENTITY_LABELS,
+      users: users.map((u) => ({ id: u.id, name: u.displayName || u.username })),
+      items: rows.map((r) => ({
+        id: r.id,
+        createdAt: r.createdAt,
+        userId: r.userId,
+        userName: r.userId ? names.get(r.userId) ?? "Usuario eliminado" : "Sistema",
+        action: r.action,
+        entityType: r.entityType,
+        entityId: r.entityId,
+        summary: r.summary,
+      })),
+    });
+  } catch (e) {
+    console.error("[bitacora] lectura:", e instanceof Error ? e.message : e);
+    return c.json({ error: "No se pudo leer la bitácora. Intente de nuevo." }, 500);
+  }
 });
 
 api.get("/auth/me", async (c) => {
