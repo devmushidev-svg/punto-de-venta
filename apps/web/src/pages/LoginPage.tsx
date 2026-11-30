@@ -1,21 +1,20 @@
 import { LogIn } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { AppAmbient } from "../components/AppAmbient";
 import { BrandLogo } from "../components/BrandLogo";
-import { Button, Card, Field, Input, Select } from "../components/ui";
+import { Button, Card, Field, Input } from "../components/ui";
 
-type OrgRow = { id: string; slug: string; name: string };
+const ORG_CODE_KEY = "pf_org_code";
 
 export function LoginPage() {
   const { login, token, loading } = useAuth();
   const navigate = useNavigate();
-  const [orgs, setOrgs] = useState<OrgRow[]>([]);
-  const [orgsLoading, setOrgsLoading] = useState(true);
-  const [orgsError, setOrgsError] = useState("");
-  const [orgId, setOrgId] = useState("");
+  // La landing envía ?empresa=<código> al terminar el alta; luego se recuerda en el equipo.
+  const [orgCode, setOrgCode] = useState(
+    () => new URLSearchParams(window.location.search).get("empresa") ?? localStorage.getItem(ORG_CODE_KEY) ?? "",
+  );
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPw, setShowPw] = useState(false);
@@ -31,41 +30,22 @@ export function LoginPage() {
     if (!loading && token) navigate("/", { replace: true });
   }, [loading, token, navigate]);
 
-  useEffect(() => {
-    let active = true;
-    apiFetch<OrgRow[]>("/auth/organizations")
-      .then((list) => {
-        if (!active) return;
-        setOrgs(list);
-        // La landing envía ?empresa=<slug> al terminar el alta de prueba.
-        const wanted = new URLSearchParams(window.location.search).get("empresa");
-        const preset = list.length === 1 ? list[0] : list.find((o) => o.slug === wanted);
-        if (preset) setOrgId(preset.id);
-        if (list.length === 0) setOrgsError("El sistema todavía no tiene empresas configuradas.");
-      })
-      .catch(() => {
-        if (active) setOrgsError("No se pudo conectar con el servidor. Compruebe la conexión e inténtelo de nuevo.");
-      })
-      .finally(() => {
-        if (active) setOrgsLoading(false);
-      });
-    return () => { active = false; };
-  }, []);
-
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!orgId) {
-      setError(orgsError || "Seleccione una empresa para continuar.");
+    const code = orgCode.trim().toLowerCase();
+    if (!code) {
+      setError("Escriba el código de su empresa para continuar.");
       return;
     }
     setError("");
     setBusy(true);
     try {
       await login({
-        organizationId: orgId,
+        organizationSlug: code,
         username: username.trim(),
         password,
       });
+      localStorage.setItem(ORG_CODE_KEY, code);
       navigate("/", { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error al iniciar sesión");
@@ -97,28 +77,17 @@ export function LoginPage() {
         </div>
       <Card className="pf-login-card p-6 sm:p-7">
         <form onSubmit={onSubmit} className="space-y-4">
-          <Field label="Empresa">
-            <Select
-              value={orgId}
-              onChange={(e) => setOrgId(e.target.value)}
+          <Field label="Código de empresa">
+            <Input
+              autoComplete="organization"
+              autoCapitalize="none"
+              spellCheck={false}
+              value={orgCode}
+              onChange={(e) => setOrgCode(e.target.value)}
+              placeholder="Ej. mi-negocio"
               required
-              disabled={orgsLoading || orgs.length === 0}
-            >
-              {orgs.length === 0 ? (
-                <option value="">{orgsLoading ? "Cargando empresas…" : orgsError ? "Empresas no disponibles" : "Sin empresas configuradas"}</option>
-              ) : (
-                <>
-                  <option value="">Seleccione empresa…</option>
-                  {orgs.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      {o.name}
-                    </option>
-                  ))}
-                </>
-              )}
-            </Select>
+            />
           </Field>
-          {orgsError ? <p className="rounded-lg border border-pf-warning/40 bg-pf-warning-soft px-3 py-2 text-sm font-medium text-pf-text" role="status">{orgsError}</p> : null}
           <Field label="Usuario">
             <Input
               autoComplete="username"
@@ -153,7 +122,7 @@ export function LoginPage() {
               {error}
             </p>
           ) : null}
-          <Button type="submit" className="w-full" disabled={busy || orgsLoading || !orgId}>
+          <Button type="submit" className="w-full" disabled={busy || !orgCode.trim()}>
             <LogIn className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
             {busy ? "Entrando…" : "Iniciar sesión"}
           </Button>

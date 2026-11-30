@@ -11,7 +11,6 @@ export const AUTHORIZATION_MANIFEST: Record<string, string> = {
   "POST /admin/bootstrap-org": "public",
   "POST /admin/subscriptions": "public",
   "POST /auth/trials": "public",
-  "GET /auth/organizations": "public",
   "POST /auth/login": "public",
   "GET /api/audit": "admin",
   "GET /api/auth/me": "auth",
