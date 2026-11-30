@@ -626,6 +626,11 @@ export function SettingsPage() {
                     label="Pedir contraseña de administrador para editar o cancelar facturas"
                   />
                   <Toggle
+                    checked={posBehavior.requireSeller}
+                    onChange={(v) => setPosBehavior({ ...posBehavior, requireSeller: v })}
+                    label="Pedir el vendedor en cada venta (caja compartida)"
+                  />
+                  <Toggle
                     checked={posBehavior.returnsRequireInvoice}
                     onChange={(v) => setPosBehavior({ ...posBehavior, returnsRequireInvoice: v })}
                     label="Permitir devoluciones solo con factura"

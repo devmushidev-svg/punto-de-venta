@@ -13,6 +13,8 @@ import {
   Users,
   WalletCards,
   X,
+  LockKeyhole,
+  LockKeyholeOpen,
 } from "lucide-react";
 import {
   useCallback,
@@ -31,6 +33,8 @@ import { loadSaleCashSessions, type CashSessionOption } from "../lib/saleCashSes
 import { submitSale, isOfflineError } from "../lib/offlineSales";
 import { useAuth } from "../auth/AuthContext";
 import { hasPermission, PERMISSION_KEYS } from "../lib/permissions";
+import { SellerPicker } from "../components/SellerPicker";
+import { AdminPasswordDialog } from "../components/AdminPasswordDialog";
 import { useSaleDocumentToolbarSetter } from "../layouts/SaleDocumentToolbarContext";
 import { CustomerModal } from "../components/CustomerModal";
 import { NewProductModal } from "../components/NewProductModal";
@@ -277,7 +281,11 @@ export function NewSalePage() {
   const { token, organization, user } = useAuth();
   const admin = user?.role === "admin";
   /** Admin siempre; otros con el permiso sales.price_override (antes la pantalla lo ignoraba). */
-  const canOverridePrice = hasPermission(user, PERMISSION_KEYS.SALES_PRICE_OVERRIDE);
+  const hasPriceOverride = hasPermission(user, PERMISSION_KEYS.SALES_PRICE_OVERRIDE);
+  /** Clave de un administrador que desbloqueó precio y descuento solo para esta venta. */
+  const [priceAuth, setPriceAuth] = useState<string | null>(null);
+  const [priceAuthOpen, setPriceAuthOpen] = useState(false);
+  const canOverridePrice = hasPriceOverride || priceAuth !== null;
   const canEditProducts = hasPermission(user, PERMISSION_KEYS.PRODUCTS_EDIT);
   const { id: editSaleId } = useParams();
   const isEditMode = Boolean(editSaleId);
@@ -488,12 +496,6 @@ export function NewSalePage() {
     }, 250);
     return () => window.clearTimeout(id);
   }, [isEditMode, rememberProducts, token]);
-
-  useEffect(() => {
-    if (isEditMode) return;
-    const label = user?.displayName?.trim() || user?.username?.trim() || "";
-    setSellerName(label);
-  }, [isEditMode, user?.displayName, user?.username]);
 
   useEffect(() => {
     if (!token) return;
@@ -1454,6 +1456,10 @@ export function NewSalePage() {
         setErr("Las ventas a crédito requieren un cliente registrado.");
         return;
       }
+      if (posBehavior.requireSeller && !sellerName.trim()) {
+        setErr("Elija el vendedor que atendió la venta.");
+        return;
+      }
       const initialPayment = isCreditSaleTerm(saleTerms)
         ? opts?.paidOverride ?? validateInitialPayment()
         : 0;
@@ -1487,7 +1493,8 @@ export function NewSalePage() {
           priceTier,
           notes: notes.trim() || undefined,
           sellerName: sellerName.trim() || undefined,
-          ...(adminPassword ? { adminPassword } : {}),
+          // Edición: clave para cambiar la factura. Venta nueva: clave que autorizó el precio especial.
+          ...((adminPassword ?? (isEditMode ? null : priceAuth)) ? { adminPassword: adminPassword ?? priceAuth ?? undefined } : {}),
           cashSessionId: cashSessionId || undefined,
           paid: isCreditSaleTerm(saleTerms) ? initialPayment : undefined,
           saleDate: documentSaleDate.toISOString(),
@@ -1558,9 +1565,9 @@ export function NewSalePage() {
           setLines([]);
           setSelectedLineIndex(null);
           setNotes("");
-          setSellerName(
-            user?.displayName?.trim() || user?.username?.trim() || "",
-          );
+          // Vacío: el selector propone el último vendedor de esta PC (o lo pide, si es obligatorio).
+          setSellerName("");
+          setPriceAuth(null);
           setPaid("");
           setTerms(allowedSaleTermOptions[0]?.value ?? "CONTADO");
           setQuickAddCode("");
@@ -1614,6 +1621,7 @@ export function NewSalePage() {
       user,
       organization?.id,
       canOverridePrice,
+      priceAuth,
       allowedSaleTermOptions,
       posBehavior,
       saleDraftStorageKey,
@@ -1641,6 +1649,10 @@ export function NewSalePage() {
         setErr("Las ventas a crédito requieren un cliente registrado.");
         return;
       }
+      if (posBehavior.requireSeller && !sellerName.trim()) {
+        setErr("Elija el vendedor que atendió la venta.");
+        return;
+      }
       if (isEditMode && !isCreditSaleTerm(terms)) {
         void saveSale(opts);
         return;
@@ -1658,6 +1670,7 @@ export function NewSalePage() {
       terms,
       customerId,
       posBehavior,
+      sellerName,
       paid,
       isEditMode,
       saveSale,
@@ -2363,15 +2376,17 @@ export function NewSalePage() {
                   <div className="mb-0.5 text-[11px] font-semibold text-pf-text-secondary">Datos de venta y lista de precios</div>
                   <div className="pf-sale-extra-details-body min-h-0 min-w-0 flex-col gap-0.5">
                   <Field
-                    label="Vendedor (opc.)"
+                    label={posBehavior.requireSeller ? "Vendedor" : "Vendedor (opc.)"}
                     className="min-w-0 shrink-0"
                     compact
                   >
-                    <Input
+                    <SellerPicker
                       value={sellerName}
-                      onChange={(e) => setSellerName(e.target.value)}
-                      placeholder="Nombre en ticket / reportes"
-                      className="!h-7 !min-h-[28px] px-1.5 py-0 text-xs"
+                      onChange={setSellerName}
+                      required={posBehavior.requireSeller}
+                      fallbackName={isEditMode ? undefined : user?.displayName?.trim() || user?.username?.trim() || undefined}
+                      className="!h-7 !min-h-[28px] !px-1.5 !py-0 text-xs"
+                      buttonClassName="size-7"
                     />
                   </Field>
                   <Field
@@ -2897,6 +2912,31 @@ export function NewSalePage() {
                 <Search className="h-4 w-4" strokeWidth={2} aria-hidden />
                 Catálogo
               </Button>
+              {!hasPriceOverride && !isEditMode ? (
+                priceAuth ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="min-h-9 shrink-0 px-3 text-pf-success"
+                    onClick={() => setPriceAuth(null)}
+                    title="Precio y descuento desbloqueados por un administrador para esta venta. Toque para volver a bloquear."
+                  >
+                    <LockKeyholeOpen className="h-4 w-4" strokeWidth={2} aria-hidden />
+                    Precio autorizado
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="min-h-9 shrink-0 px-3"
+                    onClick={() => setPriceAuthOpen(true)}
+                    title="Cambiar precio o dar descuento con la clave del administrador"
+                  >
+                    <LockKeyhole className="h-4 w-4" strokeWidth={2} aria-hidden />
+                    Precio o descuento
+                  </Button>
+                )
+              ) : null}
             </div>
             {quickAddErr ? <p className="mt-1 pl-6 text-xs font-semibold text-pf-danger">{quickAddErr}</p> : null}
         </div>
@@ -3334,6 +3374,17 @@ export function NewSalePage() {
             </ul>
           </div>
         </Modal>
+
+        <AdminPasswordDialog
+          open={priceAuthOpen}
+          title="Autorizar precio o descuento"
+          reason="Para cambiar el precio o dar un descuento en esta venta, un administrador debe escribir su clave. Queda anotado en la bitácora."
+          onClose={() => setPriceAuthOpen(false)}
+          onApproved={(pw) => {
+            setPriceAuth(pw);
+            setPriceAuthOpen(false);
+          }}
+        />
 
         <NewProductModal
           open={catalogModal.kind !== "closed"}

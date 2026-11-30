@@ -16,6 +16,8 @@ export type SaleBody = {
   priceTier?: number;
   notes?: string;
   sellerName?: string;
+  /** Clave de administrador para precio especial: nunca se guarda en la cola sin conexión. */
+  adminPassword?: string;
   paid?: number;
   saleDate?: string;
   cashSessionId?: string | null;
@@ -114,6 +116,7 @@ export async function submitSale<T>(
     result = await postSale(endpoint, withRef, session.token);
   } catch (e) {
     if (!isOfflineError(e)) throw e;
+    if (withRef.adminPassword) throw new Error("Sin conexión: el precio autorizado por el administrador necesita internet. Quite el precio especial o espere la conexión.");
     await putItem({ clientRef, body: withRef, createdAt: Date.now(), status: "pending", owner: ownerKey(session, endpoint) });
     emit();
     return { offline: true, sale: { id: `offline:${clientRef}`, invoiceNumber: null, _offline: true } };
