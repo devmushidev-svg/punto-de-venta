@@ -103,6 +103,10 @@ type SaveSaleOptions = {
   autoPrintTicket?: boolean;
   termsOverride?: string;
   paidOverride?: number;
+  /** Número de la transferencia (pago por TRANSFERENCIA). */
+  paymentReference?: string;
+  /** Efectivo que entregó el cliente: la factura imprime EFECTIVO y CAMBIO. */
+  amountTendered?: number;
 };
 
 
@@ -359,6 +363,7 @@ export function NewSalePage() {
   );
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [checkoutAmountReceived, setCheckoutAmountReceived] = useState("");
+  const [checkoutReference, setCheckoutReference] = useState("");
   const [checkoutOpts, setCheckoutOpts] = useState<SaveSaleOptions>({
     destination: "ticket",
   });
@@ -567,6 +572,7 @@ export function NewSalePage() {
         }
         setPriceTier(sale.priceTier ?? 1);
         setTerms(sale.terms || "CONTADO");
+        setCheckoutReference(sale.paymentReference ?? "");
         setPaid(String(sale.paid ?? 0));
         setNotes(sale.notes ?? "");
         setSellerName(
@@ -1460,6 +1466,10 @@ export function NewSalePage() {
         setErr("Elija el vendedor que atendió la venta.");
         return;
       }
+      if (saleTerms === "TRANSFERENCIA" && !isEditMode && !opts?.paymentReference?.trim()) {
+        setErr("Escriba el número de la transferencia.");
+        return;
+      }
       const initialPayment = isCreditSaleTerm(saleTerms)
         ? opts?.paidOverride ?? validateInitialPayment()
         : 0;
@@ -1497,6 +1507,8 @@ export function NewSalePage() {
           ...((adminPassword ?? (isEditMode ? null : priceAuth)) ? { adminPassword: adminPassword ?? priceAuth ?? undefined } : {}),
           cashSessionId: cashSessionId || undefined,
           paid: isCreditSaleTerm(saleTerms) ? initialPayment : undefined,
+          paymentReference: saleTerms === "TRANSFERENCIA" ? opts?.paymentReference?.trim() || undefined : undefined,
+          amountTendered: opts?.amountTendered,
           saleDate: documentSaleDate.toISOString(),
           lines: lines
             .map((l) => ({
@@ -1653,10 +1665,12 @@ export function NewSalePage() {
         setErr("Elija el vendedor que atendió la venta.");
         return;
       }
-      if (isEditMode && !isCreditSaleTerm(terms)) {
+      // Al editar no se vuelve a cobrar, salvo la transferencia (hay que confirmar su número).
+      if (isEditMode && !isCreditSaleTerm(terms) && terms !== "TRANSFERENCIA") {
         void saveSale(opts);
         return;
       }
+      if (!isEditMode) setCheckoutReference("");
       setCheckoutOpts(opts);
       setCheckoutAmountReceived(isCreditSaleTerm(terms) ? paid.trim() : "");
       setCheckoutOpen(true);
@@ -1678,6 +1692,16 @@ export function NewSalePage() {
   );
 
   const confirmCheckout = useCallback(() => {
+    if (terms === "TRANSFERENCIA") {
+      const reference = checkoutReference.trim();
+      if (!reference) {
+        setErr("Escriba el número de la transferencia.");
+        return;
+      }
+      setCheckoutOpen(false);
+      void saveSale({ ...checkoutOpts, paymentReference: reference });
+      return;
+    }
     const received = terms === "TARJETA" ? totals.total : Number(checkoutAmountReceived);
     if (!Number.isFinite(received) || received < 0) {
       setErr("Ingrese una cantidad recibida válida.");
@@ -1690,8 +1714,8 @@ export function NewSalePage() {
       return;
     }
     setCheckoutOpen(false);
-    void saveSale(checkoutOpts);
-  }, [checkoutAmountReceived, checkoutOpts, saveSale, sym, terms, totals.total]);
+    void saveSale(terms === "TARJETA" ? checkoutOpts : { ...checkoutOpts, amountTendered: received });
+  }, [checkoutAmountReceived, checkoutOpts, checkoutReference, saveSale, sym, terms, totals.total]);
 
   const confirmCreditCheckout = useCallback(() => {
     const amount = validateInitialPayment(checkoutAmountReceived);
@@ -3398,7 +3422,7 @@ export function NewSalePage() {
 
         <Modal
           open={checkoutOpen}
-          title={isCreditSaleTerm(terms) ? "Abono inicial" : terms === "TARJETA" ? "Cobrar con tarjeta" : "Cobrar Factura"}
+          title={isCreditSaleTerm(terms) ? "Abono inicial" : terms === "TARJETA" ? "Cobrar con tarjeta" : terms === "TRANSFERENCIA" ? "Cobrar por transferencia" : "Cobrar Factura"}
           onClose={() => {
             setCheckoutOpen(false);
             setErr("");
@@ -3407,7 +3431,9 @@ export function NewSalePage() {
         >
           {(() => {
             const creditCheckout = isCreditSaleTerm(terms);
-            const cardCheckout = terms === "TARJETA";
+            const transferCheckout = terms === "TRANSFERENCIA";
+            // Tarjeta y transferencia: no hay efectivo, cambio ni saldo que mostrar.
+            const cardCheckout = terms === "TARJETA" || transferCheckout;
             const total = totals.total;
             const received = Number(checkoutAmountReceived) || 0;
             const cambio = Math.max(0, received - total);
@@ -3425,7 +3451,33 @@ export function NewSalePage() {
                     </span>
                   </div>
 
-                  {cardCheckout ? (
+                  {transferCheckout ? (
+                    <div className="space-y-1.5">
+                      <label htmlFor="checkout-reference" className="text-sm font-semibold text-pf-text-tertiary">
+                        Número de transferencia
+                      </label>
+                      <Input
+                        ref={checkoutAmountInputRef}
+                        id="checkout-reference"
+                        className="text-lg font-semibold"
+                        value={checkoutReference}
+                        maxLength={60}
+                        onChange={(e) => {
+                          setCheckoutReference(e.target.value);
+                          setErr("");
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            if (!busy) confirmCheckout();
+                          }
+                        }}
+                        placeholder="Ej. 123456789"
+                        autoComplete="off"
+                      />
+                      <p className="text-xs text-pf-muted">Sale impreso en la factura. Esta venta no suma al efectivo de la caja.</p>
+                    </div>
+                  ) : cardCheckout ? (
                     <p className="text-sm text-pf-text-secondary">Confirma cuando la terminal haya aprobado el importe.</p>
                   ) : <div className="flex items-center justify-between gap-4 rounded-xl border-2 border-pf-primary/40 bg-white px-4 py-3">
                     <label
@@ -3525,7 +3577,7 @@ export function NewSalePage() {
                   />
                   {busy ? "Guardando…" : creditCheckout
                     ? received > 0 ? "Guardar con abono" : "Guardar a crédito"
-                    : cardCheckout ? "Confirmar cobro con tarjeta" : "Cobrar Factura"}
+                    : transferCheckout ? "Confirmar transferencia" : cardCheckout ? "Confirmar cobro con tarjeta" : "Cobrar Factura"}
                 </Button>
 
                 {checkoutOpts.autoPrintTicket && (

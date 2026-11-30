@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { SaleDocumentToolbarSetterContext } from "./SaleDocumentToolbarContext";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -21,6 +21,8 @@ import {
   LogOut,
   Menu,
   Package,
+  PanelLeftClose,
+  PanelLeftOpen,
   PackageSearch,
   PlusCircle,
   Receipt,
@@ -198,7 +200,8 @@ function readSidebarExpanded(): boolean {
   } catch {
     /* modo privado */
   }
-  return true;
+  // Sin preferencia guardada: en pantallas angostas empieza contraída para dejar espacio a la venta.
+  return typeof window === "undefined" || window.innerWidth >= 1400;
 }
 
 function SidebarLink({
@@ -467,13 +470,17 @@ export function AppShell({ children }: { children?: ReactNode }) {
     mode: string;
   } | null>(null);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(SIDEBAR_STORAGE_KEY, sidebarExpanded ? "1" : "0");
-    } catch {
-      /* modo privado */
-    }
-  }, [sidebarExpanded]);
+  /** Solo se guarda lo que el usuario eligió; si nunca tocó el botón, se decide por el ancho de pantalla. */
+  const toggleSidebar = useCallback(() => {
+    setSidebarExpanded((v) => {
+      try {
+        localStorage.setItem(SIDEBAR_STORAGE_KEY, v ? "0" : "1");
+      } catch {
+        /* modo privado */
+      }
+      return !v;
+    });
+  }, []);
 
   useEffect(() => {
     if (!token) {
@@ -619,10 +626,8 @@ export function AppShell({ children }: { children?: ReactNode }) {
   const saleToolbarStrip =
     saleDoc && saleToolbarSlot && !hideChromeForPrint ? (
       <div className="pf-ribbon-shell print:hidden">
-        <div className="overflow-x-auto overscroll-x-contain [scrollbar-width:none]">
-          <div className="pf-document-toolbar-actions flex min-h-11 flex-row items-center gap-1 px-1.5 py-1 lg:px-3" role="toolbar" aria-label="Acciones del documento de venta">
-            {saleToolbarSlot}
-          </div>
+        <div className="pf-document-toolbar-actions flex min-h-11 flex-row flex-wrap items-center gap-1 px-1.5 py-1 lg:px-3" role="toolbar" aria-label="Acciones del documento de venta">
+          {saleToolbarSlot}
         </div>
       </div>
     ) : null;
@@ -694,7 +699,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
           <div className="shrink-0 border-t border-[color:var(--pf-sidebar-border)] p-2">
             <button
               type="button"
-              onClick={() => setSidebarExpanded((v) => !v)}
+              onClick={toggleSidebar}
               aria-label={sidebarExpanded ? "Contraer menú" : "Expandir menú"}
               title={sidebarExpanded ? "Contraer menú" : "Expandir menú"}
               className={`pf-sidebar-item-idle flex min-h-9 w-full items-center gap-2.5 rounded-lg text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] ${
@@ -728,6 +733,19 @@ export function AppShell({ children }: { children?: ReactNode }) {
                 aria-label="Abrir menú principal"
               >
                 <Menu className="h-5 w-5 shrink-0" strokeWidth={1.9} aria-hidden />
+              </button>
+              <button
+                type="button"
+                className="hidden min-h-9 min-w-9 shrink-0 items-center justify-center rounded-lg text-pf-text-secondary transition-colors hover:bg-pf-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] md:inline-flex"
+                onClick={toggleSidebar}
+                aria-label={sidebarExpanded ? "Ocultar menú lateral" : "Mostrar menú lateral"}
+                title={sidebarExpanded ? "Ocultar menú lateral" : "Mostrar menú lateral"}
+              >
+                {sidebarExpanded ? (
+                  <PanelLeftClose className="h-5 w-5 shrink-0" strokeWidth={1.9} aria-hidden />
+                ) : (
+                  <PanelLeftOpen className="h-5 w-5 shrink-0" strokeWidth={1.9} aria-hidden />
+                )}
               </button>
 
               <div className="flex min-w-0 flex-1 items-center gap-3">

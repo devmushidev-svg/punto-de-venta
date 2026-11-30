@@ -23,6 +23,7 @@ export type CashCloseDiaryShape = {
   saleCount: number;
   contadoTotal: number;
   tarjetaTotal: number;
+  transferenciaTotal?: number;
   efectivoVentasTotal: number;
   creditoTotal: number;
   creditoCobrado: number;
@@ -106,6 +107,7 @@ export function buildCashCloseReportHtml(input: {
   <div class="box"><label>Contado / tarjeta / crédito</label><div class="v">${esc(money(d.contadoTotal, sym))} / ${esc(money(d.tarjetaTotal, sym))} / ${esc(
     money(d.creditoTotal, sym)
   )}</div></div>
+  <div class="box"><label>Transferencias (no entran a caja)</label><div class="v">${esc(money(d.transferenciaTotal ?? 0, sym))}</div></div>
   <div class="box"><label>Gastos sesión</label><div class="v">${esc(money(d.gastosSesion, sym))}</div></div>
   <div class="box"><label>Movimientos netos</label><div class="v">${esc(money(d.movementNet, sym))}</div></div>
 </div>

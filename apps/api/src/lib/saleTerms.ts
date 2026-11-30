@@ -14,7 +14,13 @@ export function normalizeSaleTerms(raw: string): string {
 
 export const CREDIT_SALE_TERMS_EXACT = ["CREDITO", "15 DIAS", "30 DIAS", "45 DIAS", "60 DIAS"] as const;
 
-export const SALE_TERMS_VALUES = ["CONTADO", "TARJETA", "EFECTIVO", ...CREDIT_SALE_TERMS_EXACT] as const;
+export const SALE_TERMS_VALUES = ["CONTADO", "TARJETA", "TRANSFERENCIA", "EFECTIVO", ...CREDIT_SALE_TERMS_EXACT] as const;
+
+/** Pagos que no entran a la caja como efectivo: no suman al efectivo esperado del cierre. */
+export function isNonCashSaleTerm(terms: string): boolean {
+  const t = normalizeSaleTerms(terms);
+  return t === "TARJETA" || t === "TRANSFERENCIA";
+}
 
 export function isCreditSaleTerm(terms: string): boolean {
   const t = normalizeSaleTerms(terms);
@@ -25,7 +31,7 @@ export function isCreditSaleTerm(terms: string): boolean {
 
 export function isImmediateSaleTerm(terms: string): boolean {
   const t = normalizeSaleTerms(terms);
-  return t === "CONTADO" || t === "TARJETA" || t === "EFECTIVO";
+  return t === "CONTADO" || t === "TARJETA" || t === "TRANSFERENCIA" || t === "EFECTIVO";
 }
 
 /** Fecha de vencimiento de los plazos fijos, calculada desde la fecha de venta. */

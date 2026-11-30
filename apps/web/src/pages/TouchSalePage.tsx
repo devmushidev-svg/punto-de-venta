@@ -87,6 +87,7 @@ export function TouchSalePage() {
 
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [checkoutAmount, setCheckoutAmount] = useState("");
+  const [checkoutReference, setCheckoutReference] = useState("");
   const [checkoutMode, setCheckoutMode] = useState<"save" | "print">("save");
   const checkoutAmountRef = useRef<HTMLInputElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -403,6 +404,7 @@ export function TouchSalePage() {
     }
     setCheckoutMode(mode);
     setCheckoutAmount("");
+    setCheckoutReference("");
     setCheckoutOpen(true);
     setTimeout(() => checkoutAmountRef.current?.focus(), 80);
   }
@@ -426,7 +428,12 @@ export function TouchSalePage() {
     }
     // Igual que venta estándar: un pago al contado menor al total dejaría un faltante en caja. Vacío = pago exacto.
     const received = Number(checkoutAmount);
-    if (!isCreditSaleTerm(terms) && terms !== "TARJETA" && checkoutAmount.trim() !== "" && received < totals.total) {
+    const transfer = terms === "TRANSFERENCIA";
+    if (transfer && !checkoutReference.trim()) {
+      setErr("Escriba el número de la transferencia.");
+      return;
+    }
+    if (!isCreditSaleTerm(terms) && terms !== "TARJETA" && !transfer && checkoutAmount.trim() !== "" && received < totals.total) {
       setErr(`Cantidad recibida insuficiente: faltan ${formatMoney(sym, totals.total - received)} para completar la factura.`);
       return;
     }
@@ -458,6 +465,9 @@ export function TouchSalePage() {
         cashSessionId: cashSessionId || undefined,
         // En crédito el cobro muestra el saldo con lo escrito en "Cantidad": ese monto es el abono si no se puso en los datos de la venta.
         paid: isCreditSaleTerm(terms) ? Number(paid) || Number(checkoutAmount) || 0 : undefined,
+        paymentReference: transfer ? checkoutReference.trim() : undefined,
+        // Efectivo entregado: la factura imprime EFECTIVO y CAMBIO.
+        amountTendered: (terms === "CONTADO" || terms === "EFECTIVO") && checkoutAmount.trim() !== "" ? received : undefined,
         saleDate: documentSaleDate.toISOString(),
         lines: lines
           .filter((l) => l.qty > 0)
@@ -1112,7 +1122,7 @@ export function TouchSalePage() {
       {/* Checkout confirmation modal */}
       <Modal
         open={checkoutOpen}
-        title="Cobrar Factura"
+        title={terms === "TRANSFERENCIA" ? "Cobrar por transferencia" : "Cobrar Factura"}
         onClose={() => setCheckoutOpen(false)}
         maxWidthClass="sm:max-w-md"
       >
@@ -1131,6 +1141,30 @@ export function TouchSalePage() {
                   </span>
                 </div>
 
+                {terms === "TRANSFERENCIA" ? (
+                <div className="space-y-1.5">
+                  <label htmlFor="checkout-reference-touch" className="text-sm font-semibold text-pf-text-tertiary">
+                    Número de transferencia
+                  </label>
+                  <Input
+                    ref={checkoutAmountRef}
+                    id="checkout-reference-touch"
+                    className="text-lg font-semibold"
+                    value={checkoutReference}
+                    maxLength={60}
+                    onChange={(e) => setCheckoutReference(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        if (!busy) void confirmCheckout();
+                      }
+                    }}
+                    placeholder="Ej. 123456789"
+                    autoComplete="off"
+                  />
+                  <p className="text-xs text-pf-muted">Sale impreso en la factura. Esta venta no suma al efectivo de la caja.</p>
+                </div>
+                ) : (<>
                 <div className="flex items-center justify-between gap-4 rounded-xl border-2 border-pf-primary/40 bg-pf-surface-elevated px-4 py-3">
                   <label htmlFor="checkout-amount-touch" className="text-sm font-semibold text-pf-text-tertiary">
                     Cantidad
@@ -1176,6 +1210,7 @@ export function TouchSalePage() {
                     {formatMoney(sym, saldo)}
                   </span>
                 </div>
+                </>)}
               </div>
 
               {err && <p className="text-sm font-medium text-pf-danger">{err}</p>}

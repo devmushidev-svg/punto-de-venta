@@ -46,6 +46,7 @@ import { cashMovementDelta, isCashMovementCategory } from "./lib/cashMovementMat
 import { adjustProductStock, getDefaultLocationId, migrateOrgProductStocks, setLocationQtyDelta } from "./lib/productStockLocation.js";
 import { normalizeVolumePricesPayload, resolveProductUnitPrice } from "./lib/volumePrice.js";
 import { authorizedLinePrice } from "./lib/salePricing.js";
+import { ensureSalePaymentColumns, resolveSalePayment } from "./lib/salePayment.js";
 import { DECLARED_ROUTES } from "./lib/authorizationManifest.js";
 import { getProductMovements } from "./lib/productMovements.js";
 import { buildSaleComprobantePdf } from "./lib/saleComprobantePdf.js";
@@ -210,6 +211,12 @@ app.use(
     credentials: true,
   })
 );
+
+// Columnas nuevas de Sale (transferencia, efectivo recibido): se crean antes de la primera consulta.
+app.use("*", async (c, next) => {
+  if (c.req.method !== "OPTIONS") await ensureSalePaymentColumns().catch((e) => console.error("[columnas venta]", e));
+  await next();
+});
 
 app.use("*", async (c, next) => {
   await next();
@@ -1797,6 +1804,10 @@ api.post("/sales", async (c) => {
     sellerName?: string;
     priceTier?: number;
     paid?: number;
+    /** Número de la transferencia (obligatorio si terms es TRANSFERENCIA). */
+    paymentReference?: string;
+    /** Efectivo que entregó el cliente, para imprimir EFECTIVO y CAMBIO. */
+    amountTendered?: number;
     /** ISO 8601; si se omite se usa la fecha/hora del servidor. */
     saleDate?: string;
     /** Clave de idempotencia para ventas reenviadas tras estar offline. */
@@ -1859,11 +1870,15 @@ api.post("/sales", async (c) => {
     Array.isArray(posBeh?.allowedSaleTerms) && posBeh.allowedSaleTerms.length > 0
       ? posBeh.allowedSaleTerms.map((term) => normalizeSaleTerms(String(term))).filter((term) => (SALE_TERMS_VALUES as readonly string[]).includes(term))
       : [...SALE_TERMS_VALUES];
-  const allowedSaleTerms = [...new Set(["CONTADO", ...configuredSaleTerms])];
+  // Lista guardada antes de existir TRANSFERENCIA: se ofrece activada (igual que en la web).
+  const allowedSaleTerms = [...new Set(["CONTADO", ...configuredSaleTerms, ...(posBeh?.saleTermsVersion === 2 ? [] : ["TRANSFERENCIA"])])];
   const creditRequiresCustomer = posBeh?.creditRequiresCustomer !== false;
   const creditRequiresInitialPayment = posBeh?.creditRequiresInitialPayment === true;
   if (!allowedSaleTerms.includes(terms)) {
     return c.json({ error: "Este tipo de venta no está permitido en configuración" }, 400);
+  }
+  if (terms === "TRANSFERENCIA" && !String(body.paymentReference ?? "").trim()) {
+    return c.json({ error: "Escriba el número de la transferencia.", code: "PAYMENT_REFERENCE_REQUIRED" }, 400);
   }
 
   if (isCreditSaleTerm(terms)) {
@@ -1922,6 +1937,7 @@ api.post("/sales", async (c) => {
 
     const total = subtotal + tax;
     const paid = resolveSalePaid(total, terms, body.paid);
+    const payment = resolveSalePayment(terms, total, body);
     const { id: cashSessionId } = await requireSaleCashSession(tx, jwt, body.cashSessionId);
 
     const stSet = await tx.organizationSettings.findUnique({ where: { organizationId: jwt.orgId } });
@@ -1945,6 +1961,7 @@ api.post("/sales", async (c) => {
         tax,
         total,
         paid,
+        ...payment,
         cashSessionId,
         saleDate: saleDateResolved,
         dueDate: saleDueDate(terms, saleDateResolved),
@@ -2145,7 +2162,7 @@ api.get("/sales", async (c) => {
   /** Nombre exacto del vendedor, o "__none__" para las ventas sin vendedor. */
   const seller = c.req.query("seller")?.trim();
 
-  const immediateTerms = ["CONTADO", "TARJETA", "EFECTIVO"] as const;
+  const immediateTerms = ["CONTADO", "TARJETA", "TRANSFERENCIA", "EFECTIVO"] as const;
 
   const where: Prisma.SaleWhereInput = { organizationId: jwt.orgId };
 
@@ -2270,6 +2287,8 @@ api.patch("/sales/:id", requireAdmin, async (c) => {
     sellerName?: string | null;
     priceTier?: number;
     paid?: number;
+    paymentReference?: string;
+    amountTendered?: number;
     saleDate?: string;
     adminPassword?: string;
     lines: { productId: string; qty: number; unitPrice?: number; discountPercent?: number }[];
@@ -2300,7 +2319,7 @@ api.patch("/sales/:id", requireAdmin, async (c) => {
           .map((term) => normalizeSaleTerms(String(term)))
           .filter((term) => (SALE_TERMS_VALUES as readonly string[]).includes(term))
       : [...SALE_TERMS_VALUES];
-  const allowedSaleTermsPatch = [...new Set(["CONTADO", ...configuredSaleTermsPatch])];
+  const allowedSaleTermsPatch = [...new Set(["CONTADO", ...configuredSaleTermsPatch, ...(posBehPatch?.saleTermsVersion === 2 ? [] : ["TRANSFERENCIA"])])];
   const requireAdminPasswordForSaleChanges = posBehPatch?.requireAdminPasswordForSaleChanges !== false;
   if (requireAdminPasswordForSaleChanges) {
     const admins = await prisma.user.findMany({ where: { organizationId: jwt.orgId, role: "admin", active: true }, select: { passwordHash: true } });
@@ -2317,6 +2336,17 @@ api.patch("/sales/:id", requireAdmin, async (c) => {
   const creditRequiresInitialPaymentPatch = posBehPatch?.creditRequiresInitialPayment === true;
   if (!allowedSaleTermsPatch.includes(terms)) {
     return c.json({ error: "Este tipo de venta no está permitido en configuración" }, 400);
+  }
+  const previousPayment = await prisma.sale.findFirst({
+    where: { id: saleId, organizationId: jwt.orgId },
+    select: { paymentReference: true, amountTendered: true },
+  });
+  const paymentInput = {
+    paymentReference: body.paymentReference ?? previousPayment?.paymentReference ?? undefined,
+    amountTendered: body.amountTendered ?? previousPayment?.amountTendered ?? undefined,
+  };
+  if (terms === "TRANSFERENCIA" && !String(paymentInput.paymentReference ?? "").trim()) {
+    return c.json({ error: "Escriba el número de la transferencia.", code: "PAYMENT_REFERENCE_REQUIRED" }, 400);
   }
 
   if (isCreditSaleTerm(terms)) {
@@ -2399,6 +2429,7 @@ api.patch("/sales/:id", requireAdmin, async (c) => {
       const total = subtotal + tax;
       const paidSeed = body.paid ?? existing.paid;
       const paid = resolveSalePaid(total, terms, paidSeed);
+      const payment = resolveSalePayment(terms, total, paymentInput);
       // El cobro de una venta vive en una caja. Si esa caja ya se cerro, cambiar
       // lo cobrado reescribe un cierre ya contado; si no tenia caja (credito que
       // pasa a contado) el efectivo nuevo debe entrar en una caja abierta.
@@ -2438,6 +2469,7 @@ api.patch("/sales/:id", requireAdmin, async (c) => {
           tax,
           total,
           paid,
+          ...payment,
           ...(saleDatePatch ? { saleDate: saleDatePatch } : {}),
           dueDate: saleDueDate(terms, finalSaleDate),
           lines: { create: saleLines },
@@ -2841,6 +2873,7 @@ const emptyCashDiary = () => ({
   saleCount: 0,
   contadoTotal: 0,
   tarjetaTotal: 0,
+  transferenciaTotal: 0,
   efectivoVentasTotal: 0,
   creditoTotal: 0,
   creditoCobrado: 0,
@@ -2902,6 +2935,7 @@ async function buildCashDiaryForSession(
 
   let contadoTotal = 0;
   let tarjetaTotal = 0;
+  let transferenciaTotal = 0;
   let efectivoVentasTotal = 0;
   let creditoTotal = 0;
   let creditoCobrado = 0;
@@ -2925,7 +2959,9 @@ async function buildCashDiaryForSession(
     if (isImmediateSaleTerm(s.terms)) {
       contadoTotal += s.total;
       const t = normalizeSaleTerms(s.terms);
+      // Tarjeta y transferencia no entran a la gaveta: no suman al efectivo esperado del cierre.
       if (t === "TARJETA") tarjetaTotal += s.total;
+      else if (t === "TRANSFERENCIA") transferenciaTotal += s.total;
       else efectivoVentasTotal += s.total;
     } else if (isCreditSaleTerm(s.terms)) {
       creditoTotal += s.total;
@@ -2978,6 +3014,7 @@ async function buildCashDiaryForSession(
     saleCount: sales.length,
     contadoTotal,
     tarjetaTotal,
+    transferenciaTotal,
     efectivoVentasTotal,
     creditoTotal,
     creditoCobrado,
@@ -3844,8 +3881,13 @@ api.post("/quotes/:id/convert-to-sale", async (c) => {
     terms?: string;
     paid?: number;
     customerId?: string | null;
+    paymentReference?: string;
+    amountTendered?: number;
   };
   const terms = normalizeSaleTerms(convertBody.terms ?? "CONTADO");
+  if (terms === "TRANSFERENCIA" && !String(convertBody.paymentReference ?? "").trim()) {
+    return c.json({ error: "Escriba el número de la transferencia.", code: "PAYMENT_REFERENCE_REQUIRED" }, 400);
+  }
   const quote = await prisma.quote.findFirst({
     where: { id, organizationId: jwt.orgId },
     include: { lines: true },
@@ -3908,6 +3950,7 @@ api.post("/quotes/:id/convert-to-sale", async (c) => {
     }
     const total = subtotal + tax;
     const paid = resolveSalePaid(total, terms, convertBody.paid);
+    const payment = resolveSalePayment(terms, total, convertBody);
     const { id: cashSessionId } = await requireSaleCashSession(tx, jwt);
     const saleDate = new Date();
     const stSet = await tx.organizationSettings.findUnique({ where: { organizationId: jwt.orgId } });
@@ -3930,6 +3973,7 @@ api.post("/quotes/:id/convert-to-sale", async (c) => {
         tax,
         total,
         paid,
+        ...payment,
         cashSessionId,
         saleDate,
         dueDate: saleDueDate(terms, saleDate),

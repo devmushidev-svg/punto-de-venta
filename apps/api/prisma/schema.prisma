@@ -616,6 +616,10 @@ model Sale {
   userId               String
   user                 User                  @relation(fields: [userId], references: [id])
   sellerName           String?
+  /// Número de la transferencia cuando se paga así (TRANSFERENCIA). La API crea la columna si falta.
+  paymentReference     String?
+  /// Efectivo que entregó el cliente (para imprimir EFECTIVO y CAMBIO). La API crea la columna si falta.
+  amountTendered       Float?
   terms                String                @default("CONTADO")
   status               String                @default("COMPLETADA")
   notes                String?
