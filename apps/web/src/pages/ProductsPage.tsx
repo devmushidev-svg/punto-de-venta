@@ -696,7 +696,7 @@ export function ProductsPage() {
             })}
           </div>
 
-          <div className="hidden max-h-[min(520px,calc(100vh-15rem))] overflow-auto overscroll-contain rounded-2xl sm:block md:rounded-none">
+          <div className="hidden overflow-x-auto rounded-2xl sm:block md:rounded-none">
             <table className="w-full min-w-[1120px] border-collapse text-sm">
             <thead className="sticky top-0 z-[1]">
               <tr className="pf-table-thead text-left">

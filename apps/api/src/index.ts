@@ -5318,9 +5318,13 @@ api.post("/import/smart", requireAdmin, async (c) => {
   const defaultTax = [0, 15, 18].includes(Number(b.defaultTax)) ? Number(b.defaultTax) : 15;
   const buf = new Uint8Array(await (file as Blob).arrayBuffer());
   if (buf.byteLength > MAX_EXCEL_IMPORT_BYTES) return c.json({ error: "El archivo Excel excede el límite de 10 MB." }, 413);
+  const t0 = Date.now();
   const { rows } = await loadGrid(buf);
   const { records, skipped } = extractRecords(rows, headerRow - 1, mapping, kind);
+  const t1 = Date.now();
   const r = await importSmartRecords(prisma, jwt.orgId, kind, records, { defaultTax });
+  // Para ver en el registro de Vercel cuánto tarda cada parte si una importación se corta.
+  console.info(`[importar] ${kind}: ${records.length} filas, leer ${t1 - t0} ms, guardar ${Date.now() - t1} ms (${r.created} nuevos, ${r.updated} actualizados)`);
   return c.json({ ...r, skipped: skipped.length });
 });
 

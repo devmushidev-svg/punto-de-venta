@@ -5,7 +5,7 @@
  * la pantalla deja corregirlo antes de guardar nada.
  */
 import ExcelJS from "exceljs";
-import type { Prisma, PrismaClient } from "@prisma/client";
+import { Prisma, type PrismaClient } from "@prisma/client";
 
 export type SmartKind = "products" | "customers" | "suppliers";
 
@@ -319,12 +319,28 @@ async function importProducts(prisma: PrismaClient, orgId: string, records: Smar
   for (let i = 0; i < toCreate.length; i += BATCH) {
     await prisma.product.createMany({ data: toCreate.slice(i, i + BATCH), skipDuplicates: true });
   }
+  // Una consulta por cada 100 productos (antes era una por producto: con la base en la nube,
+  // 263 actualizaciones tardaban tanto que la respuesta se cortaba con "Failed to fetch").
+  // Lo que no venía en el archivo (null) conserva su valor con COALESCE.
   for (let i = 0; i < toUpdate.length; i += BATCH) {
-    await prisma.$transaction(
-      toUpdate.slice(i, i + BATCH).map((u) =>
-        prisma.product.update({ where: { organizationId_sku: { organizationId: orgId, sku: u.sku } }, data: u.data }),
-      ),
+    const values = toUpdate.slice(i, i + BATCH).map(({ sku, data: d }) =>
+      Prisma.sql`(${sku}::text, ${d.name ?? null}::text, ${d.price ?? null}::float8, ${d.cost ?? null}::float8, ${d.stock ?? null}::float8, ${d.minStock ?? null}::float8, ${d.barcode ?? null}::text, ${d.category ?? null}::text, ${d.unit ?? null}::text, ${d.productType ?? null}::text, ${d.taxPercent ?? null}::float8)`,
     );
+    await prisma.$executeRaw`
+      UPDATE "Product" AS p SET
+        "name" = COALESCE(v.name, p."name"),
+        "price" = COALESCE(v.price, p."price"),
+        "cost" = COALESCE(v.cost, p."cost"),
+        "stock" = COALESCE(v.stock, p."stock"),
+        "minStock" = COALESCE(v.min_stock, p."minStock"),
+        "barcode" = COALESCE(v.barcode, p."barcode"),
+        "category" = COALESCE(v.category, p."category"),
+        "unit" = COALESCE(v.unit, p."unit"),
+        "productType" = COALESCE(v.product_type, p."productType"),
+        "taxPercent" = COALESCE(v.tax, p."taxPercent"),
+        "updatedAt" = NOW()
+      FROM (VALUES ${Prisma.join(values)}) AS v(sku, name, price, cost, stock, min_stock, barcode, category, unit, product_type, tax)
+      WHERE p."organizationId" = ${orgId} AND p."sku" = v.sku`;
   }
   return { created: toCreate.length, updated: toUpdate.length, errors };
 }

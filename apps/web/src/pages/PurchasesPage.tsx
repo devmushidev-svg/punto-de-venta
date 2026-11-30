@@ -271,7 +271,7 @@ export function PurchasesPage() {
             </p>
           </div>
         ) : (
-          <div className="max-h-[min(420px,calc(100vh-20rem))] overflow-auto overscroll-contain">
+          <div className="overflow-x-auto">
             <table className="w-full min-w-[800px] text-sm">
               <caption className="sr-only">Compras registradas</caption>
               <thead className="sticky top-0 z-[1] bg-pf-surface-elevated">

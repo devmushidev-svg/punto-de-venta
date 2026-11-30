@@ -117,7 +117,11 @@ export function ExcelImportButton({
       setAnalysis(null);
       if (r.created + r.updated > 0) onImported?.();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "No se pudo importar");
+      if (e instanceof TypeError) {
+        // La conexión se cortó esperando la respuesta: la API pudo haber terminado de guardar.
+        setErr("Se perdió la conexión al terminar. Revise la lista: es probable que sí se hayan importado. Si faltan, vuelva a importar el mismo archivo (no duplica).");
+        onImported?.();
+      } else setErr(e instanceof Error ? e.message : "No se pudo importar");
     } finally {
       setBusy(false);
     }
