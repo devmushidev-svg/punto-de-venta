@@ -662,6 +662,16 @@ export function SettingsPage() {
                   <option value="plain">Texto plano (como impresora de recibos clásica)</option>
                 </Select>
               </Field>
+              <Field label="Número de copias (ticket y factura en carta)">
+                <Select
+                  value={String(ticket.copies)}
+                  onChange={(e) => setTicket({ ...ticket, copies: Number(e.target.value) || 1 })}
+                >
+                  <option value="1">1 (solo el original)</option>
+                  <option value="2">2 (original y copia)</option>
+                  <option value="3">3 (original y dos copias)</option>
+                </Select>
+              </Field>
               <Field label="Título del documento">
                 <Input
                   value={ticket.title}
