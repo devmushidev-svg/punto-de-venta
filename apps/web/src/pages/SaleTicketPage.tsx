@@ -174,6 +174,7 @@ export function SaleTicketPage() {
   const pending = sale ? Math.max(0, sale.total - sale.paid) : 0;
   const creditSale = sale ? isCreditSaleTerm(sale.terms) : false;
   const plainStyle = ticket.receiptStyle === "plain";
+  const copies = Array.from({ length: ticket.copies }, (_, i) => i);
   const cai = sar.cai?.trim();
   const rangeStart = sar.rangeStartLabel?.trim();
   const rangeEnd = sar.rangeEndLabel?.trim();
@@ -226,12 +227,17 @@ export function SaleTicketPage() {
 
       {/* Ticket térmico con los mismos datos y el mismo orden que la factura que el negocio ya
           usaba en su sistema anterior; Configuración > Factura y ticket decide qué partes salen.
-          El ancho de impresión lo fija index.css (68 mm, dentro de lo que imprime un rollo de 80 mm). */}
+          El ancho de impresión lo fija index.css (68 mm, dentro de lo que imprime un rollo de 80 mm).
+          Con varias copias, cada una va en su propia página (la térmica corta entre una y otra) y
+          todas miden lo mismo: la app de escritorio mide la primera (#ticket) para el largo del papel. */}
+      <div className="pf-ticket-copies">
+      {copies.map((copy) => (
       <Card
+        key={copy}
         className={`pf-thermal-ticket mx-auto w-full max-w-[320px] border-pf-border bg-white px-5 py-6 leading-[1.3] text-black shadow-lg print:max-w-none print:border-0 print:px-0 print:py-0 print:shadow-none ${
           plainStyle ? "pf-ticket-plain font-mono text-[10.5px]" : "text-[11px]"
-        }`}
-        id="ticket"
+        } ${copy > 0 ? "pf-ticket-copy-extra hidden print:block" : ""}`}
+        id={copy === 0 ? "ticket" : undefined}
       >
         <div className="text-center uppercase">
           {!plainStyle && company?.logoUrl ? <img src={company.logoUrl} alt="" className="mx-auto mb-1 max-h-[22mm] max-w-[45mm] object-contain grayscale" /> : null}
@@ -245,6 +251,7 @@ export function SaleTicketPage() {
         </div>
 
         <div className="mt-3 text-center font-bold uppercase">
+          {copies.length > 1 ? <p>{copy === 0 ? "ORIGINAL" : "COPIA"}</p> : null}
           <p>{ticket.title.trim() || "FACTURA"}</p>
           <p>{sale.invoiceNumber ?? sale.id.slice(0, 8)}</p>
         </div>
@@ -366,6 +373,8 @@ export function SaleTicketPage() {
         ) : null}
         {ticket.footerLine.trim() ? <p className="mt-1 whitespace-pre-line text-center uppercase">{ticket.footerLine}</p> : null}
       </Card>
+      ))}
+      </div>
     </div>
   );
 }

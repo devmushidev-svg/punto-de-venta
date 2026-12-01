@@ -8,12 +8,7 @@ import { formatDate, formatMoney } from "../lib/format";
 import type { OrganizationFull } from "./CompanyInfoPage";
 import type { Sale } from "../types";
 import { desktopPrintUrl, getDesktop, markPrintReady } from "../lib/desktop";
-
-type TicketCfg = {
-  headerLine?: string;
-  footerLine?: string;
-  showTaxBreakdown?: boolean;
-};
+import { DEFAULT_TICKET_SETTINGS, parseTicketSettings, type TicketSettings } from "../lib/ticketSettings";
 
 type ComprobanteCfg = {
   title?: string;
@@ -36,7 +31,7 @@ export function SaleComprobantePage() {
   const sym = organization?.currencySymbol ?? "L";
   const [sale, setSale] = useState<Sale | null>(null);
   const [org, setOrg] = useState<OrganizationFull | null>(null);
-  const [ticket, setTicket] = useState<TicketCfg>({});
+  const [ticket, setTicket] = useState<TicketSettings>(DEFAULT_TICKET_SETTINGS);
   const [comp, setComp] = useState<ComprobanteCfg>({});
   const [pdfBusy, setPdfBusy] = useState(false);
   const [metaLoaded, setMetaLoaded] = useState(0);
@@ -56,11 +51,11 @@ export function SaleComprobantePage() {
     apiFetch<{ invoice: Record<string, unknown> }>("/api/settings", { token })
       .then((s) => {
         const inv = s.invoice ?? {};
-        setTicket((inv.ticket as TicketCfg) ?? {});
+        setTicket(parseTicketSettings(inv.ticket));
         setComp(parseComprobante(inv));
       })
       .catch(() => {
-        setTicket({});
+        setTicket(DEFAULT_TICKET_SETTINGS);
         setComp({});
       })
       .finally(() => setMetaLoaded((n) => n + 1));
@@ -109,7 +104,7 @@ export function SaleComprobantePage() {
 
   const title = comp.title?.trim() || "Comprobante de venta";
   const showSku = comp.showSku !== false;
-  const showTax = ticket.showTaxBreakdown !== false;
+  const showTax = ticket.showTaxBreakdown;
 
   if (!sale) {
     return (
@@ -130,6 +125,21 @@ export function SaleComprobantePage() {
   const o = org;
   const addrLine = [o?.address, o?.city, o?.department, o?.zip].filter(Boolean).join(", ");
   const balance = sale.total - sale.paid;
+  const seller = sale.sellerName?.trim() || sale.user?.displayName;
+  const cashier = sale.sellerName?.trim() ? sale.user?.displayName || sale.user?.username : null;
+  const tendered = sale.amountTendered != null && sale.amountTendered > 0 ? sale.amountTendered : null;
+  const paymentRows: { label: string; amount: number }[] =
+    sale.terms === "TRANSFERENCIA"
+      ? [{ label: "Transferencia", amount: sale.paid }]
+      : sale.terms === "TARJETA"
+        ? [{ label: "Tarjeta", amount: sale.paid }]
+        : tendered != null
+          ? [
+              { label: "Efectivo", amount: tendered },
+              { label: "Cambio", amount: Math.max(0, tendered - sale.total) },
+            ]
+          : [{ label: "Pagado", amount: sale.paid }];
+  const copies = Array.from({ length: ticket.copies }, (_, i) => i);
 
   return (
     <div className="mx-auto max-w-3xl space-y-4 pf-safe-page print:max-w-none print:pb-0">
@@ -175,9 +185,15 @@ export function SaleComprobantePage() {
         </Card>
       </div>
 
+      {/* Con varias copias, cada una sale en su propia hoja; en pantalla se ve solo la primera. */}
+      <div className="pf-print-root-comprobante">
+      {copies.map((copy) => (
       <article
-        id="pf-comprobante-print"
-        className="pf-print-root-comprobante rounded-xl border border-pf-border bg-white p-6 shadow-sm print:rounded-none print:border-0 print:shadow-none md:p-8"
+        key={copy}
+        id={copy === 0 ? "pf-comprobante-print" : undefined}
+        className={`rounded-xl border border-pf-border bg-white p-6 shadow-sm print:rounded-none print:border-0 print:shadow-none md:p-8 ${
+          copy > 0 ? "hidden print:block print:[break-before:page]" : ""
+        }`}
       >
         <header className="flex flex-col gap-4 border-b border-pf-border pb-6 sm:flex-row sm:justify-between sm:items-start">
           <div className="min-w-0 space-y-2">
@@ -201,6 +217,9 @@ export function SaleComprobantePage() {
             </div>
           </div>
           <div className="shrink-0 text-left sm:text-right space-y-1">
+            {copies.length > 1 ? (
+              <p className="text-xs font-bold text-pf-text">{copy === 0 ? "ORIGINAL: CLIENTE" : "COPIA: EMISOR"}</p>
+            ) : null}
             <p className="text-xs font-semibold text-pf-muted">{title}</p>
             <p className="text-lg font-mono font-semibold text-pf-text">No. {sale.invoiceNumber ?? sale.id.slice(0, 8)}</p>
             <p className="text-sm text-pf-text-tertiary">{formatDate(sale.saleDate)}</p>
@@ -273,10 +292,16 @@ export function SaleComprobantePage() {
 
         <footer className="mt-6 flex flex-col gap-4 sm:flex-row sm:justify-between sm:items-end">
           <div className="text-sm text-pf-text-tertiary space-y-1">
-            {sale.user ? (
+            {seller ? (
               <p>
                 <span className="text-pf-muted">Vendedor: </span>
-                {sale.user.displayName}
+                {seller}
+              </p>
+            ) : null}
+            {cashier ? (
+              <p>
+                <span className="text-pf-muted">Cajero: </span>
+                {cashier}
               </p>
             ) : null}
             {sale.notes ? (
@@ -303,10 +328,15 @@ export function SaleComprobantePage() {
               <span>Total</span>
               <span className="tabular-nums">{formatMoney(sym, sale.total)}</span>
             </div>
-            <div className="flex justify-between text-pf-muted">
-              <span>Pagado</span>
-              <span className="tabular-nums">{formatMoney(sym, sale.paid)}</span>
-            </div>
+            {paymentRows.map((row) => (
+              <div key={row.label} className="flex justify-between text-pf-muted">
+                <span>{row.label}</span>
+                <span className="tabular-nums">{formatMoney(sym, row.amount)}</span>
+              </div>
+            ))}
+            {sale.terms === "TRANSFERENCIA" && sale.paymentReference ? (
+              <p className="text-pf-muted">Transferencia No. {sale.paymentReference}</p>
+            ) : null}
             {balance > 0.009 ? (
               <div className="flex justify-between font-semibold text-pf-warning">
                 <span>Saldo</span>
@@ -317,9 +347,11 @@ export function SaleComprobantePage() {
         </footer>
 
         <p className="text-center text-xs text-pf-muted mt-8 pt-6 border-t border-pf-border whitespace-pre-line">
-          {ticket.footerLine ?? "Documento generado electrónicamente — válido como comprobante de operación."}
+          {ticket.footerLine.trim() || "Documento generado electrónicamente — válido como comprobante de operación."}
         </p>
       </article>
+      ))}
+      </div>
     </div>
   );
 }

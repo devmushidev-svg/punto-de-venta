@@ -18,7 +18,11 @@ export type TicketSettings = {
   showTermsTimeStatus: boolean;
   showAmountInWords: boolean;
   showTaxBreakdown: boolean;
+  /** Cuántas veces se imprime cada factura (ticket y carta): la primera dice ORIGINAL y las demás COPIA. */
+  copies: number;
 };
+
+export const MAX_PRINT_COPIES = 3;
 
 export const DEFAULT_TICKET_SETTINGS: TicketSettings = {
   receiptStyle: "logo",
@@ -33,6 +37,7 @@ export const DEFAULT_TICKET_SETTINGS: TicketSettings = {
   showTermsTimeStatus: true,
   showAmountInWords: true,
   showTaxBreakdown: true,
+  copies: 1,
 };
 
 export function parseTicketSettings(raw: unknown): TicketSettings {
@@ -54,5 +59,11 @@ export function parseTicketSettings(raw: unknown): TicketSettings {
     showTermsTimeStatus: flag("showTermsTimeStatus"),
     showAmountInWords: flag("showAmountInWords"),
     showTaxBreakdown: flag("showTaxBreakdown"),
+    copies: parseCopies(o.copies),
   };
+}
+
+function parseCopies(raw: unknown): number {
+  const n = Math.trunc(Number(raw));
+  return Number.isFinite(n) ? Math.min(MAX_PRINT_COPIES, Math.max(1, n)) : 1;
 }

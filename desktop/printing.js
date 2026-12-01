@@ -24,7 +24,7 @@ function ticketPageSize(widthMm, contentHeightPx) {
 function css58() {
   return `@media print {
     @page { size: 58mm auto; margin: 2mm; }
-    #ticket { width: 54mm !important; max-width: 54mm !important; font-size: 8pt !important; }
+    #ticket, .pf-thermal-ticket { width: 54mm !important; max-width: 54mm !important; font-size: 8pt !important; }
   }`;
 }
 
