@@ -22,65 +22,65 @@
 :root {
   --pf-font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
 
-  /* Marca */
-  --pf-primary: #b4502f;
-  --pf-primary-hover: #993f24;
-  --pf-primary-mid: #c35d3b;
-  --pf-primary-soft: #f6e7e0;
+  /* Marca (terracota cálida con mayor contraste AA/AAA) */
+  --pf-primary: #a84423;
+  --pf-primary-hover: #8a3519;
+  --pf-primary-mid: #b84d2a;
+  --pf-primary-soft: #f5e2d8;
   --pf-primary-foreground: #ffffff;
 
-  /* Superficies */
-  --pf-surface: #f7f4ef;
+  /* Superficies (separación clara entre lienzo marfil y tarjetas blancas) */
+  --pf-surface: #f2ede5;
   --pf-surface-elevated: #ffffff;
-  --pf-surface-muted: #ede8e0;
-  --pf-surface-soft: #fbf9f6;
-  --pf-surface-overlay: rgb(255 255 255 / 0.94);
-  --pf-border: #e0d9cf;
-  --pf-border-soft: rgb(196 184 168 / 0.42);
-  --pf-border-strong: #c9bfb1;
-  --pf-muted: #726b62;
+  --pf-surface-muted: #e6dfd4;
+  --pf-surface-soft: #f8f5f0;
+  --pf-surface-overlay: rgb(255 255 255 / 0.96);
+  --pf-border: #c5bbb0;
+  --pf-border-soft: #d5ccc0;
+  --pf-border-strong: #9f9487;
+  --pf-muted: #514b44;
 
   /* Acentos de apoyo (usar con moderación; el protagonismo es de la terracota) */
-  --pf-mint: #6faa8b;
-  --pf-mint-soft: #e3f0e7;
-  --pf-sky: #7fa8bd;
-  --pf-sky-soft: #e4eef3;
-  --pf-lilac-soft: #ece8f0;
+  --pf-mint: #4f8e6e;
+  --pf-mint-soft: #dff0e5;
+  --pf-sky: #5c8ba3;
+  --pf-sky-soft: #dfedf4;
+  --pf-lilac-soft: #e9e4ef;
 
-  /* Texto */
-  --pf-text: #1f2421;
-  --pf-text-secondary: #2e3531;
-  --pf-text-tertiary: #55605a;
-  --pf-text-soft: #6b756e;
+  /* Texto (jerarquía más nítida y legible) */
+  --pf-text: #141816;
+  --pf-text-secondary: #252b28;
+  --pf-text-tertiary: #424b46;
+  --pf-text-soft: #4e5651;
   --pf-text-on-brand: #ffffff;
 
   /* Glass / modales */
-  --pf-glass-border: rgb(224 217 207 / 0.7);
-  --pf-modal-scrim-from: rgb(31 36 33 / 0.5);
-  --pf-modal-scrim-via: rgb(31 36 33 / 0.38);
-  --pf-modal-scrim-to: rgb(31 36 33 / 0.28);
-  --pf-focus-ring: rgb(195 93 59 / 0.32);
+  --pf-glass-border: #c5bbb0;
+  --pf-modal-scrim-from: rgb(20 24 22 / 0.56);
+  --pf-modal-scrim-via: rgb(20 24 22 / 0.44);
+  --pf-modal-scrim-to: rgb(20 24 22 / 0.32);
+  --pf-focus-ring: rgb(168 68 35 / 0.28);
 
   /* Estados (verde reservado a lo positivo) */
-  --pf-success: #2f6f4e;
-  --pf-success-soft: #e3f0e7;
-  --pf-warning: #9a6516;
-  --pf-warning-soft: #f8edda;
-  --pf-danger: #b3261e;
-  --pf-danger-soft: #f9e4e2;
-  --pf-info: #2b5f7e;
-  --pf-info-soft: #e4eef3;
+  --pf-success: #1f5c3e;
+  --pf-success-soft: #dff0e5;
+  --pf-warning: #85520c;
+  --pf-warning-soft: #f7e8cc;
+  --pf-danger: #a61e17;
+  --pf-danger-soft: #fae0de;
+  --pf-info: #1f4f6b;
+  --pf-info-soft: #dfedf4;
 
   /* Sombras: solo para separar capas, nunca decorativas */
-  --pf-shadow-hero: 0 1px 2px 0 rgb(31 36 33 / 0.04);
-  --pf-shadow-card: 0 1px 2px 0 rgb(31 36 33 / 0.05);
+  --pf-shadow-hero: 0 1px 3px 0 rgb(20 24 22 / 0.08);
+  --pf-shadow-card: 0 1px 3px 0 rgb(20 24 22 / 0.08), 0 1px 2px -1px rgb(20 24 22 / 0.05);
   /* Alias corto: varias hojas ya lo usaban sin que existiera, y la sombra no se pintaba. */
-  --pf-shadow-sm: 0 1px 2px 0 rgb(31 36 33 / 0.05);
-  --pf-shadow-lg: 0 8px 24px -8px rgb(31 36 33 / 0.12);
-  --pf-shadow-btn-primary: 0 1px 2px 0 rgb(31 36 33 / 0.1);
-  --pf-shadow-btn-primary-hover: 0 2px 6px -1px rgb(153 63 36 / 0.22);
-  --pf-shadow-btn-soft: 0 1px 2px 0 rgb(31 36 33 / 0.06);
-  --pf-theme-color: #f7f4ef;
+  --pf-shadow-sm: 0 1px 3px 0 rgb(20 24 22 / 0.08);
+  --pf-shadow-lg: 0 10px 26px -8px rgb(20 24 22 / 0.16);
+  --pf-shadow-btn-primary: 0 1px 3px 0 rgb(20 24 22 / 0.16);
+  --pf-shadow-btn-primary-hover: 0 3px 8px -1px rgb(138 53 25 / 0.28);
+  --pf-shadow-btn-soft: 0 1px 2px 0 rgb(20 24 22 / 0.08);
+  --pf-theme-color: #f2ede5;
 
   /* Panel hero (bloque bajo título de página) — plano, sin degradado decorativo */
   --pf-hero-bg-1: #ffffff;
@@ -88,83 +88,83 @@
   --pf-hero-bg-3: #ffffff;
 
   /* Título h1: tinta plana, sin degradado */
-  --pf-hero-title-1: #1f2421;
-  --pf-hero-title-2: #1f2421;
-  --pf-hero-title-3: #1f2421;
+  --pf-hero-title-1: #141816;
+  --pf-hero-title-2: #141816;
+  --pf-hero-title-3: #141816;
 
   /* Fondo del body: marfil plano (la malla queda neutralizada a propósito) */
   --pf-mesh-1: transparent;
   --pf-mesh-2: transparent;
   --pf-mesh-3: transparent;
   --pf-mesh-4: transparent;
-  --pf-mesh-base-1: #f7f4ef;
-  --pf-mesh-base-2: #f7f4ef;
-  --pf-mesh-base-3: #f7f4ef;
+  --pf-mesh-base-1: #f2ede5;
+  --pf-mesh-base-2: #f2ede5;
+  --pf-mesh-base-3: #f2ede5;
 
   /* Cabeceras de tabla / listados */
-  --pf-table-head-1: #f2eee7;
-  --pf-table-head-2: #f2eee7;
-  --pf-table-head-3: #f2eee7;
-  --pf-table-border: rgb(196 184 168 / 0.45);
+  --pf-table-head-1: #eae3d8;
+  --pf-table-head-2: #eae3d8;
+  --pf-table-head-3: #eae3d8;
+  --pf-table-border: #d5ccc0;
   --pf-table-body: #ffffff;
 
   /* Hover / selección de filas */
-  --pf-row-hover-from: rgb(247 244 239 / 0.9);
-  --pf-row-selected-from: color-mix(in srgb, var(--pf-primary-soft) 78%, transparent);
-  --pf-row-selected-to: color-mix(in srgb, var(--pf-primary-soft) 78%, transparent);
+  --pf-row-hover-from: #f5f0e8;
+  --pf-row-selected-from: color-mix(in srgb, var(--pf-primary-soft) 88%, transparent);
+  --pf-row-selected-to: color-mix(in srgb, var(--pf-primary-soft) 88%, transparent);
 
-  /* Chrome de navegación: claro y discreto (antes era oscuro) */
+  /* Chrome de navegación: claro y bien definido */
   --pf-nav-ink-from: #ffffff;
   --pf-nav-ink-via: #ffffff;
   --pf-nav-ink-to: #ffffff;
   --pf-nav-shell-bg: #ffffff;
-  --pf-nav-shell-border: #e0d9cf;
+  --pf-nav-shell-border: #c5bbb0;
   --pf-nav-shell-shadow: none;
   --pf-tab-shell-bg: transparent;
   --pf-tab-shell-border: transparent;
   --pf-tab-active-bg: var(--pf-primary-soft);
-  --pf-tab-active-ink: #993f24;
-  --pf-tab-idle-ink: #55605a;
-  --pf-tab-hover-bg: #f2eee7;
+  --pf-tab-active-ink: #8a3519;
+  --pf-tab-idle-ink: #343b37;
+  --pf-tab-hover-bg: #eae3d8;
   --pf-tab-active-border: transparent;
   --pf-ribbon-bg-1: #ffffff;
   --pf-ribbon-bg-2: #ffffff;
   --pf-ribbon-bg-3: #ffffff;
-  --pf-ribbon-divider: #e0d9cf;
+  --pf-ribbon-divider: #c5bbb0;
   --pf-ribbon-active-bg: var(--pf-primary-soft);
-  --pf-ribbon-active-border: var(--pf-primary-mid);
-  --pf-ribbon-hover-bg: #f2eee7;
-  --pf-ribbon-tile-icon-bg: #f2eee7;
-  --pf-ribbon-tile-icon-ink: #55605a;
+  --pf-ribbon-active-border: var(--pf-primary);
+  --pf-ribbon-hover-bg: #eae3d8;
+  --pf-ribbon-tile-icon-bg: #eae3d8;
+  --pf-ribbon-tile-icon-ink: #343b37;
   --pf-ribbon-tile-icon-ring: transparent;
   --pf-sale-tab-bg: var(--pf-primary-soft);
-  --pf-sale-tab-border: var(--pf-primary-mid);
-  --pf-sale-tab-ink: #993f24;
+  --pf-sale-tab-border: var(--pf-primary);
+  --pf-sale-tab-ink: #8a3519;
 
   /* Barra lateral (navegación global) */
   --pf-sidebar-bg: #ffffff;
-  --pf-sidebar-border: #e0d9cf;
-  --pf-sidebar-ink: #55605a;
-  --pf-sidebar-hover-bg: #f7f4ef;
+  --pf-sidebar-border: #c5bbb0;
+  --pf-sidebar-ink: #343b37;
+  --pf-sidebar-hover-bg: #f2ede5;
   --pf-sidebar-active-bg: var(--pf-primary-soft);
-  --pf-sidebar-active-ink: #993f24;
-  --pf-sidebar-rail: var(--pf-primary-mid);
-  --pf-sidebar-section-ink: #726b62;
+  --pf-sidebar-active-ink: #8a3519;
+  --pf-sidebar-rail: var(--pf-primary);
+  --pf-sidebar-section-ink: #514b44;
 
   /* Sombras suaves (cards) */
-  --pf-shadow-warm-sm: 0 1px 2px 0 rgb(31 36 33 / 0.05);
-  --pf-shadow-warm-md: 0 2px 8px -2px rgb(31 36 33 / 0.08);
-  --pf-shadow-warm-xl: 0 8px 24px -8px rgb(31 36 33 / 0.12);
+  --pf-shadow-warm-sm: 0 1px 3px 0 rgb(20 24 22 / 0.08);
+  --pf-shadow-warm-md: 0 4px 12px -2px rgb(20 24 22 / 0.12);
+  --pf-shadow-warm-xl: 0 12px 28px -8px rgb(20 24 22 / 0.18);
 
   /* Extremo del degradado en pills de hub (móvil) */
   --pf-nav-pill-warm-to: var(--pf-primary-mid);
 
-  /* Controles */
+  /* Controles (bordes y placeholders con contraste AA) */
   --pf-control-bg: #ffffff;
-  --pf-control-bg-soft: #fbf9f6;
-  --pf-control-border: #d9d1c6;
-  --pf-control-border-hover: #b8ad9e;
-  --pf-control-placeholder: #8c847a;
+  --pf-control-bg-soft: #f8f5f0;
+  --pf-control-border: #968c80;
+  --pf-control-border-hover: #6f665c;
+  --pf-control-placeholder: #625b53;
   --pf-control-shadow: none;
 
   --radius-pf: 0.625rem;
@@ -690,7 +690,7 @@ body {
   color: var(--pf-hero-title-1);
   font-size: 1.5rem;
   line-height: 2rem;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: -0.025em;
 
   @media (width >= 640px) {
@@ -717,11 +717,11 @@ body {
 @utility pf-table-thead {
   border-bottom: 1px solid var(--pf-border-strong);
   background-color: var(--pf-table-head-2);
-  font-size: 0.75rem;
-  line-height: 1rem;
-  font-weight: 600;
-  color: var(--pf-text-secondary);
-  box-shadow: inset 0 -1px 0 rgb(15 23 42 / 0.08);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  font-weight: 700;
+  color: var(--pf-text);
+  box-shadow: inset 0 -1px 0 rgb(20 24 22 / 0.1);
 }
 
 @utility pf-list-row-hover {
@@ -736,7 +736,7 @@ body {
 
 @utility pf-card-surface {
   border-radius: var(--radius-pf);
-  border: 1px solid var(--pf-border-soft);
+  border: 1px solid var(--pf-border);
   background-color: var(--pf-surface-elevated);
   box-shadow: var(--pf-shadow-card);
 
@@ -770,7 +770,7 @@ body {
 @utility pf-btn-secondary {
   border: 1px solid var(--pf-control-border);
   background-color: var(--pf-surface-elevated);
-  color: var(--pf-text-secondary);
+  color: var(--pf-text);
   box-shadow: var(--pf-shadow-btn-soft);
 
   &:hover {
@@ -823,16 +823,16 @@ body {
 
   &:focus {
     outline: none;
-    border-color: color-mix(in srgb, var(--pf-primary) 62%, white);
+    border-color: var(--pf-primary);
     box-shadow:
       var(--pf-control-shadow),
-      0 0 0 4px var(--pf-focus-ring);
+      0 0 0 3px var(--pf-focus-ring);
   }
 }
 
 @utility pf-table-shell {
   overflow: hidden;
-  border: 1px solid var(--pf-border-soft);
+  border: 1px solid var(--pf-border);
   border-radius: var(--radius-pf);
   background: var(--pf-surface-elevated);
   box-shadow: var(--pf-shadow-card);
@@ -1045,20 +1045,13 @@ body {
 
 /* Listas Términos / Lista de precios: el <select> nativo en Windows recorta el texto si la caja es demasiado baja. */
 .pf-sale-doc-header select {
-  -webkit-appearance: none;
-  -moz-appearance: none;
-  appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2378716c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 0.4rem center;
-  background-size: 0.9rem 0.9rem;
   box-sizing: border-box;
   min-height: 2.375rem !important;
   height: auto !important;
   max-height: none !important;
-  padding: 0.4rem 1.85rem 0.4rem 0.5rem !important;
+  padding: 0.4rem 0.5rem !important;
   line-height: 1.45 !important;
-  font-size: clamp(11px, 1.65vw, 13px) !important;
+  font-size: clamp(12px, 1.65vw, 13px) !important;
   vertical-align: middle;
 }
 
@@ -1194,13 +1187,11 @@ body {
   }
 }
 
-/* Barra lateral: riel estrecho expandible, discreta y constante. */
+/* Barra lateral: riel estrecho expandible, clara y legible. */
 @utility pf-sidebar-shell {
   border-right: 1px solid var(--pf-sidebar-border);
-  background: color-mix(in srgb, var(--pf-sidebar-bg) 42%, transparent);
-  box-shadow: 10px 0 30px -24px rgb(0 0 0 / 0.52), inset -1px 0 rgb(255 255 255 / 0.18);
-  backdrop-filter: blur(18px) saturate(1.24);
-  -webkit-backdrop-filter: blur(18px) saturate(1.24);
+  background: var(--pf-sidebar-bg);
+  box-shadow: 1px 0 3px 0 rgb(20 24 22 / 0.06);
 }
 
 @utility pf-sidebar-item-idle {
@@ -1215,7 +1206,8 @@ body {
 @utility pf-sidebar-item-active {
   background: var(--pf-sidebar-active-bg);
   color: var(--pf-sidebar-active-ink);
-  box-shadow: inset 2px 0 0 0 var(--pf-sidebar-rail);
+  font-weight: 700;
+  box-shadow: inset 3px 0 0 0 var(--pf-sidebar-rail);
 }
 
 @utility pf-sidebar-section-label {

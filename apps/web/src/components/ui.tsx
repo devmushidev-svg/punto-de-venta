@@ -33,7 +33,7 @@ export function Button({
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" | "ghost" | "danger" }) {
   const base =
-    "inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-2 rounded-lg border border-transparent px-4 py-2.5 text-sm font-semibold transition-[background-color,border-color,box-shadow,transform] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50 md:rounded-[var(--radius-pf)]";
+    "inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-2 rounded-lg border border-transparent px-4 py-2.5 text-sm font-semibold transition-[background-color,border-color,box-shadow,transform] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:pointer-events-none disabled:bg-[#e5e0d8] disabled:text-[#57514a] disabled:border-[#c5bbb0] disabled:shadow-none md:rounded-[var(--radius-pf)]";
   const styles = {
     primary: "pf-btn-primary-gradient focus-visible:outline-pf-primary",
     secondary: "pf-btn-secondary focus-visible:outline-pf-primary",
@@ -139,7 +139,7 @@ export function Field({
   return (
     <label className={`block ${compact ? "space-y-0.5" : "space-y-1.5"} ${className}`}>
       <span
-        className={`font-medium text-pf-text-secondary ${compact ? "text-[10px] leading-none" : "text-sm"}`}
+        className={`font-semibold text-pf-text-secondary ${compact ? "text-xs leading-tight" : "text-sm"}`}
       >
         {label}
       </span>

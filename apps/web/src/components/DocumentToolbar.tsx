@@ -34,8 +34,8 @@ export function ToolbarButton({
     tone === "primary"
       ? "border-transparent bg-pf-primary text-[color:var(--pf-primary-foreground)] hover:bg-pf-primary-hover"
       : tone === "danger"
-        ? "border-pf-border text-pf-danger hover:bg-pf-danger-soft"
-        : "border-pf-border text-pf-text-secondary hover:bg-pf-surface";
+        ? "border-pf-control-border text-pf-danger hover:bg-pf-danger-soft"
+        : "border-pf-control-border text-pf-text hover:bg-pf-surface";
   return (
     <button
       type="button"
@@ -44,12 +44,12 @@ export function ToolbarButton({
       onClick={onClick}
       disabled={disabled}
       data-mobile-priority={resolvedMobilePriority}
-      className={`pf-document-toolbar-button inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border px-3 text-[13px] font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] disabled:pointer-events-none disabled:opacity-40 ${toneClass}`}
+      className={`pf-document-toolbar-button inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border px-3 text-[13px] font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] disabled:pointer-events-none disabled:border-[#c5bbb0] disabled:bg-[#e8e2d9] disabled:text-[#57514a] ${toneClass}`}
     >
       <Icon className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
       <span className="pf-document-toolbar-label whitespace-nowrap">{label}</span>
       {shortcut ? (
-        <kbd className="hidden rounded border border-current/25 px-1 font-sans text-[10px] font-semibold opacity-60 sm:inline">
+        <kbd className="hidden rounded border border-current/35 px-1 font-sans text-[11px] font-semibold opacity-85 sm:inline">
           {shortcut}
         </kbd>
       ) : null}
