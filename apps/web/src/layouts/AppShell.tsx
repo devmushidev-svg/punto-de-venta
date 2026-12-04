@@ -612,22 +612,31 @@ export function AppShell({ children }: { children?: ReactNode }) {
       ? "text-pf-warning"
       : "text-pf-success";
 
+  const hasSaleToolbar = Boolean(saleDoc && saleToolbarSlot && !hideChromeForPrint);
+
   /**
-   * Franja de acciones del documento de venta (contrato con NewSalePage vía
-   * SaleDocumentToolbarSetterContext). Se pinta una sola vez para escritorio y móvil.
+   * Franja de acciones en móvil (en escritorio se integra dentro de la única barra superior).
    */
-  const saleToolbarStrip =
-    saleDoc && saleToolbarSlot && !hideChromeForPrint ? (
-      <div className="pf-ribbon-shell print:hidden">
-        <div className="overflow-x-auto overscroll-x-contain [scrollbar-width:none]">
-          <div className="pf-document-toolbar-actions flex min-h-11 flex-row items-center gap-1 px-1.5 py-1 lg:px-3" role="toolbar" aria-label="Acciones del documento de venta">
-            {saleToolbarSlot}
-          </div>
+  const saleToolbarStripMobile = hasSaleToolbar ? (
+    <div className="pf-ribbon-shell md:hidden print:hidden">
+      <div className="overflow-x-auto overscroll-x-contain [scrollbar-width:none]">
+        <div
+          className="pf-document-toolbar-actions flex min-h-11 flex-row items-center gap-1 px-1.5 py-1"
+          role="toolbar"
+          aria-label="Acciones del documento de venta"
+        >
+          {saleToolbarSlot}
         </div>
       </div>
-    ) : null;
+    </div>
+  ) : null;
 
-  const openDocChips = (
+  const showOpenDocChips =
+    saleDocTabs.length > 1 ||
+    (saleDocTabs.length === 1 && !onSaleDoc) ||
+    (salesListTabOpen && !onSalesList);
+
+  const openDocChips = showOpenDocChips ? (
     <>
       {salesListTabOpen ? (
         <OpenDocChip
@@ -665,7 +674,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
         />
       ))}
     </>
-  );
+  ) : null;
 
   return (
     <SaleDocumentToolbarSetterContext.Provider value={setSaleToolbarSlot}>
@@ -730,28 +739,41 @@ export function AppShell({ children }: { children?: ReactNode }) {
                 <Menu className="h-5 w-5 shrink-0" strokeWidth={1.9} aria-hidden />
               </button>
 
-              <div className="flex min-w-0 flex-1 items-center gap-3">
-                <h1 className="min-w-0 shrink-0 truncate text-base font-semibold tracking-tight text-pf-text">{title}</h1>
-                <div className="hidden min-w-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] md:flex">
-                  {openDocChips}
-                </div>
+              <div className="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden">
+                <h1 className="min-w-0 shrink-0 truncate text-base font-bold tracking-tight text-pf-text">{title}</h1>
+                {openDocChips ? (
+                  <div className="hidden min-w-0 shrink-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] md:flex">
+                    {openDocChips}
+                  </div>
+                ) : null}
+                {hasSaleToolbar ? (
+                  <div
+                    className="hidden min-w-0 flex-1 items-center gap-1.5 overflow-x-auto border-l border-pf-border pl-2.5 [scrollbar-width:none] md:flex"
+                    role="toolbar"
+                    aria-label="Acciones del documento"
+                  >
+                    {saleToolbarSlot}
+                  </div>
+                ) : null}
               </div>
 
               <div className="flex shrink-0 items-center gap-2">
-                <div
-                  className="hidden items-center gap-1.5 text-xs font-medium text-pf-text-tertiary lg:flex"
-                  title={`${organization?.name ?? ""} · ${branch?.name ?? "Sucursal local"} / ${device?.name ?? "Dispositivo local"}`}
-                >
-                  <Building2 className="h-3.5 w-3.5 shrink-0 text-pf-muted" strokeWidth={1.9} aria-hidden />
-                  <span className="max-w-[150px] truncate">{organization?.name}</span>
-                  <span className="text-pf-border-strong" aria-hidden>
-                    ·
-                  </span>
-                  <span className="max-w-[110px] truncate">
-                    {branch?.code ?? "LOCAL"}/{device?.code ?? "CAJA"}
-                  </span>
-                </div>
-                {syncLabel && (
+                {!hasSaleToolbar ? (
+                  <div
+                    className="hidden items-center gap-1.5 text-xs font-medium text-pf-text-tertiary lg:flex"
+                    title={`${organization?.name ?? ""} · ${branch?.name ?? "Sucursal local"} / ${device?.name ?? "Dispositivo local"}`}
+                  >
+                    <Building2 className="h-3.5 w-3.5 shrink-0 text-pf-muted" strokeWidth={1.9} aria-hidden />
+                    <span className="max-w-[150px] truncate">{organization?.name}</span>
+                    <span className="text-pf-border-strong" aria-hidden>
+                      ·
+                    </span>
+                    <span className="max-w-[110px] truncate">
+                      {branch?.code ?? "LOCAL"}/{device?.code ?? "CAJA"}
+                    </span>
+                  </div>
+                ) : null}
+                {syncLabel && !hasSaleToolbar ? (
                   <span
                     className={`hidden items-center gap-1.5 text-xs font-semibold xl:inline-flex ${syncInk}`}
                     title={`Estado de sincronización: ${syncLabel}`}
@@ -759,17 +781,19 @@ export function AppShell({ children }: { children?: ReactNode }) {
                     <Cloud className="h-3.5 w-3.5 shrink-0" strokeWidth={1.9} aria-hidden />
                     {syncLabel}
                   </span>
-                )}
+                ) : null}
                 <OfflineBadge />
                 <UserMenu onLock={() => { setScreenLocked(true); setLockPw(""); setLockErr(""); }} onLogout={doLogout} buildVersion={buildVersion} />
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 overflow-x-auto border-t border-pf-border px-3 py-1.5 [scrollbar-width:none] md:hidden empty:hidden">
-              {openDocChips}
-            </div>
+            {openDocChips ? (
+              <div className="flex items-center gap-1.5 overflow-x-auto border-t border-pf-border px-3 py-1.5 [scrollbar-width:none] md:hidden empty:hidden">
+                {openDocChips}
+              </div>
+            ) : null}
 
-            {saleToolbarStrip}
+            {saleToolbarStripMobile}
           </header>
 
           <main

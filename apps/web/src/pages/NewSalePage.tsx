@@ -1809,8 +1809,8 @@ export function NewSalePage() {
           tone="primary"
           mobilePriority="primary"
           icon={Save}
-          label={isEditMode ? "Guardar cambios" : "Guardar venta"}
-          shortcut="F5 / Ctrl+Enter"
+          label={isEditMode ? "Guardar" : "Guardar"}
+          shortcut="F5"
           title={isEditMode ? "Guardar cambios (F5 o Ctrl+Enter)" : "Guardar venta (F5 o Ctrl+Enter)"}
           onClick={() => openCheckout({ destination: "ticket" })}
           disabled={busy || !canSubmitSaleLines || loadingSale || cashRequiredBlocked || cashRequiredLoading}
@@ -1818,7 +1818,7 @@ export function NewSalePage() {
         <ToolbarButton
           icon={Printer}
           label="Imprimir"
-          shortcut="F8 / Ctrl+Shift+Enter"
+          shortcut="F8"
           title="Guardar e imprimir ticket térmico (F8 o Ctrl+Shift+Enter)"
           onClick={() =>
             openCheckout({ destination: "ticket", autoPrintTicket: true })
@@ -1828,14 +1828,14 @@ export function NewSalePage() {
         {admin && cashSessions.length > 0 ? (
           <>
             <ToolbarSeparator />
-            <label className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-pf-border bg-pf-surface px-2 text-xs font-semibold text-pf-text-secondary" title="Caja que registrará los movimientos de esta venta">
+            <label className="flex h-9 shrink-0 items-center gap-1 rounded-lg border border-pf-control-border bg-pf-surface-elevated px-2 text-xs font-semibold text-pf-text" title="Caja que registrará los movimientos de esta venta">
               <WalletCards className="h-4 w-4 shrink-0 text-pf-primary-hover" strokeWidth={2} aria-hidden />
-              <span className="hidden lg:inline">Caja</span>
+              <span className="hidden 2xl:inline">Caja</span>
               <Select
                 aria-label="Caja para registrar la venta"
                 value={cashSessionId}
                 onChange={(e) => setCashSessionId(e.target.value)}
-                className="!h-7 !min-h-7 !px-1 !py-0 min-w-[9rem] border-0 bg-transparent text-xs shadow-none focus:ring-0"
+                className="!h-7 !min-h-7 !px-1 !py-0 max-w-[9.5rem] border-0 bg-transparent text-xs shadow-none focus:ring-0"
               >
                 {cashSessions.map((session) => (
                   <option key={session.id} value={session.id}>
@@ -1858,32 +1858,11 @@ export function NewSalePage() {
           mobilePriority="overflow"
           icon={Search}
           label="Productos"
-          shortcut="F4 / Ctrl+K"
+          shortcut="F4"
           title="Buscar productos (F4 o Ctrl+K)"
           onClick={openProductSearchModal}
           disabled={cashRequiredBlocked || cashRequiredLoading}
         />
-        <ToolbarSeparator />
-        <ToolbarButton
-          mobilePriority="overflow"
-          icon={Plus}
-          label="Insertar fila"
-          shortcut="F9"
-          title="Enfocar el campo Código / barras / rápido para agregar un producto (no copia la fila seleccionada)"
-          onClick={insertRowAfterSelection}
-          disabled={cashRequiredBlocked || cashRequiredLoading}
-        />
-        <ToolbarButton
-          tone="danger"
-          mobilePriority="overflow"
-          icon={X}
-          label="Eliminar fila"
-          shortcut="F10"
-          title="Eliminar la fila seleccionada o la última (F10)"
-          onClick={deleteSelectedOrLastRow}
-          disabled={lines.length === 0 || cashRequiredBlocked || cashRequiredLoading}
-        />
-        <ToolbarSeparator />
         <ToolbarMenu
           items={[
             {
@@ -2072,10 +2051,6 @@ export function NewSalePage() {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-0">
         <div className="pf-sale-grid-shell">
           <div className="pf-sale-doc-header">
-            <h1 className="pf-doc-section-title pf-doc-section-title-compact px-2 sm:px-2.5">
-              {isEditMode ? "Editar venta" : "Nueva venta"}
-            </h1>
-
             <div className="w-full min-w-0 rounded-lg border border-pf-border bg-white p-1.5 shadow-sm ring-1 ring-pf-border/70 sm:p-2">
               <div className="grid grid-cols-1 gap-1 min-[900px]:grid-cols-2 xl:grid-cols-12 xl:items-start xl:gap-x-1.5 xl:gap-y-0.5">
                 {/* Columna documento: Nº factura, términos, fecha */}
