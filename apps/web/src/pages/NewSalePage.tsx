@@ -1854,15 +1854,6 @@ export function NewSalePage() {
           title="Buscar y elegir cliente (F2)"
           onClick={() => setCustomerSearchOpen(true)}
         />
-        <ToolbarButton
-          mobilePriority="overflow"
-          icon={Search}
-          label="Productos"
-          shortcut="F4"
-          title="Buscar productos (F4 o Ctrl+K)"
-          onClick={openProductSearchModal}
-          disabled={cashRequiredBlocked || cashRequiredLoading}
-        />
         <ToolbarMenu
           items={[
             {

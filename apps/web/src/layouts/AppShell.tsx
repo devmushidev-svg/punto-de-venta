@@ -727,7 +727,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
           <header
             className={`pf-app-shell-header sticky top-0 z-20 print:hidden${hideChromeForPrint ? " print:hidden" : ""}`}
           >
-            <div className="flex h-14 items-center gap-2 px-3 md:h-14 md:gap-4 md:px-5">
+            <div className="flex h-14 items-center gap-2 px-3 md:h-14 md:gap-3 md:px-4">
               <button
                 type="button"
                 className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-pf-border text-pf-text-secondary transition-colors hover:bg-pf-surface md:hidden"
@@ -739,7 +739,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
                 <Menu className="h-5 w-5 shrink-0" strokeWidth={1.9} aria-hidden />
               </button>
 
-              <div className="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden">
+              <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
                 <h1 className="min-w-0 shrink-0 truncate text-base font-bold tracking-tight text-pf-text">{title}</h1>
                 {openDocChips ? (
                   <div className="hidden min-w-0 shrink-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] md:flex">
@@ -748,7 +748,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
                 ) : null}
                 {hasSaleToolbar ? (
                   <div
-                    className="hidden min-w-0 flex-1 items-center gap-1.5 overflow-x-auto border-l border-pf-border pl-2.5 [scrollbar-width:none] md:flex"
+                    className="hidden min-w-0 flex-1 items-center gap-1 overflow-x-auto border-l border-pf-border pl-2 [scrollbar-width:none] md:flex"
                     role="toolbar"
                     aria-label="Acciones del documento"
                   >
