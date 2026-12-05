@@ -1923,7 +1923,7 @@ export function NewSalePage() {
                 aria-label="Caja para registrar la venta"
                 value={cashSessionId}
                 onChange={(e) => setCashSessionId(e.target.value)}
-                className="!h-7 !min-h-7 !px-1 !py-0 max-w-[11rem] whitespace-nowrap border-0 bg-transparent text-xs shadow-none focus:ring-0"
+                className="!h-8 !min-h-8 !py-0 !pl-1 !pr-6 max-w-[12rem] whitespace-nowrap border-0 bg-transparent text-xs leading-8 shadow-none focus:ring-0"
               >
                 {cashSessions.map((session) => (
                   <option key={session.id} value={session.id}>

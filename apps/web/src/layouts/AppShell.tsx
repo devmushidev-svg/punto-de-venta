@@ -473,18 +473,20 @@ function OpenDocChip({
 }) {
   return (
     <div
-      className={`inline-flex shrink-0 items-stretch overflow-hidden rounded-lg border text-xs font-semibold ${
-        active ? "border-[color:var(--pf-primary-mid)] bg-pf-primary-soft text-[color:var(--pf-sale-tab-ink)]" : "border-pf-border text-pf-text-tertiary"
+      className={`inline-flex shrink-0 items-center overflow-hidden rounded-lg border text-xs font-semibold ${
+        active
+          ? "border-pf-primary bg-pf-primary-soft text-[color:var(--pf-sale-tab-ink)]"
+          : "border-pf-control-border bg-pf-surface-elevated text-pf-text-secondary hover:bg-pf-surface"
       }`}
     >
-      <button type="button" onClick={onOpen} className="min-h-11 max-w-[10rem] truncate px-2.5 py-1.5">
+      <button type="button" onClick={onOpen} className="h-8 max-w-[10rem] truncate px-2.5 leading-none">
         {label}
       </button>
       <button
         type="button"
         onClick={onClose}
         aria-label={`Cerrar ${label}`}
-        className="flex min-h-11 min-w-11 items-center justify-center px-1.5 transition-colors hover:bg-[color:var(--pf-surface-muted)]"
+        className="flex h-8 w-7 items-center justify-center border-l border-current/15 transition-colors hover:bg-[color:var(--pf-surface-muted)]"
       >
         <X className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
       </button>
@@ -833,12 +835,6 @@ export function AppShell({ children }: { children?: ReactNode }) {
                 ))}
 
                 <MoreNavMenu salesWorkflow={salesWorkflow} />
-
-                {openDocChips ? (
-                  <div className="ml-2 flex min-w-0 items-center gap-1.5 overflow-x-auto border-l border-pf-border pl-2 [scrollbar-width:none]">
-                    {openDocChips}
-                  </div>
-                ) : null}
               </nav>
 
               <div className="ml-auto flex shrink-0 items-center gap-2">
@@ -869,12 +865,6 @@ export function AppShell({ children }: { children?: ReactNode }) {
               </div>
             </div>
 
-            {openDocChips ? (
-              <div className="flex items-center gap-1.5 overflow-x-auto border-t border-pf-border px-3 py-1.5 [scrollbar-width:none] md:hidden empty:hidden">
-                {openDocChips}
-              </div>
-            ) : null}
-
             {hasSaleToolbar ? (
               <div className="border-t border-pf-border bg-pf-surface-soft/90 print:hidden">
                 <div className="mx-auto max-w-[90rem] overflow-x-auto overscroll-x-contain [scrollbar-width:none]">
@@ -884,7 +874,19 @@ export function AppShell({ children }: { children?: ReactNode }) {
                     aria-label="Acciones del documento"
                   >
                     {saleToolbarSlot}
+                    {openDocChips ? (
+                      <div className="ml-auto flex shrink-0 items-center gap-1.5 border-l border-pf-border pl-2.5">
+                        {openDocChips}
+                      </div>
+                    ) : null}
                   </div>
+                </div>
+              </div>
+            ) : openDocChips ? (
+              <div className="border-t border-pf-border bg-pf-surface-soft/90 print:hidden">
+                <div className="mx-auto flex max-w-[90rem] items-center gap-1.5 overflow-x-auto px-3 py-1.5 [scrollbar-width:none] md:px-5">
+                  <span className="shrink-0 text-xs font-semibold text-pf-muted">Abiertas:</span>
+                  {openDocChips}
                 </div>
               </div>
             ) : null}
