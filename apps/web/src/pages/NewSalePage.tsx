@@ -2090,7 +2090,7 @@ export function NewSalePage() {
                 <button
                   type="button"
                   onClick={() => setCustomerSearchOpen(true)}
-                  className="inline-flex min-h-9 min-w-0 max-w-full flex-1 items-center gap-2 rounded-lg border border-pf-control-border bg-pf-surface-soft px-3 text-left text-sm font-semibold text-pf-text transition-colors hover:bg-pf-surface sm:max-w-xs"
+                  className="inline-flex min-h-9 min-w-0 basis-full items-center gap-2 rounded-lg border border-pf-control-border bg-pf-surface-soft px-3 text-left text-sm font-semibold text-pf-text transition-colors hover:bg-pf-surface sm:basis-auto sm:flex-1 sm:max-w-xs"
                   title="Cambiar cliente (F2)"
                 >
                   <Users className="h-4 w-4 shrink-0 text-pf-primary-hover" strokeWidth={2} aria-hidden />

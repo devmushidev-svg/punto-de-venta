@@ -483,7 +483,7 @@ export function ProductsPage() {
               ))}
             </Select>
           </label>
-          <label className="block min-w-0 text-xs font-semibold text-pf-text-secondary sm:shrink-0">
+          <label className="flex min-w-0 flex-col text-xs font-semibold text-pf-text-secondary sm:shrink-0">
             Vence desde
             <Input
               type="date"
@@ -492,7 +492,7 @@ export function ProductsPage() {
               className="mt-1 min-h-10 w-full sm:w-[144px]"
             />
           </label>
-          <label className="block min-w-0 text-xs font-semibold text-pf-text-secondary sm:shrink-0">
+          <label className="flex min-w-0 flex-col text-xs font-semibold text-pf-text-secondary sm:shrink-0">
             Vence hasta
             <Input
               type="date"

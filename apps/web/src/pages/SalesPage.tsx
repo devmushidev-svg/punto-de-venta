@@ -328,7 +328,7 @@ export function SalesPage() {
               <option value="60 DIAS">60 días</option>
             </Select>
           </label>
-          <label className="block shrink-0 text-xs font-semibold text-pf-text-secondary">
+          <label className="flex flex-col shrink-0 text-xs font-semibold text-pf-text-secondary">
             Desde
             <Input
               type="date"
@@ -338,7 +338,7 @@ export function SalesPage() {
               onClick={(e) => (e.target as HTMLInputElement).showPicker?.()}
             />
           </label>
-          <label className="block shrink-0 text-xs font-semibold text-pf-text-secondary">
+          <label className="flex flex-col shrink-0 text-xs font-semibold text-pf-text-secondary">
             Hasta
             <Input
               type="date"
