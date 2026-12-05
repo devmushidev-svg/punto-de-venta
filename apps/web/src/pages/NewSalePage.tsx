@@ -2693,11 +2693,8 @@ export function NewSalePage() {
               </button>
             </div>
 
-            {/* Condición / forma de pago: 4 principales (2×2) + secundarias habilitadas */}
+            {/* Condición / forma de pago: bloque único 2×2 + desplegable compacto para otros métodos */}
             <div>
-              <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-pf-text-tertiary">
-                Forma de pago
-              </span>
               {(() => {
                 const primaryValues = ["CONTADO", "TARJETA", "TRANSFERENCIA"] as const;
                 const primaryOpts = primaryValues
@@ -2710,6 +2707,7 @@ export function NewSalePage() {
                     !(primaryValues as readonly string[]).includes(o.value),
                 );
                 const inCredit = isCreditSaleTerm(terms);
+                const activeExtra = extraOpts.find((o) => o.value === terms);
                 const primaryCount = primaryOpts.length + (creditOpts.length > 0 ? 1 : 0);
                 const primaryGridClass =
                   primaryCount >= 4
@@ -2719,14 +2717,35 @@ export function NewSalePage() {
                       : primaryCount === 2
                         ? "grid-cols-2"
                         : "grid-cols-1";
-                const extraGridClass =
-                  extraOpts.length >= 3
-                    ? "grid-cols-3"
-                    : extraOpts.length === 2
-                      ? "grid-cols-2"
-                      : "grid-cols-1";
                 return (
                   <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold uppercase tracking-wide text-pf-text-tertiary">
+                        Forma de pago
+                      </span>
+                      {extraOpts.length > 0 ? (
+                        <select
+                          aria-label="Otros métodos de pago"
+                          value={activeExtra?.value ?? ""}
+                          onChange={(e) => {
+                            if (e.target.value) setTerms(e.target.value);
+                          }}
+                          className={`h-7 cursor-pointer rounded-md border px-2 text-xs font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] ${
+                            activeExtra
+                              ? "border-pf-primary/50 bg-pf-primary-soft/65 text-pf-primary-hover"
+                              : "border-pf-border bg-pf-surface-soft text-pf-text-secondary hover:border-pf-border-strong hover:text-pf-text"
+                          }`}
+                        >
+                          <option value="">Otro método…</option>
+                          {extraOpts.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      ) : null}
+                    </div>
+
                     <div className={`grid ${primaryGridClass} gap-1 rounded-xl border border-pf-border bg-pf-surface p-1`}>
                       {primaryOpts.map((opt, idx) => {
                         const active = !inCredit && terms === opt.value;
@@ -2762,29 +2781,6 @@ export function NewSalePage() {
                         </button>
                       ) : null}
                     </div>
-
-                    {extraOpts.length > 0 ? (
-                      <div className={`grid ${extraGridClass} gap-1.5`}>
-                        {extraOpts.map((opt) => {
-                          const active = !inCredit && terms === opt.value;
-                          return (
-                            <button
-                              key={opt.value}
-                              type="button"
-                              onClick={() => setTerms(opt.value)}
-                              aria-pressed={active}
-                              className={`min-h-8 rounded-lg border px-2 text-xs font-semibold transition ${
-                                active
-                                  ? "border-pf-primary/45 bg-pf-primary-soft/55 text-pf-primary-hover shadow-xs"
-                                  : "border-pf-border bg-pf-surface-soft text-pf-text-secondary hover:border-pf-border-strong hover:bg-pf-surface hover:text-pf-text"
-                              }`}
-                            >
-                              {opt.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    ) : null}
 
                     {inCredit ? (
                       <div className="space-y-1.5">
