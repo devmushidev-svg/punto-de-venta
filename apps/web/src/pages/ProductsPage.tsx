@@ -1,4 +1,4 @@
-import { FilterX, History, PackagePlus, PackageSearch, Pencil, Plus, Printer, RefreshCw, Save, Trash2 } from "lucide-react";
+import { Columns3, FilterX, History, PackagePlus, PackageSearch, Pencil, Plus, Printer, RefreshCw, Save, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiDownload, apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
@@ -89,6 +89,7 @@ export function ProductsPage() {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [list, setList] = useState<Product[]>([]);
   const [selectedIdx, setSelectedIdx] = useState<number>(-1);
+  const [showExtraCols, setShowExtraCols] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize] = useState(50);
   const [total, setTotal] = useState(0);
@@ -421,6 +422,18 @@ export function ProductsPage() {
     }
   }
 
+  useEffect(() => {
+    if (!canEditProducts) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "n" || e.key === "N")) {
+        e.preventDefault();
+        openNew();
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [canEditProducts]);
+
   const allVisibleLabeled = admin && list.length > 0 && list.every((p) => labelPick[p.id]);
   const someVisibleLabeled = admin && list.some((p) => labelPick[p.id]);
   const hasFilters = Boolean(q.trim() || stockFilter || supplierId || expiresAfter || expiresBefore);
@@ -447,7 +460,7 @@ export function ProductsPage() {
           <div className="col-span-2 min-w-0 sm:min-w-[200px] sm:flex-1">
             <label
               htmlFor="products-search"
-              className="mb-1 block text-[11px] font-semibold text-pf-muted"
+              className="mb-1 block text-xs font-semibold text-pf-text-secondary"
             >
               Buscar
             </label>
@@ -558,8 +571,19 @@ export function ProductsPage() {
               Etiquetas{labelSelectedCount ? ` (${labelSelectedCount})` : ""}
             </Button>
           ) : null}
+          <Button
+            type="button"
+            variant="secondary"
+            className="!hidden min-h-10 shrink-0 sm:!inline-flex 2xl:!hidden"
+            aria-pressed={showExtraCols}
+            onClick={() => setShowExtraCols((v) => !v)}
+            title="Mostrar u ocultar Ubicación, Vencimiento, Tipo y Granel"
+          >
+            <Columns3 className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+            {showExtraCols ? "Menos columnas" : "Más columnas"}
+          </Button>
           {canEditProducts ? (
-            <Button type="button" onClick={openNew} className="min-h-10 w-full justify-self-stretch sm:w-auto sm:shrink-0">
+            <Button type="button" onClick={openNew} title="Nuevo producto (Alt+N)" className="min-h-10 w-full justify-self-stretch sm:w-auto sm:shrink-0">
               <PackagePlus className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
               Nuevo producto
             </Button>
@@ -672,11 +696,11 @@ export function ProductsPage() {
 
                   <div className="mt-3 grid grid-cols-2 gap-2">
                     <div className="rounded-lg bg-pf-surface-soft px-2.5 py-2">
-                      <p className="text-[10px] font-semibold text-pf-muted">Precio</p>
+                      <p className="text-xs font-semibold text-pf-text-tertiary">Precio</p>
                       <p className="mt-0.5 text-sm font-semibold tabular-nums text-pf-text">{formatMoney(sym, p.price)}</p>
                     </div>
                     <div className="rounded-lg bg-pf-surface-soft px-2.5 py-2">
-                      <p className="text-[10px] font-semibold text-pf-muted">Existencia</p>
+                      <p className="text-xs font-semibold text-pf-text-tertiary">Existencia</p>
                       <p className="mt-0.5 truncate text-sm font-semibold tabular-nums text-pf-text" title={productStockValue(p)}>
                         {productStockValue(p)}
                       </p>
@@ -757,12 +781,12 @@ export function ProductsPage() {
                 <th className="p-2 font-semibold text-right">Exist.</th>
                 <th className="p-2 font-semibold text-right">Precio</th>
                 <th className="p-2 font-semibold">Categoría</th>
-                <th className="hidden p-2 font-semibold 2xl:table-cell">Ubic.</th>
+                <th className={`p-2 font-semibold ${showExtraCols ? "" : "hidden 2xl:table-cell"}`}>Ubic.</th>
                 <th className="p-2 font-semibold">Cód. rápido</th>
                 <th className="p-2 font-semibold text-right">ISV %</th>
-                <th className="hidden p-2 font-semibold whitespace-nowrap 2xl:table-cell">Vence</th>
-                <th className="hidden p-2 font-semibold 2xl:table-cell">Tipo</th>
-                <th className="hidden p-2 font-semibold 2xl:table-cell">Granel</th>
+                <th className={`p-2 font-semibold whitespace-nowrap ${showExtraCols ? "" : "hidden 2xl:table-cell"}`}>Vence</th>
+                <th className={`p-2 font-semibold ${showExtraCols ? "" : "hidden 2xl:table-cell"}`}>Tipo</th>
+                <th className={`p-2 font-semibold ${showExtraCols ? "" : "hidden 2xl:table-cell"}`}>Granel</th>
                 <th className="p-2 w-24 font-semibold">Historial</th>
                 {canEditProducts ? <th className="p-2 w-20" /> : null}
               </tr>
@@ -804,20 +828,20 @@ export function ProductsPage() {
                   <td className="p-2 font-mono text-xs">{p.sku}</td>
                   <td className="p-2 max-w-[220px]">
                     <span className={p.active ? "" : "text-pf-muted line-through"}>{p.name}</span>
-                    {p.barcode ? <span className="block text-[10px] text-pf-muted">BC {p.barcode}</span> : null}
+                    {p.barcode ? <span className="block font-mono text-xs text-pf-muted">BC {p.barcode}</span> : null}
                   </td>
                   <td className="p-2">{p.unit}</td>
                   <td className="p-2 text-right font-medium">{p.stock}</td>
                   <td className="p-2 text-right whitespace-nowrap">{formatMoney(sym, p.price)}</td>
                   <td className="p-2 truncate max-w-[120px]">{p.category ?? "—"}</td>
-                  <td className="hidden p-2 truncate max-w-[80px] 2xl:table-cell">{p.location ?? "—"}</td>
+                  <td className={`p-2 truncate max-w-[80px] ${showExtraCols ? "" : "hidden 2xl:table-cell"}`}>{p.location ?? "—"}</td>
                   <td className="p-2 font-mono text-xs">{p.quickCode ?? "—"}</td>
                   <td className="p-2 text-right">{p.taxPercent}%</td>
-                  <td className="hidden p-2 text-xs whitespace-nowrap text-pf-muted 2xl:table-cell">
+                  <td className={`p-2 text-xs whitespace-nowrap text-pf-muted ${showExtraCols ? "" : "hidden 2xl:table-cell"}`}>
                     {p.expiresAt ? formatDateOnly(p.expiresAt) : "—"}
                   </td>
-                  <td className="hidden p-2 text-xs 2xl:table-cell">{p.productType}</td>
-                  <td className="hidden p-2 text-xs 2xl:table-cell">{p.esGranel ? "Sí" : "—"}</td>
+                  <td className={`p-2 text-xs ${showExtraCols ? "" : "hidden 2xl:table-cell"}`}>{p.productType}</td>
+                  <td className={`p-2 text-xs ${showExtraCols ? "" : "hidden 2xl:table-cell"}`}>{p.esGranel ? "Sí" : "—"}</td>
                   <td className="p-2">
                     <Button
                       type="button"
@@ -939,7 +963,7 @@ export function ProductsPage() {
         {formTab === "product" ? (
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Código (SKU)">
-              <Input value={form.sku} onChange={(e) => setForm((f) => ({ ...f, sku: e.target.value }))} />
+              <Input autoFocus value={form.sku} onChange={(e) => setForm((f) => ({ ...f, sku: e.target.value }))} />
             </Field>
             <Field label="Código de barras">
               <Input value={form.barcode} onChange={(e) => setForm((f) => ({ ...f, barcode: e.target.value }))} />

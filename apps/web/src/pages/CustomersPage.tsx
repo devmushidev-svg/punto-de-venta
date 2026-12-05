@@ -154,13 +154,28 @@ export function CustomersPage() {
     }
   }
 
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "n" || e.key === "N")) {
+        e.preventDefault();
+        openCreate();
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   return (
     <div className="pf-admin-page space-y-5 pf-safe-page">
       <div className="pf-admin-heading">
-        <div />
+        <div>
+          <h1>Clientes</h1>
+          <p>Directorio de clientes para facturación, crédito y listas de precio.</p>
+        </div>
         <Button
           type="button"
           onClick={openCreate}
+          title="Nuevo cliente (Alt+N)"
           className="min-h-11 w-full shrink-0 sm:w-auto"
         >
           <UserPlus
@@ -273,6 +288,7 @@ export function CustomersPage() {
       >
         <Field label="Nombre *">
           <Input
+            autoFocus
             value={form.name}
             onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
             required
@@ -359,6 +375,7 @@ export function CustomersPage() {
       >
         <Field label="Nombre *">
           <Input
+            autoFocus
             value={form.name}
             onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
             required

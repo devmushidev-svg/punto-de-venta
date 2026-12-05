@@ -5,7 +5,7 @@ import { apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { useSaleDocumentToolbarSetter } from "../layouts/SaleDocumentToolbarContext";
 import { Button, Card, EmptyState, Input, Modal, PaginationBar, Select, Textarea } from "../components/ui";
-import { ToolbarButton, ToolbarSeparator } from "../components/DocumentToolbar";
+import { ToolbarButton, ToolbarMenu, ToolbarSeparator } from "../components/DocumentToolbar";
 import { formatDateOnly, formatMoney, formatTimeOnly } from "../lib/format";
 import { hasPermission, PERMISSION_KEYS } from "../lib/permissions";
 import { isCreditSaleTerm } from "../lib/saleTerms";
@@ -203,6 +203,7 @@ export function SalesPage() {
           disabled={!selectedSaleId}
         />
         <ToolbarButton
+          mobilePriority="overflow"
           icon={FileText}
           label="Comprobante"
           title="Ver el comprobante tamaño carta"
@@ -219,6 +220,7 @@ export function SalesPage() {
         />
         <ToolbarButton
           tone="danger"
+          mobilePriority="overflow"
           icon={Trash2}
           label="Eliminar"
           title={
@@ -236,6 +238,7 @@ export function SalesPage() {
         />
         {canEditSales ? (
           <ToolbarButton
+            mobilePriority="overflow"
             icon={History}
             label="Eliminadas"
             title="Ver las ventas eliminadas, con su motivo y quién las eliminó"
@@ -248,6 +251,45 @@ export function SalesPage() {
             }}
           />
         ) : null}
+        <span className="sm:hidden">
+          <ToolbarMenu
+            items={[
+              {
+                icon: FileText,
+                label: "Comprobante (carta)",
+                onClick: () => selectedSaleId && navigate(`/ventas/${selectedSaleId}/comprobante`),
+                disabled: !selectedSaleId,
+              },
+              {
+                icon: Trash2,
+                label: "Eliminar venta",
+                danger: true,
+                onClick: () => {
+                  if (!selectedSaleId || !canDeleteSales) return;
+                  setDeleteReason("");
+                  setDeleteErr("");
+                  setDeleteOpen(true);
+                },
+                disabled: !canDeleteSales || !selectedSaleId,
+              },
+              ...(canEditSales
+                ? [
+                    {
+                      icon: History,
+                      label: "Ventas eliminadas",
+                      onClick: () => {
+                        setAuditOpen(true);
+                        setAudit(null);
+                        apiFetch<DeletedSale[]>("/api/sales/eliminadas", { token: token! })
+                          .then(setAudit)
+                          .catch(() => setAudit([]));
+                      },
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        </span>
       </>
     ),
     [canEditSales, canDeleteSales, load, navigate, selectedSaleId, token]
@@ -263,11 +305,25 @@ export function SalesPage() {
       if (e.key === "F5") {
         e.preventDefault();
         void load();
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey || !selectedSaleId) return;
+      const t = e.target as HTMLElement | null;
+      if (t && t.closest("input, textarea, select, [contenteditable=true]")) return;
+      if (e.key === "v" || e.key === "V") {
+        e.preventDefault();
+        navigate(`/ventas/${selectedSaleId}/ticket`);
+      } else if (e.key === "p" || e.key === "P") {
+        e.preventDefault();
+        navigate(`/ventas/${selectedSaleId}/ticket?print=1`);
+      } else if ((e.key === "e" || e.key === "E") && canEditSales) {
+        e.preventDefault();
+        navigate(`/ventas/${selectedSaleId}/editar`);
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [load]);
+  }, [canEditSales, load, navigate, selectedSaleId]);
 
   return (
     <div className="flex min-h-0 flex-col gap-3 pf-safe-page">
@@ -276,7 +332,7 @@ export function SalesPage() {
           <div className="min-w-[180px] flex-1">
             <label
               htmlFor="sales-search"
-              className="mb-1 block text-[11px] font-semibold text-pf-muted"
+              className="mb-1 block text-xs font-semibold text-pf-text-secondary"
             >
               Buscar
             </label>
@@ -324,7 +380,7 @@ export function SalesPage() {
               autoFocus
             />
           </div>
-          <label className="min-w-[150px] shrink-0 text-[11px] font-semibold text-pf-muted">
+          <label className="block min-w-[150px] shrink-0 text-xs font-semibold text-pf-text-secondary">
             Cliente
             <Select className="mt-1 min-h-10" value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
               <option value="">Todos</option>
