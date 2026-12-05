@@ -331,10 +331,12 @@ export function NewSalePage() {
   const [customerCatalogModal, setCustomerCatalogModal] =
     useState<CustomerCatalogModal>({ kind: "closed" });
   const [customerSearchOpen, setCustomerSearchOpen] = useState(false);
+  const customerSearchInputRef = useRef<HTMLInputElement | null>(null);
   const [customerSuggestionsOpen, setCustomerSuggestionsOpen] = useState(false);
   const [customerPickList, setCustomerPickList] = useState<Customer[]>([]);
   const [customerSearchQ, setCustomerSearchQ] = useState("");
   const [productSearchOpen, setProductSearchOpen] = useState(false);
+  const productSearchInputRef = useRef<HTMLInputElement | null>(null);
   const [productSearchQ, setProductSearchQ] = useState("");
   const [productSupplierId, setProductSupplierId] = useState("");
   const [productInStockOnly, setProductInStockOnly] = useState(false);
@@ -915,6 +917,11 @@ export function NewSalePage() {
   useEffect(() => {
     if (!customerSearchOpen) return;
     setCustomerPickHighlight(0);
+    const t = window.setTimeout(() => {
+      customerSearchInputRef.current?.focus({ preventScroll: true });
+      customerSearchInputRef.current?.select();
+    }, 50);
+    return () => window.clearTimeout(t);
   }, [customerSearchOpen, customerSearchQ]);
 
   useLayoutEffect(() => {
@@ -934,6 +941,14 @@ export function NewSalePage() {
       )
       ?.scrollIntoView({ block: "nearest" });
   }, [customerPickHighlight, filteredPickCustomers, customerSearchOpen]);
+
+  useEffect(() => {
+    if (!productSearchOpen) return;
+    const t = window.setTimeout(() => {
+      productSearchInputRef.current?.focus({ preventScroll: true });
+    }, 50);
+    return () => window.clearTimeout(t);
+  }, [productSearchOpen]);
 
   useEffect(() => {
     if (!productSearchOpen) return;
@@ -1240,12 +1255,14 @@ export function NewSalePage() {
     quickAddBusyRef.current = true;
     setQuickAddBusy(true);
     let focusLineAfter: number | null = null;
+    let openedCatalog = false;
     try {
       const key = raw.toLowerCase();
       const cachedId = productLookupCacheRef.current.get(key);
       const cached = cachedId ? productCacheRef.current.get(cachedId) : undefined;
       if (cached && cached.active && cached.productType !== "INSUMO") {
         if (!posBehavior.barcodeAddsLineDirectly) {
+          openedCatalog = true;
           setQuickAddCode("");
           setQuickAddErr("");
           quickAddBusyRef.current = false;
@@ -1285,6 +1302,7 @@ export function NewSalePage() {
               normProductLookup(p.quickCode) === key,
           );
           if (!exact && list.length > 0) {
+            openedCatalog = true;
             setQuickAddCode("");
             setQuickAddErr("");
             quickAddBusyRef.current = false;
@@ -1300,6 +1318,7 @@ export function NewSalePage() {
         return;
       }
       if (!posBehavior.barcodeAddsLineDirectly) {
+        openedCatalog = true;
         setQuickAddCode("");
         setQuickAddErr("");
         quickAddBusyRef.current = false;
@@ -1319,12 +1338,14 @@ export function NewSalePage() {
       if (focusLineAfter === null) {
         quickAddBusyRef.current = false;
         setQuickAddBusy(false);
-        window.setTimeout(() => {
-          const el = getQuickAddInput();
-          if (!el || el.disabled) return;
-          el.focus({ preventScroll: true });
-          el.select();
-        }, 0);
+        if (!openedCatalog) {
+          window.setTimeout(() => {
+            const el = getQuickAddInput();
+            if (!el || el.disabled) return;
+            el.focus({ preventScroll: true });
+            el.select();
+          }, 0);
+        }
       }
     }
   }, [
@@ -3080,6 +3101,7 @@ export function NewSalePage() {
           >
             <Field label="Código, nombre, teléfono o RTN">
               <Input
+                ref={customerSearchInputRef}
                 value={customerSearchQ}
                 onChange={(e) => setCustomerSearchQ(e.target.value)}
                 placeholder="Escriba para filtrar… (↓ ↑ mover · Enter elegir · Esc cerrar)"
@@ -3233,6 +3255,7 @@ export function NewSalePage() {
               className="lg:col-span-5 min-w-0"
             >
               <Input
+                ref={productSearchInputRef}
                 value={productSearchQ}
                 onChange={(e) => setProductSearchQ(e.target.value)}
                 placeholder="Escriba para filtrar… (↓ ↑ mover · Enter agregar)"
