@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./auth/AuthContext";
 import { SalesHubLayout } from "./layouts/SalesHubLayout";
@@ -56,6 +56,28 @@ function NewSaleRoute() {
 
 function Protected({ children }: { children: ReactNode }) {
   const { token, loading } = useAuth();
+  useEffect(() => {
+    if (!token) return;
+    const warm = () => {
+      void import("./pages/NewSalePage");
+      void import("./pages/DashboardPage");
+      void import("./pages/SalesPage");
+      void import("./pages/ProductsPage");
+      void import("./pages/CashPage");
+      void import("./pages/CustomersPage");
+      void import("./pages/SaleTicketPage");
+    };
+    const w = window as unknown as {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof w.requestIdleCallback === "function") {
+      const id = w.requestIdleCallback(warm, { timeout: 1500 });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const t = window.setTimeout(warm, 600);
+    return () => window.clearTimeout(t);
+  }, [token]);
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-pf-surface text-pf-muted">
