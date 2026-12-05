@@ -411,6 +411,8 @@ export function NewSalePage() {
   };
   const [customerPickHighlight, setCustomerPickHighlight] = useState(0);
   const [productSearchHighlight, setProductSearchHighlight] = useState(0);
+  const [inlineHits, setInlineHits] = useState<Product[]>([]);
+  const [inlineHitIdx, setInlineHitIdx] = useState(0);
   const [pickLineHighlight, setPickLineHighlight] = useState(0);
   const pickLinePanelRef = useRef<HTMLDivElement | null>(null);
   const [posBehavior, setPosBehavior] =
@@ -1781,6 +1783,49 @@ export function NewSalePage() {
     void saveSale({ ...checkoutOpts, paidOverride: amount });
   }, [checkoutAmountReceived, checkoutOpts, saveSale, totals.total, validateInitialPayment]);
 
+  useEffect(() => {
+    const raw = quickAddCode.trim();
+    const hasLetter = /[a-zA-ZáéíóúñÁÉÍÓÚÑ]/.test(raw);
+    if (!token || !hasLetter || raw.length < 2 || productSearchOpen || cashRequiredBlocked || cashRequiredLoading) {
+      setInlineHits([]);
+      setInlineHitIdx(0);
+      return;
+    }
+    let cancelled = false;
+    const t = window.setTimeout(() => {
+      apiFetch<Product[]>(
+        `/api/products?q=${encodeURIComponent(raw)}&touch=1&forPos=1&limit=8`,
+        { token },
+      )
+        .then((rows) => {
+          if (cancelled) return;
+          const active = rows.filter((p) => p.active && p.productType !== "INSUMO").slice(0, 6);
+          rememberProducts(active);
+          setInlineHits(active);
+          setInlineHitIdx(0);
+        })
+        .catch(() => {
+          if (!cancelled) setInlineHits([]);
+        });
+    }, 150);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [quickAddCode, token, productSearchOpen, cashRequiredBlocked, cashRequiredLoading, rememberProducts]);
+
+  useEffect(() => {
+    if (!lastSavedSale) return;
+    function onReprintKey(e: KeyboardEvent) {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "p" || e.key === "P")) {
+        e.preventDefault();
+        if (lastSavedSale) printSaleTicketInHiddenFrame(lastSavedSale.id);
+      }
+    }
+    window.addEventListener("keydown", onReprintKey);
+    return () => window.removeEventListener("keydown", onReprintKey);
+  }, [lastSavedSale]);
+
   const didInitialScannerFocusRef = useRef(false);
   useEffect(() => {
     if (didInitialScannerFocusRef.current) return;
@@ -1923,7 +1968,7 @@ export function NewSalePage() {
                 aria-label="Caja para registrar la venta"
                 value={cashSessionId}
                 onChange={(e) => setCashSessionId(e.target.value)}
-                className="!h-8 !min-h-8 !py-0 !pl-1 !pr-6 max-w-[12rem] whitespace-nowrap border-0 bg-transparent text-xs leading-8 shadow-none focus:ring-0"
+                className="!h-8 !min-h-8 !py-0 !pl-1 !pr-6 max-w-[7.5rem] whitespace-nowrap border-0 bg-transparent text-xs leading-8 shadow-none focus:ring-0 sm:max-w-[12rem]"
               >
                 {cashSessions.map((session) => (
                   <option key={session.id} value={session.id}>
@@ -2820,7 +2865,7 @@ export function NewSalePage() {
                   onDoubleClick={() => openProductEditorFromLine(i)}
                   className={`pf-table-row cursor-pointer transition hover:bg-pf-surface ${
                     selectedLineIndex === i
-                      ? "bg-[color:var(--pf-row-selected-from)]"
+                      ? "bg-pf-primary-soft/65 shadow-[inset_4px_0_0_0_var(--pf-primary)]"
                       : posBehavior.showStockWhileSelling &&
                           tracksStock(l.product) &&
                           l.qty > l.product.stock
@@ -3029,39 +3074,119 @@ export function NewSalePage() {
                 <Plus className="h-4 w-4 text-pf-primary-hover" strokeWidth={2.2} aria-hidden />
                 <span>{lines.length > 0 ? "Siguiente producto" : "Agregar producto"}</span>
               </span>
-              <label className="min-w-0 flex-1 sm:max-w-xl">
-                <span className="sr-only">Agregar otro producto por código</span>
-                <Input
-                  ref={bottomQuickAddInputRef}
-                  value={quickAddCode}
-                  onChange={(e) => {
-                    setQuickAddCode(e.target.value);
-                    setQuickAddErr("");
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "ArrowUp") {
-                      e.preventDefault();
-                      if (lines.length > 0)
-                        focusSaleLineField(lines.length - 1, "qty");
-                      else salePriceTierRef.current?.focus();
-                      return;
-                    }
-                    if (e.key === "Enter") {
-                      if (e.nativeEvent.isComposing) return;
-                      e.preventDefault();
-                      e.stopPropagation();
-                      if (quickAddBusyRef.current) return;
-                      void submitQuickAddByCode();
-                    }
-                  }}
-                  placeholder="Código, barras o nombre…"
-                  readOnly={quickAddBusy}
-                  disabled={loadingSale || !token || cashRequiredBlocked || cashRequiredLoading}
-                  autoComplete="off"
-                  className="min-h-10 min-w-0 font-mono text-sm read-only:bg-pf-surface-muted"
-                  aria-label="Agregar otro producto por código"
-                />
-              </label>
+              <div className="relative min-w-0 flex-1 sm:max-w-xl">
+                {inlineHits.length > 0 ? (
+                  <div
+                    role="listbox"
+                    aria-label="Sugerencias de productos"
+                    className="absolute bottom-[calc(100%+0.45rem)] left-0 right-0 z-40 overflow-hidden rounded-xl border border-pf-border-strong bg-pf-surface-elevated shadow-[var(--pf-shadow-lg)]"
+                  >
+                    {inlineHits.map((hit, idx) => {
+                      const active = idx === inlineHitIdx;
+                      return (
+                        <button
+                          key={hit.id}
+                          type="button"
+                          role="option"
+                          aria-selected={active}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            addProductToSale(hit, { focusAfterAdd: posBehavior.barcodeFocusAfterAdd });
+                            setQuickAddCode("");
+                            setInlineHits([]);
+                            setQuickAddErr("");
+                          }}
+                          className={`flex w-full items-center justify-between gap-3 border-b border-pf-border-soft px-3.5 py-2.5 text-left transition-colors last:border-b-0 ${
+                            active
+                              ? "bg-pf-primary-soft shadow-[inset_4px_0_0_0_var(--pf-primary)]"
+                              : "hover:bg-pf-surface"
+                          }`}
+                        >
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-semibold text-pf-text">{hit.name}</span>
+                            <span className="block truncate font-mono text-xs text-pf-text-tertiary">
+                              {hit.sku}
+                              {posBehavior.showStockWhileSelling && tracksStock(hit) ? ` · Exist. ${hit.stock}` : ""}
+                            </span>
+                          </span>
+                          <span className="shrink-0 text-sm font-bold tabular-nums text-pf-text">
+                            {formatMoney(sym, hit.price)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                    <div className="flex items-center justify-between border-t border-pf-border bg-pf-surface-soft px-3 py-1.5 text-xs font-medium text-pf-text-tertiary">
+                      <span>↓ ↑ mover · Enter agregar · Esc cerrar</span>
+                      <span>F4 catálogo completo</span>
+                    </div>
+                  </div>
+                ) : null}
+                <label className="block">
+                  <span className="sr-only">Agregar otro producto por código</span>
+                  <Input
+                    ref={bottomQuickAddInputRef}
+                    value={quickAddCode}
+                    onBlur={() => window.setTimeout(() => setInlineHits([]), 120)}
+                    onChange={(e) => {
+                      setQuickAddCode(e.target.value);
+                      setQuickAddErr("");
+                    }}
+                    onKeyDown={(e) => {
+                      if (inlineHits.length > 0) {
+                        if (e.key === "ArrowDown") {
+                          e.preventDefault();
+                          setInlineHitIdx((idx) => Math.min(idx + 1, inlineHits.length - 1));
+                          return;
+                        }
+                        if (e.key === "ArrowUp") {
+                          e.preventDefault();
+                          setInlineHitIdx((idx) => Math.max(idx - 1, 0));
+                          return;
+                        }
+                        if (e.key === "Escape") {
+                          e.preventDefault();
+                          setInlineHits([]);
+                          return;
+                        }
+                        if (e.key === "Enter") {
+                          if (e.nativeEvent.isComposing) return;
+                          e.preventDefault();
+                          e.stopPropagation();
+                          const chosen = inlineHits[inlineHitIdx];
+                          if (chosen) {
+                            addProductToSale(chosen, { focusAfterAdd: posBehavior.barcodeFocusAfterAdd });
+                            setQuickAddCode("");
+                            setInlineHits([]);
+                            setQuickAddErr("");
+                            return;
+                          }
+                        }
+                      }
+                      if (e.key === "ArrowUp") {
+                        e.preventDefault();
+                        if (lines.length > 0)
+                          focusSaleLineField(lines.length - 1, "qty");
+                        else salePriceTierRef.current?.focus();
+                        return;
+                      }
+                      if (e.key === "Enter") {
+                        if (e.nativeEvent.isComposing) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (quickAddBusyRef.current) return;
+                        setInlineHits([]);
+                        void submitQuickAddByCode();
+                      }
+                    }}
+                    placeholder="Código, barras o nombre…"
+                    readOnly={quickAddBusy}
+                    disabled={loadingSale || !token || cashRequiredBlocked || cashRequiredLoading}
+                    autoComplete="off"
+                    className="min-h-10 min-w-0 font-mono text-sm read-only:bg-pf-surface-muted"
+                    aria-label="Agregar otro producto por código"
+                  />
+                </label>
+              </div>
               <Button
                 type="button"
                 variant="secondary"
@@ -3104,26 +3229,26 @@ export function NewSalePage() {
         {/* Resumen monetario (antes estaba duplicado en la cabecera) */}
         <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl border border-pf-border bg-white p-2 text-sm shadow-sm sm:grid-cols-4 sm:gap-3 sm:p-3">
           <div className="rounded-lg bg-pf-surface px-3 py-2.5">
-            <span className="block text-[10px] font-semibold text-pf-muted">Total exento</span>
-            <span className="mt-1 block font-semibold tabular-nums text-pf-text-secondary">
+            <span className="block text-xs font-semibold text-pf-text-tertiary">Total exento</span>
+            <span className="mt-1 block font-semibold tabular-nums text-pf-text">
               {formatMoney(sym, totals.exento)}
             </span>
           </div>
           <div className="rounded-lg bg-pf-surface px-3 py-2.5">
-            <span className="block text-[10px] font-semibold text-pf-muted">Total gravado</span>
-            <span className="mt-1 block font-semibold tabular-nums text-pf-text-secondary">
+            <span className="block text-xs font-semibold text-pf-text-tertiary">Total gravado</span>
+            <span className="mt-1 block font-semibold tabular-nums text-pf-text">
               {formatMoney(sym, totals.gravado)}
             </span>
           </div>
           <div className="rounded-lg bg-pf-surface px-3 py-2.5">
-            <span className="block text-[10px] font-semibold text-pf-muted">Impuestos</span>
-            <span className="mt-1 block font-semibold tabular-nums text-pf-text-secondary">
+            <span className="block text-xs font-semibold text-pf-text-tertiary">Impuestos</span>
+            <span className="mt-1 block font-semibold tabular-nums text-pf-text">
               {formatMoney(sym, totals.tax)}
             </span>
           </div>
           <div className="rounded-lg bg-[color:var(--pf-text)] px-3 py-2.5 text-right text-white shadow-md">
-            <span className="block text-[10px] font-semibold text-pf-surface-muted">Total</span>
-            <span className="mt-1 block text-base font-semibold tabular-nums text-white sm:text-xl">
+            <span className="block text-xs font-semibold text-pf-surface-muted">Total</span>
+            <span className="mt-1 block text-lg font-bold tabular-nums text-white sm:text-xl">
               {formatMoney(sym, totals.total)}
             </span>
           </div>
