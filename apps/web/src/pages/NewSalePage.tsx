@@ -1759,14 +1759,17 @@ export function NewSalePage() {
     void saveSale({ ...checkoutOpts, paidOverride: amount });
   }, [checkoutAmountReceived, checkoutOpts, saveSale, totals.total, validateInitialPayment]);
 
+  const didInitialScannerFocusRef = useRef(false);
   useEffect(() => {
+    if (didInitialScannerFocusRef.current) return;
     if (loadingSale || cashRequiredBlocked || cashRequiredLoading || !token) return;
+    didInitialScannerFocusRef.current = true;
     const t = window.setTimeout(() => {
       const el = getQuickAddInput();
       if (el && !el.disabled) el.focus({ preventScroll: true });
     }, 60);
     return () => window.clearTimeout(t);
-  }, [loadingSale, cashRequiredBlocked, cashRequiredLoading, token, getQuickAddInput]);
+  }, [loadingSale, cashRequiredBlocked, cashRequiredLoading, token]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
