@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  ArrowLeft,
   CalendarClock,
   CheckCircle2,
   ChevronDown,
@@ -8,6 +9,7 @@ import {
   Pencil,
   Plus,
   Printer,
+  Receipt,
   Save,
   Search,
   UserPlus,
@@ -40,11 +42,7 @@ import { useSaleDocumentToolbarSetter } from "../layouts/SaleDocumentToolbarCont
 import { CustomerModal } from "../components/CustomerModal";
 import { NewProductModal } from "../components/NewProductModal";
 import { Button, Field, Input, Modal, Select } from "../components/ui";
-import {
-  ToolbarButton,
-  ToolbarMenu,
-  ToolbarSeparator,
-} from "../components/DocumentToolbar";
+import { ToolbarMenu } from "../components/DocumentToolbar";
 import { formatMoney } from "../lib/format";
 import { printSaleTicketInHiddenFrame } from "../lib/ticketPrint";
 import {
@@ -394,7 +392,7 @@ export function NewSalePage() {
   } | null>(null);
   const pendingLineScrollRef = useRef<number | null>(null);
   const pendingQuickAddFocusRef = useRef(false);
-  const saleTermsRef = useRef<HTMLSelectElement | null>(null);
+  const saleTermsRef = useRef<HTMLButtonElement | null>(null);
   const saleCustomerRef = useRef<HTMLInputElement | null>(null);
   const saleAddressRef = useRef<HTMLInputElement | null>(null);
   const salePhoneRef = useRef<HTMLInputElement | null>(null);
@@ -1219,17 +1217,6 @@ export function NewSalePage() {
     [lines.length, terms, focusSaleLineField],
   );
 
-  const handleSaleTermsKeyDown = useCallback(
-    (e: ReactKeyboardEvent<HTMLSelectElement>) => {
-      if (tryHeaderArrowNav(e, "terms")) return;
-      if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      e.preventDefault();
-      saleCustomerRef.current?.focus();
-    },
-    [tryHeaderArrowNav],
-  );
-
   const handleSalePriceTierKeyDown = useCallback(
     (e: ReactKeyboardEvent<HTMLSelectElement>) => {
       if (tryHeaderArrowNav(e, "priceTier")) return;
@@ -1617,7 +1604,6 @@ export function NewSalePage() {
             cashReceived: opts?.cashReceived,
             cashChange: opts?.cashChange,
           });
-          showToast("Factura guardada correctamente", "success");
           window.setTimeout(() => getQuickAddInput()?.focus({ preventScroll: true }), 60);
         }
 
@@ -1935,143 +1921,94 @@ export function NewSalePage() {
     [documentSaleDate],
   );
 
-  const saleRibbonBar = useMemo(
-    () => (
-      <>
-        <ToolbarButton
-          tone="primary"
-          mobilePriority="primary"
-          icon={Save}
-          label={isEditMode ? "Guardar" : "Guardar"}
-          shortcut="F5"
-          title={isEditMode ? "Guardar cambios (F5 o Ctrl+Enter)" : "Guardar venta (F5 o Ctrl+Enter)"}
-          onClick={() => openCheckout({ destination: "ticket" })}
-          disabled={busy || !canSubmitSaleLines || loadingSale || cashRequiredBlocked || cashRequiredLoading}
-        />
-        <ToolbarButton
-          icon={Printer}
-          label="Imprimir"
-          shortcut="F8"
-          title="Guardar e imprimir ticket térmico (F8 o Ctrl+Shift+Enter)"
-          onClick={() =>
-            openCheckout({ destination: "ticket", autoPrintTicket: true })
-          }
-          disabled={busy || !canSubmitSaleLines || loadingSale || cashRequiredBlocked || cashRequiredLoading}
-        />
-        {admin && cashSessions.length > 0 ? (
-          <>
-            <ToolbarSeparator />
-            <label className="flex h-9 max-w-[9.25rem] shrink-0 items-center gap-1 overflow-hidden rounded-lg border border-pf-control-border bg-pf-surface-elevated px-2 text-xs font-semibold text-pf-text sm:max-w-[14rem]" title="Caja que registrará los movimientos de esta venta">
-              <WalletCards className="h-4 w-4 shrink-0 text-pf-primary-hover" strokeWidth={2} aria-hidden />
-              <span className="hidden 2xl:inline">Caja</span>
-              <Select
-                aria-label="Caja para registrar la venta"
-                value={cashSessionId}
-                onChange={(e) => setCashSessionId(e.target.value)}
-                className="!h-8 !min-h-8 min-w-0 flex-1 truncate !py-0 !pl-1 !pr-5 whitespace-nowrap border-0 bg-transparent text-xs leading-8 shadow-none focus:ring-0"
-              >
-                {cashSessions.map((session) => (
-                  <option key={session.id} value={session.id}>
-                    {session.user.displayName} (@{session.user.username})
-                  </option>
-                ))}
-              </Select>
-            </label>
-          </>
-        ) : null}
-        <ToolbarSeparator />
-        <ToolbarButton
-          mobilePriority="overflow"
-          icon={Users}
-          label="Cliente"
-          shortcut="F2"
-          title="Buscar y elegir cliente (F2)"
-          onClick={() => setCustomerSearchOpen(true)}
-        />
-        <ToolbarMenu
-          items={[
-            {
-              icon: FileText,
-              label: "Guardar y abrir factura carta",
-              onClick: () => openCheckout({ destination: "comprobante" }),
-              disabled: busy || !canSubmitSaleLines || loadingSale || cashRequiredBlocked || cashRequiredLoading,
-            },
-            {
-              icon: Search,
-              label: "Buscar productos",
-              shortcut: "F4 / Ctrl+K",
-              onClick: openProductSearchModal,
-              disabled: cashRequiredBlocked || cashRequiredLoading,
-            },
-            {
-              icon: Plus,
-              label: "Agregar producto por código",
-              shortcut: "F9",
-              onClick: insertRowAfterSelection,
-              disabled: cashRequiredBlocked || cashRequiredLoading,
-            },
-            {
-              icon: X,
-              label: "Eliminar fila seleccionada",
-              shortcut: "F10",
-              onClick: deleteSelectedOrLastRow,
-              disabled: lines.length === 0 || cashRequiredBlocked || cashRequiredLoading,
-              danger: true,
-            },
-            {
-              icon: UserPlus,
-              label: "Nuevo cliente",
-              shortcut: "F6",
-              onClick: () => setCustomerCatalogModal({ kind: "new" }),
-            },
-            {
-              icon: Pencil,
-              label: "Editar cliente",
-              onClick: startEditCustomerFlow,
-              disabled: !customerId.trim(),
-            },
-            {
-              icon: Plus,
-              label: "Nuevo producto",
-              shortcut: "F3",
-              onClick: () => canEditProducts && setCatalogModal({ kind: "new" }),
-              disabled: !canEditProducts,
-            },
-            {
-              icon: Pencil,
-              label: "Editar producto",
-              onClick: startEditProductFlow,
-              disabled: !canEditProducts || lines.length === 0,
-            },
-            {
-              icon: Eraser,
-              label: "Vaciar líneas",
-              shortcut: "F11",
-              onClick: clearLines,
-              disabled: lines.length === 0,
-              danger: true,
-            },
-          ]}
-        />
-      </>
-    ),
+  const saleMoreMenuItems = useMemo(
+    () => [
+      {
+        icon: FileText,
+        label: "Factura tamaño carta",
+        onClick: () => openCheckout({ destination: "comprobante" }),
+        disabled: busy || !canSubmitSaleLines || loadingSale || cashRequiredBlocked || cashRequiredLoading,
+      },
+      ...(!hasPriceOverride && !isEditMode
+        ? [
+            priceAuth
+              ? {
+                  icon: LockKeyholeOpen,
+                  label: "Bloquear precio autorizado",
+                  onClick: () => setPriceAuth(null),
+                }
+              : {
+                  icon: LockKeyhole,
+                  label: "Autorizar precio o descuento",
+                  onClick: () => setPriceAuthOpen(true),
+                },
+          ]
+        : []),
+      {
+        icon: Search,
+        label: "Buscar productos",
+        shortcut: "F4",
+        onClick: openProductSearchModal,
+        disabled: cashRequiredBlocked || cashRequiredLoading,
+      },
+      {
+        icon: UserPlus,
+        label: "Nuevo cliente",
+        shortcut: "F6",
+        onClick: () => setCustomerCatalogModal({ kind: "new" }),
+      },
+      {
+        icon: Pencil,
+        label: "Editar cliente",
+        onClick: startEditCustomerFlow,
+        disabled: !customerId.trim(),
+      },
+      {
+        icon: Plus,
+        label: "Nuevo producto",
+        shortcut: "F3",
+        onClick: () => canEditProducts && setCatalogModal({ kind: "new" }),
+        disabled: !canEditProducts,
+      },
+      {
+        icon: Pencil,
+        label: "Editar producto de la venta",
+        onClick: startEditProductFlow,
+        disabled: !canEditProducts || lines.length === 0,
+      },
+      {
+        icon: X,
+        label: "Eliminar fila",
+        shortcut: "F10",
+        onClick: deleteSelectedOrLastRow,
+        disabled: lines.length === 0 || cashRequiredBlocked || cashRequiredLoading,
+        danger: true,
+      },
+      {
+        icon: Eraser,
+        label: "Vaciar venta",
+        shortcut: "F11",
+        onClick: clearLines,
+        disabled: lines.length === 0,
+        danger: true,
+      },
+    ],
     [
-      admin,
       busy,
-      cashSessionId,
-      cashSessions,
+      canEditProducts,
+      canSubmitSaleLines,
       cashRequiredBlocked,
       cashRequiredLoading,
       clearLines,
       customerId,
       deleteSelectedOrLastRow,
-      canSubmitSaleLines,
-      insertRowAfterSelection,
+      hasPriceOverride,
       isEditMode,
       lines.length,
       loadingSale,
       openCheckout,
       openProductSearchModal,
+      priceAuth,
       startEditCustomerFlow,
       startEditProductFlow,
     ],
@@ -2134,27 +2071,27 @@ export function NewSalePage() {
   }, [lines]);
 
   useLayoutEffect(() => {
-    setSaleToolbar?.(saleRibbonBar);
+    setSaleToolbar?.(null);
     return () => setSaleToolbar?.(null);
-  }, [saleRibbonBar, setSaleToolbar]);
+  }, [setSaleToolbar]);
 
   return (
     <div className="flex min-h-0 flex-col gap-3 pf-safe-page">
       {toast && (
         <div
-          className={`fixed left-1/2 top-6 z-[9999] -translate-x-1/2 animate-[toast-in_0.35s_ease-out] rounded-2xl border px-6 py-4 shadow-2xl ${
+          className={`fixed bottom-5 right-5 z-[9999] max-w-md animate-[toast-in_0.3s_ease-out] rounded-xl border px-4 py-3 shadow-xl ${
             toast.type === "print"
-              ? "border-pf-info-soft bg-pf-info-soft text-pf-info"
-              : "border-pf-success-soft bg-pf-success-soft text-pf-success"
+              ? "border-pf-info/35 bg-pf-info-soft text-pf-info"
+              : "border-pf-success/35 bg-pf-success-soft text-pf-success"
           }`}
         >
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
             {toast.type === "print" ? (
-              <Printer className="h-6 w-6 shrink-0" strokeWidth={2} />
+              <Printer className="h-5 w-5 shrink-0" strokeWidth={2} />
             ) : (
-              <CheckCircle2 className="h-6 w-6 shrink-0" strokeWidth={2} />
+              <CheckCircle2 className="h-5 w-5 shrink-0" strokeWidth={2} />
             )}
-            <span className="text-base font-semibold">{toast.message}</span>
+            <span className="text-sm font-semibold">{toast.message}</span>
           </div>
         </div>
       )}
@@ -2173,22 +2110,45 @@ export function NewSalePage() {
         />
       ) : null}
       {cashRequiredLoading || cashRequiredBlocked ? null : (
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-0">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
+        {isEditMode ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-pf-primary/35 bg-pf-primary-soft/55 px-4 py-2.5">
+            <div className="flex flex-wrap items-center gap-2.5 text-sm">
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-pf-primary px-2.5 py-0.5 text-xs font-bold text-white">
+                Modo edición
+              </span>
+              <span className="font-bold text-pf-text">
+                Factura {loadedInvoiceNumber ?? editSaleId?.slice(0, 8)}
+              </span>
+              <span className="text-xs font-medium text-pf-text-tertiary">· {saleDateDisplayStr}</span>
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              className="!min-h-9 px-3 py-1.5 text-xs"
+              onClick={() => navigate("/ventas")}
+            >
+              <ArrowLeft className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
+              Volver a ventas
+            </Button>
+          </div>
+        ) : null}
+
         {lastSavedSale && lines.length === 0 ? (
           <div
             role="status"
-            className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-pf-success/40 bg-pf-success-soft px-3 py-2 text-sm text-pf-text"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-pf-success/40 bg-pf-success-soft px-4 py-2.5 text-sm text-pf-text shadow-[var(--pf-shadow-sm)]"
           >
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-pf-success">
+              <span className="inline-flex items-center gap-1.5 font-bold text-pf-success">
                 <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={2.2} aria-hidden />
                 Venta {lastSavedSale.invoiceNumber} guardada
               </span>
-              <span className="tabular-nums font-medium text-pf-text-secondary">
+              <span className="tabular-nums font-semibold text-pf-text-secondary">
                 Total {formatMoney(sym, lastSavedSale.total)}
               </span>
               {typeof lastSavedSale.cashChange === "number" && lastSavedSale.cashChange > 0 ? (
-                <span className="rounded-md bg-white px-2 py-0.5 font-bold tabular-nums text-pf-success">
+                <span className="rounded-md bg-white px-2.5 py-0.5 font-bold tabular-nums text-pf-success shadow-xs">
                   Cambio {formatMoney(sym, lastSavedSale.cashChange)}
                 </span>
               ) : null}
@@ -2198,6 +2158,7 @@ export function NewSalePage() {
                 type="button"
                 variant="secondary"
                 className="!min-h-8 px-2.5 py-1 text-xs"
+                title="Reimprimir ticket (Alt+P)"
                 onClick={() => printSaleTicketInHiddenFrame(lastSavedSale.id)}
               >
                 <Printer className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
@@ -2230,402 +2191,684 @@ export function NewSalePage() {
             </div>
           </div>
         ) : null}
-        <div className="pf-sale-grid-shell">
-          <div className="pf-sale-doc-header">
-            <div className="w-full min-w-0 rounded-lg border border-pf-border bg-white p-2 shadow-sm">
-              {/* Barra compacta siempre visible: Cliente, Términos y acceso a Más datos */}
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setCustomerSearchOpen(true)}
-                  className="inline-flex min-h-9 min-w-0 basis-full items-center gap-2 rounded-lg border border-pf-control-border bg-pf-surface-soft px-3 text-left text-sm font-semibold text-pf-text transition-colors hover:bg-pf-surface sm:basis-auto sm:flex-1 sm:max-w-xs"
-                  title="Cambiar cliente (F2)"
-                >
-                  <Users className="h-4 w-4 shrink-0 text-pf-primary-hover" strokeWidth={2} aria-hidden />
-                  <span className="truncate">{customerName.trim() || "Consumidor final"}</span>
-                  <span className="ml-auto hidden shrink-0 text-xs font-medium text-pf-muted sm:inline">F2</span>
-                </button>
 
-                <label className="flex items-center gap-1.5 text-xs font-semibold text-pf-text-secondary">
-                  <span className="hidden sm:inline">Términos</span>
-                  <Select
-                    aria-label="Términos de venta"
-                    value={terms}
-                    onChange={(e) => setTerms(e.target.value)}
-                    className="!h-9 !min-h-9 w-auto min-w-[7.5rem] py-1 text-sm font-semibold"
+        {/* Espacio de venta de 2 columnas: Izquierda (Buscador + Artículos) · Derecha (Resumen y Cobro) */}
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_395px]">
+          {/* COLUMNA IZQUIERDA: Hoja única de productos */}
+          <section className="flex min-w-0 flex-col rounded-2xl border border-pf-border bg-pf-surface-elevated shadow-[var(--pf-shadow-card)] lg:min-h-[555px]">
+            {/* 1. Buscador inteligente arriba */}
+            <div className="border-b border-pf-border p-3.5 sm:p-4">
+              <div className="flex items-center gap-2">
+                <div className="relative min-w-0 flex-1">
+                  <Search
+                    className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-pf-text-tertiary"
+                    strokeWidth={2}
+                    aria-hidden
+                  />
+                  <label className="block">
+                    <span className="sr-only">Agregar otro producto por código</span>
+                    <Input
+                      ref={bottomQuickAddInputRef}
+                      value={quickAddCode}
+                      onBlur={() => window.setTimeout(() => setInlineHits([]), 120)}
+                      onChange={(e) => {
+                        setQuickAddCode(e.target.value);
+                        setQuickAddErr("");
+                      }}
+                      onKeyDown={(e) => {
+                        if (inlineHits.length > 0) {
+                          if (e.key === "ArrowDown") {
+                            e.preventDefault();
+                            setInlineHitIdx((idx) => Math.min(idx + 1, inlineHits.length - 1));
+                            return;
+                          }
+                          if (e.key === "ArrowUp") {
+                            e.preventDefault();
+                            setInlineHitIdx((idx) => Math.max(idx - 1, 0));
+                            return;
+                          }
+                          if (e.key === "Escape") {
+                            e.preventDefault();
+                            setInlineHits([]);
+                            return;
+                          }
+                          if (e.key === "Enter") {
+                            if (e.nativeEvent.isComposing) return;
+                            e.preventDefault();
+                            e.stopPropagation();
+                            const chosen = inlineHits[inlineHitIdx];
+                            if (chosen) {
+                              addProductToSale(chosen, { focusAfterAdd: posBehavior.barcodeFocusAfterAdd });
+                              setQuickAddCode("");
+                              setInlineHits([]);
+                              setQuickAddErr("");
+                              return;
+                            }
+                          }
+                        }
+                        if (e.key === "ArrowDown" && lines.length > 0) {
+                          e.preventDefault();
+                          focusSaleLineField(0, "qty");
+                          return;
+                        }
+                        if (e.key === "ArrowUp" && lines.length > 0) {
+                          e.preventDefault();
+                          focusSaleLineField(lines.length - 1, "qty");
+                          return;
+                        }
+                        if (e.key === "Enter") {
+                          if (e.nativeEvent.isComposing) return;
+                          e.preventDefault();
+                          e.stopPropagation();
+                          if (quickAddBusyRef.current) return;
+                          setInlineHits([]);
+                          void submitQuickAddByCode();
+                        }
+                      }}
+                      placeholder="Código o nombre…"
+                      readOnly={quickAddBusy}
+                      disabled={loadingSale || !token || cashRequiredBlocked || cashRequiredLoading}
+                      autoComplete="off"
+                      className="min-h-[46px] pl-10 pr-3.5 text-sm font-medium read-only:bg-pf-surface-muted sm:text-[15px]"
+                      aria-label="Agregar otro producto por código"
+                    />
+                  </label>
+
+                  {inlineHits.length > 0 ? (
+                    <div
+                      role="listbox"
+                      aria-label="Sugerencias de productos"
+                      className="absolute left-0 right-0 top-[calc(100%+0.45rem)] z-40 overflow-hidden rounded-xl border border-pf-border-strong bg-pf-surface-elevated shadow-[var(--pf-shadow-lg)]"
+                    >
+                      {inlineHits.map((hit, idx) => {
+                        const active = idx === inlineHitIdx;
+                        return (
+                          <button
+                            key={hit.id}
+                            type="button"
+                            role="option"
+                            aria-selected={active}
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              addProductToSale(hit, { focusAfterAdd: posBehavior.barcodeFocusAfterAdd });
+                              setQuickAddCode("");
+                              setInlineHits([]);
+                              setQuickAddErr("");
+                            }}
+                            className={`flex w-full items-center justify-between gap-3 border-b border-pf-border-soft px-3.5 py-2.5 text-left transition-colors last:border-b-0 ${
+                              active
+                                ? "bg-pf-primary-soft shadow-[inset_4px_0_0_0_var(--pf-primary)]"
+                                : "hover:bg-pf-surface"
+                            }`}
+                          >
+                            <span className="min-w-0">
+                              <span className="block truncate text-sm font-semibold text-pf-text">{hit.name}</span>
+                              <span className="block truncate font-mono text-xs text-pf-text-tertiary">
+                                {hit.sku}
+                                {posBehavior.showStockWhileSelling && tracksStock(hit) ? ` · Exist. ${hit.stock}` : ""}
+                              </span>
+                            </span>
+                            <span className="shrink-0 text-sm font-bold tabular-nums text-pf-text">
+                              {formatMoney(sym, hit.price)}
+                            </span>
+                          </button>
+                        );
+                      })}
+                      <div className="flex items-center justify-between border-t border-pf-border bg-pf-surface-soft px-3.5 py-1.5 text-xs font-medium text-pf-text-tertiary">
+                        <span>↓ ↑ mover · Enter agregar · Esc cerrar</span>
+                        <span>F4 catálogo completo</span>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="min-h-[46px] shrink-0 px-3.5"
+                  onClick={() => openProductSearchModal()}
+                  title="Buscar productos en el catálogo (F4)"
+                >
+                  <Search className="h-4 w-4 sm:hidden" strokeWidth={2} aria-hidden />
+                  <span className="hidden sm:inline">Catálogo</span>
+                  <kbd className="hidden rounded border border-current/30 px-1 font-sans text-[11px] font-semibold opacity-80 sm:inline">
+                    F4
+                  </kbd>
+                </Button>
+              </div>
+
+              {quickAddErr ? (
+                <p role="alert" className="mt-2.5 rounded-lg border border-pf-danger/30 bg-pf-danger-soft px-3 py-2 text-xs font-semibold text-pf-danger">
+                  {quickAddErr}
+                </p>
+              ) : null}
+            </div>
+
+            {/* 2. Lista limpia de artículos (móvil: tarjetas · escritorio: tabla espaciosa) */}
+            {lines.length === 0 ? (
+              <div className="flex flex-1 min-h-[280px] flex-col items-center justify-center px-6 py-14 text-center sm:min-h-[360px]">
+                <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-pf-border bg-pf-surface-soft text-pf-primary-hover">
+                  <Receipt className="h-6 w-6" strokeWidth={1.8} aria-hidden />
+                </div>
+                <p className="text-base font-bold text-pf-text">
+                  Listo para agregar productos
+                </p>
+                <p className="mt-1 max-w-sm text-sm text-pf-text-tertiary">
+                  Escanee un código arriba, escriba el nombre de un producto o presione{" "}
+                  <kbd className="rounded border border-pf-control-border bg-pf-surface px-1.5 py-0.5 font-sans text-xs font-semibold text-pf-text">
+                    F4
+                  </kbd>{" "}
+                  para abrir el catálogo.
+                </p>
+              </div>
+            ) : (
+              <>
+                {/* Vista móvil de líneas */}
+                <div className="divide-y divide-pf-border sm:hidden">
+                  {lines.map((l, i) => {
+                    const outOfStock = posBehavior.showStockWhileSelling && tracksStock(l.product) && l.qty > l.product.stock;
+                    return (
+                      <article
+                        key={l.lineKey}
+                        data-sale-form-line-row={i}
+                        onClick={() => setSelectedLineIndex(i)}
+                        onDoubleClick={() => openProductEditorFromLine(i)}
+                        className={`p-3.5 transition-colors ${
+                          selectedLineIndex === i
+                            ? "bg-pf-primary-soft/55 shadow-[inset_4px_0_0_0_var(--pf-primary)]"
+                            : outOfStock
+                              ? "bg-pf-danger-soft/30"
+                              : ""
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-bold leading-snug text-pf-text">{l.product.name}</p>
+                            <p className="mt-0.5 font-mono text-xs text-pf-text-tertiary">
+                              {l.product.sku} · {l.product.unit}
+                              {posBehavior.showStockWhileSelling
+                                ? l.product.productType === "KIT"
+                                  ? " · Combo"
+                                  : ` · Exist. ${l.product.stock}`
+                                : ""}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            aria-label={`Quitar ${l.product.name}`}
+                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-pf-text-tertiary transition hover:bg-pf-danger-soft hover:text-pf-danger"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              removeLine(i);
+                            }}
+                          >
+                            <X className="h-4 w-4" strokeWidth={2.2} aria-hidden />
+                          </button>
+                        </div>
+
+                        <div className="mt-3 grid grid-cols-[5.5rem_minmax(0,1fr)_auto] items-end gap-2">
+                          <label className="min-w-0">
+                            <span className="mb-1 block text-xs font-semibold text-pf-text-tertiary">Cant.</span>
+                            <Input
+                              type="number"
+                              step="any"
+                              data-sale-form-line={i}
+                              data-sale-form-field="qty"
+                              className="!min-h-10 w-full px-2 py-1.5 text-right text-sm font-semibold tabular-nums [-moz-appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                              value={l.qty}
+                              onFocus={() => setSelectedLineIndex(i)}
+                              onKeyDown={(e) => handleSaleLineInputKeyDown(e, i, "qty")}
+                              onChange={(e) => {
+                                const parsed = Number(e.target.value);
+                                let qty = Number.isFinite(parsed) ? Math.max(0, parsed) : l.qty;
+                                if (!posBehavior.warnOutOfStock && tracksStock(l.product)) {
+                                  const cap = l.product.stock;
+                                  if (!l.product.esGranel) qty = Math.round(qty);
+                                  if (qty > cap) {
+                                    setErr(`«${l.product.name}»: no puede vender más de ${cap} (existencia).`);
+                                    qty = cap;
+                                  }
+                                  if (qty > 0) {
+                                    const floor = l.product.esGranel ? 0.0001 : 1;
+                                    if (qty < floor) qty = Math.min(floor, cap);
+                                  }
+                                } else if (qty > 0 && qty < 0.0001) {
+                                  qty = 0.0001;
+                                }
+                                updateLine(i, { qty, unitPrice: resolveProductUnitPrice(l.product, qty, priceTier) });
+                              }}
+                            />
+                          </label>
+                          <label className="min-w-0">
+                            <span className="mb-1 block text-xs font-semibold text-pf-text-tertiary">Precio</span>
+                            {canOverridePrice ? (
+                              <Input
+                                type="number"
+                                step="any"
+                                data-sale-form-line={i}
+                                data-sale-form-field="price"
+                                className="!min-h-10 w-full px-2 py-1.5 text-right text-sm tabular-nums [-moz-appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                value={l.unitPrice}
+                                onFocus={() => setSelectedLineIndex(i)}
+                                onKeyDown={(e) => handleSaleLineInputKeyDown(e, i, "price")}
+                                onChange={(e) => updateLine(i, { unitPrice: Number(e.target.value) || 0 })}
+                              />
+                            ) : (
+                              <div className="flex min-h-10 items-center justify-end rounded-lg bg-pf-surface px-2.5 text-sm font-medium tabular-nums text-pf-text-secondary">
+                                {formatMoney(sym, l.unitPrice)}
+                              </div>
+                            )}
+                          </label>
+                          <div className="min-w-[5rem] text-right">
+                            <span className="mb-1 block text-xs font-semibold text-pf-text-tertiary">Total</span>
+                            <p className="flex min-h-10 items-center justify-end text-base font-bold tabular-nums text-pf-text">
+                              {formatMoney(sym, computeLineTotal(l))}
+                            </p>
+                          </div>
+                        </div>
+
+                        {canOverridePrice ? (
+                          <label className="mt-2 block max-w-[9rem]">
+                            <span className="mb-1 block text-xs font-semibold text-pf-text-tertiary">Desc. %</span>
+                            <Input
+                              type="number"
+                              step="any"
+                              data-sale-form-line={i}
+                              data-sale-form-field="disc"
+                              className="!min-h-9 w-full px-2 py-1 text-right text-sm tabular-nums [-moz-appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                              value={l.discountPercent}
+                              onFocus={() => setSelectedLineIndex(i)}
+                              onKeyDown={(e) => handleSaleLineInputKeyDown(e, i, "disc")}
+                              onChange={(e) => updateLine(i, { discountPercent: Number(e.target.value) || 0 })}
+                            />
+                          </label>
+                        ) : l.discountPercent > 0 ? (
+                          <p className="mt-2 text-xs font-semibold text-pf-primary-hover">
+                            Descuento aplicado: {l.discountPercent}%
+                          </p>
+                        ) : null}
+                      </article>
+                    );
+                  })}
+                </div>
+
+                {/* Vista escritorio: tabla limpia de 5 columnas sin ruido visual */}
+                <div className="hidden flex-1 overflow-x-auto sm:block">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-pf-border bg-pf-surface-soft text-left text-xs font-bold uppercase tracking-wide text-pf-text-tertiary">
+                        <th className="px-4 py-3">Producto</th>
+                        <th className="w-24 px-3 py-3 text-right">Cant.</th>
+                        <th className="w-32 px-3 py-3 text-right">Precio</th>
+                        {canOverridePrice || lines.some((l) => l.discountPercent > 0) ? (
+                          <th className="w-24 px-3 py-3 text-right">Desc. %</th>
+                        ) : null}
+                        <th className="w-32 px-4 py-3 text-right">Total</th>
+                        <th className="w-12 px-2 py-3" />
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-pf-border-soft">
+                      {lines.map((l, i) => {
+                        const exceeded = posBehavior.showStockWhileSelling && tracksStock(l.product) && l.qty > l.product.stock;
+                        const outOfStock = posBehavior.showStockWhileSelling && tracksStock(l.product) && l.product.stock <= 0;
+                        const showDiscCol = canOverridePrice || lines.some((row) => row.discountPercent > 0);
+                        return (
+                          <tr
+                            key={l.lineKey}
+                            data-sale-form-line-row={i}
+                            onClick={() => setSelectedLineIndex(i)}
+                            onDoubleClick={() => openProductEditorFromLine(i)}
+                            className={`cursor-pointer transition-colors ${
+                              selectedLineIndex === i
+                                ? "bg-pf-primary-soft/55 shadow-[inset_4px_0_0_0_var(--pf-primary)]"
+                                : exceeded
+                                  ? "bg-pf-danger-soft/30"
+                                  : "hover:bg-pf-surface-soft"
+                            }`}
+                          >
+                            <td className="px-4 py-3">
+                              <span className="block font-semibold text-pf-text">{l.product.name}</span>
+                              <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-xs text-pf-text-tertiary">
+                                <span>{l.product.sku}</span>
+                                <span>· {l.product.unit}</span>
+                                {l.product.taxPercent > 0 ? <span>· ISV {l.product.taxPercent}%</span> : <span>· Exento</span>}
+                                {posBehavior.showStockWhileSelling ? (
+                                  <span className={outOfStock || exceeded ? "font-sans font-semibold text-pf-danger" : ""}>
+                                    · {l.product.productType === "KIT" ? "Combo" : `Exist. ${l.product.stock}`}
+                                  </span>
+                                ) : null}
+                              </span>
+                              {outOfStock ? (
+                                <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-pf-danger-soft px-2 py-0.5 text-xs font-semibold text-pf-danger">
+                                  <AlertTriangle className="h-3 w-3 shrink-0" />
+                                  Sin existencia
+                                </span>
+                              ) : exceeded ? (
+                                <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-pf-danger-soft px-2 py-0.5 text-xs font-semibold text-pf-danger">
+                                  <AlertTriangle className="h-3 w-3 shrink-0" />
+                                  Excede existencia por {(l.qty - l.product.stock).toFixed(l.product.esGranel ? 2 : 0)}
+                                </span>
+                              ) : null}
+                            </td>
+                            <td
+                              className="px-3 py-3 text-right"
+                              onClick={(e) => e.stopPropagation()}
+                              onDoubleClick={(e) => e.stopPropagation()}
+                            >
+                              <Input
+                                type="number"
+                                step="any"
+                                data-sale-form-line={i}
+                                data-sale-form-field="qty"
+                                className="!min-h-10 w-20 px-2.5 py-1.5 text-right text-sm font-semibold tabular-nums [-moz-appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                value={l.qty}
+                                onFocus={() => setSelectedLineIndex(i)}
+                                onKeyDown={(e) => handleSaleLineInputKeyDown(e, i, "qty")}
+                                onChange={(e) => {
+                                  const parsed = Number(e.target.value);
+                                  let qty = Number.isFinite(parsed) ? Math.max(0, parsed) : l.qty;
+                                  if (!posBehavior.warnOutOfStock && tracksStock(l.product)) {
+                                    const cap = l.product.stock;
+                                    if (!l.product.esGranel) qty = Math.round(qty);
+                                    if (qty > cap) {
+                                      setErr(`«${l.product.name}»: no puede vender más de ${cap} (existencia). Aumente el stock en Productos antes de continuar.`);
+                                      qty = cap;
+                                    }
+                                    if (qty > 0) {
+                                      const floor = l.product.esGranel ? 0.0001 : 1;
+                                      if (qty < floor) qty = Math.min(floor, cap);
+                                    }
+                                  } else if (qty > 0 && qty < 0.0001) {
+                                    qty = 0.0001;
+                                  }
+                                  updateLine(i, { qty, unitPrice: resolveProductUnitPrice(l.product, qty, priceTier) });
+                                }}
+                              />
+                            </td>
+                            <td
+                              className="px-3 py-3 text-right"
+                              onClick={(e) => e.stopPropagation()}
+                              onDoubleClick={(e) => e.stopPropagation()}
+                            >
+                              {canOverridePrice ? (
+                                <Input
+                                  type="number"
+                                  step="any"
+                                  data-sale-form-line={i}
+                                  data-sale-form-field="price"
+                                  className="!min-h-10 w-28 px-2.5 py-1.5 text-right text-sm tabular-nums [-moz-appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                  value={l.unitPrice}
+                                  title="Ajustar precio unitario"
+                                  onFocus={() => setSelectedLineIndex(i)}
+                                  onKeyDown={(e) => handleSaleLineInputKeyDown(e, i, "price")}
+                                  onChange={(e) => updateLine(i, { unitPrice: Number(e.target.value) || 0 })}
+                                />
+                              ) : (
+                                <span className="font-medium tabular-nums text-pf-text-secondary">
+                                  {formatMoney(sym, l.unitPrice)}
+                                </span>
+                              )}
+                            </td>
+                            {showDiscCol ? (
+                              <td
+                                className="px-3 py-3 text-right"
+                                onClick={(e) => e.stopPropagation()}
+                                onDoubleClick={(e) => e.stopPropagation()}
+                              >
+                                {canOverridePrice ? (
+                                  <Input
+                                    type="number"
+                                    step="any"
+                                    data-sale-form-line={i}
+                                    data-sale-form-field="disc"
+                                    className="!min-h-10 w-20 px-2 py-1.5 text-right text-sm tabular-nums [-moz-appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                    value={l.discountPercent}
+                                    title="Porcentaje de descuento"
+                                    onFocus={() => setSelectedLineIndex(i)}
+                                    onKeyDown={(e) => handleSaleLineInputKeyDown(e, i, "disc")}
+                                    onChange={(e) => updateLine(i, { discountPercent: Number(e.target.value) || 0 })}
+                                  />
+                                ) : l.discountPercent > 0 ? (
+                                  <span className="rounded-md bg-pf-primary-soft px-2 py-0.5 text-xs font-semibold text-pf-primary-hover">
+                                    -{l.discountPercent}%
+                                  </span>
+                                ) : (
+                                  <span className="text-pf-muted">—</span>
+                                )}
+                              </td>
+                            ) : null}
+                            <td className="px-4 py-3 text-right font-bold tabular-nums text-pf-text">
+                              {formatMoney(sym, computeLineTotal(l))}
+                            </td>
+                            <td
+                              className="px-2 py-3 text-right"
+                              onClick={(e) => e.stopPropagation()}
+                              onDoubleClick={(e) => e.stopPropagation()}
+                            >
+                              <button
+                                type="button"
+                                className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-pf-text-tertiary transition hover:bg-pf-danger-soft hover:text-pf-danger"
+                                aria-label={`Quitar ${l.product.name}`}
+                                title={`Quitar ${l.product.name}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  removeLine(i);
+                                }}
+                              >
+                                <X className="h-4 w-4" strokeWidth={2.2} aria-hidden />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Pie sutil de conteo dentro de la tarjeta de productos */}
+                <div className="flex items-center justify-between gap-3 border-t border-pf-border bg-pf-surface-soft/70 px-4 py-2.5 text-xs font-medium text-pf-text-tertiary">
+                  <span>
+                    {lines.length} {lines.length === 1 ? "producto" : "productos"} ·{" "}
+                    {lines.reduce((acc, row) => acc + row.qty, 0)} unidad{lines.reduce((acc, row) => acc + row.qty, 0) === 1 ? "" : "es"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={clearLines}
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-pf-text-secondary transition hover:bg-pf-danger-soft hover:text-pf-danger"
+                    title="Vaciar líneas (F11)"
                   >
-                    {allowedSaleTermOptions.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
+                    <Eraser className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
+                    Vaciar
+                  </button>
+                </div>
+              </>
+            )}
+          </section>
+
+          {/* COLUMNA DERECHA: Panel limpio de Resumen, Cliente, Pago y Cobro */}
+          <aside
+            aria-label="Resumen y cobro de venta"
+            className="flex min-w-0 flex-col gap-4 rounded-2xl border border-pf-border bg-pf-surface-elevated p-4 shadow-[var(--pf-shadow-card)] sm:p-5 lg:sticky lg:top-[4.5rem]"
+          >
+            {/* Cliente */}
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wide text-pf-text-tertiary">Cliente</span>
+                <kbd className="rounded border border-pf-border bg-pf-surface px-1.5 py-0.5 font-sans text-[11px] font-semibold text-pf-text-tertiary">
+                  F2
+                </kbd>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCustomerSearchOpen(true)}
+                className="flex min-h-[46px] w-full items-center gap-2.5 rounded-xl border border-pf-border-strong bg-pf-surface-soft px-3.5 py-2 text-left transition hover:border-pf-primary/50 hover:bg-pf-surface"
+                title="Cambiar cliente (F2)"
+              >
+                <Users className="h-4 w-4 shrink-0 text-pf-primary-hover" strokeWidth={2} aria-hidden />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-bold text-pf-text">
+                    {customerName.trim() || "Consumidor final"}
+                  </span>
+                  {customerTaxId.trim() || customerPhone.trim() ? (
+                    <span className="block truncate text-xs text-pf-text-tertiary">
+                      {[customerTaxId.trim() ? `RTN ${customerTaxId.trim()}` : null, customerPhone.trim() || null]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  ) : null}
+                </span>
+                <span className="shrink-0 text-xs font-semibold text-pf-primary-hover">Cambiar</span>
+              </button>
+            </div>
+
+            {/* Condición de pago: segmented control limpio */}
+            <div>
+              <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-pf-text-tertiary">
+                Forma de pago
+              </span>
+              {(() => {
+                const cashOpt = allowedSaleTermOptions.find((o) => o.value === "CONTADO" || o.value === "EFECTIVO");
+                const cardOpt = allowedSaleTermOptions.find((o) => o.value === "TARJETA");
+                const creditOpts = allowedSaleTermOptions.filter((o) => isCreditSaleTerm(o.value));
+                const inCredit = isCreditSaleTerm(terms);
+                return (
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-3 gap-1 rounded-xl border border-pf-border bg-pf-surface p-1">
+                      {cashOpt ? (
+                        <button
+                          ref={saleTermsRef}
+                          type="button"
+                          onClick={() => setTerms(cashOpt.value)}
+                          aria-pressed={!inCredit && terms !== "TARJETA"}
+                          className={`min-h-9 rounded-lg px-2 text-xs font-bold transition ${
+                            !inCredit && terms !== "TARJETA"
+                              ? "bg-white text-pf-primary-hover shadow-xs ring-1 ring-pf-border"
+                              : "text-pf-text-secondary hover:text-pf-text"
+                          }`}
+                        >
+                          Contado
+                        </button>
+                      ) : null}
+                      {cardOpt ? (
+                        <button
+                          type="button"
+                          onClick={() => setTerms(cardOpt.value)}
+                          aria-pressed={terms === "TARJETA"}
+                          className={`min-h-9 rounded-lg px-2 text-xs font-bold transition ${
+                            terms === "TARJETA"
+                              ? "bg-white text-pf-primary-hover shadow-xs ring-1 ring-pf-border"
+                              : "text-pf-text-secondary hover:text-pf-text"
+                          }`}
+                        >
+                          Tarjeta
+                        </button>
+                      ) : null}
+                      {creditOpts.length > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => setTerms(inCredit ? terms : creditOpts[0].value)}
+                          aria-pressed={inCredit}
+                          className={`min-h-9 rounded-lg px-2 text-xs font-bold transition ${
+                            inCredit
+                              ? "bg-white text-pf-primary-hover shadow-xs ring-1 ring-pf-border"
+                              : "text-pf-text-secondary hover:text-pf-text"
+                          }`}
+                        >
+                          Crédito
+                        </button>
+                      ) : null}
+                    </div>
+
+                    {inCredit ? (
+                      <div className="space-y-1.5">
+                        {creditOpts.length > 1 ? (
+                          <Select
+                            aria-label="Plazo del crédito"
+                            value={terms}
+                            onChange={(e) => setTerms(e.target.value)}
+                            className="!min-h-10 text-sm font-semibold"
+                          >
+                            {creditOpts.map((o) => (
+                              <option key={o.value} value={o.value}>
+                                {o.label}
+                              </option>
+                            ))}
+                          </Select>
+                        ) : null}
+                        <p className="rounded-lg border border-pf-warning/30 bg-pf-warning-soft px-3 py-2 text-xs font-medium text-pf-text-secondary">
+                          Requiere cliente registrado. El abono inicial se pide al cobrar.
+                        </p>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })()}
+            </div>
+
+            {/* Selector de caja (solo admin con sesiones abiertas) */}
+            {admin && cashSessions.length > 0 ? (
+              <div>
+                <label className="block">
+                  <span className="mb-1.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-pf-text-tertiary">
+                    <WalletCards className="h-3.5 w-3.5 text-pf-primary-hover" strokeWidth={2} aria-hidden />
+                    Caja de registro
+                  </span>
+                  <Select
+                    aria-label="Caja para registrar la venta"
+                    value={cashSessionId}
+                    onChange={(e) => setCashSessionId(e.target.value)}
+                    className="!min-h-10 text-sm font-medium"
+                  >
+                    {cashSessions.map((session) => (
+                      <option key={session.id} value={session.id}>
+                        {session.user.displayName} (@{session.user.username})
                       </option>
                     ))}
                   </Select>
                 </label>
+              </div>
+            ) : null}
 
-                <button
-                  type="button"
-                  onClick={() => setHeaderDetailsOpen((v) => !v)}
-                  aria-expanded={headerDetailsOpen}
-                  className={`ml-auto inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors ${
-                    headerDetailsOpen
-                      ? "border-pf-primary bg-pf-primary-soft text-pf-primary-hover"
-                      : "border-pf-control-border bg-pf-surface-elevated text-pf-text-secondary hover:bg-pf-surface"
-                  }`}
-                >
-                  <span>{headerDetailsOpen ? "Ocultar datos" : "Más datos"}</span>
+            {/* Acordeón limpio: Datos de factura, vendedor, lista de precios y notas */}
+            <div className="border-t border-pf-border-soft pt-3">
+              <button
+                type="button"
+                onClick={() => setHeaderDetailsOpen((v) => !v)}
+                aria-expanded={headerDetailsOpen}
+                className="flex w-full items-center justify-between gap-2 rounded-lg px-1 py-1 text-left text-xs font-bold text-pf-text-secondary transition hover:text-pf-text"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <span>Datos de factura, vendedor y notas</span>
                   {!headerDetailsOpen && (priceTier > 1 || notes.trim() || customerTaxId.trim()) ? (
                     <span className="h-2 w-2 rounded-full bg-pf-primary" aria-hidden />
                   ) : null}
-                  <ChevronDown
-                    className={`h-3.5 w-3.5 shrink-0 transition-transform ${headerDetailsOpen ? "rotate-180" : ""}`}
-                    strokeWidth={2}
-                    aria-hidden
-                  />
-                </button>
-              </div>
+                </span>
+                <ChevronDown
+                  className={`h-4 w-4 shrink-0 text-pf-text-tertiary transition-transform ${headerDetailsOpen ? "rotate-180" : ""}`}
+                  strokeWidth={2}
+                  aria-hidden
+                />
+              </button>
 
-              <div className={headerDetailsOpen ? "mt-2 border-t border-pf-border-soft pt-2 grid grid-cols-1 gap-1 min-[900px]:grid-cols-2 xl:grid-cols-12 xl:items-start xl:gap-x-1.5 xl:gap-y-0.5" : "hidden"}>
-                {/* Columna documento: Nº factura, términos, fecha */}
-                <div className="pf-sale-doc-key-fields flex min-w-0 flex-col gap-0.5 xl:col-span-2 xl:border-r xl:border-pf-border xl:pr-2">
-                  <Field label="Nº factura" className="min-w-0" compact>
+              <div className={headerDetailsOpen ? "mt-3 space-y-3" : "hidden"}>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <Field label="Nº factura" compact>
                     <Input
                       readOnly
                       ref={saleInvoiceRef}
                       tabIndex={-1}
-                      value={
-                        loadedInvoiceNumber &&
-                        String(loadedInvoiceNumber).trim()
-                          ? loadedInvoiceNumber
-                          : "—"
-                      }
-                      className="!h-7 !min-h-[28px] cursor-default bg-pf-primary-soft/25 px-1.5 py-0 text-xs tabular-nums text-pf-text"
-                      title={
-                        isEditMode
-                          ? "Número de factura"
-                          : "Se asignará al guardar"
-                      }
-                      onKeyDown={(e) => {
-                        tryHeaderArrowNav(e, "invoice");
-                      }}
+                      value={loadedInvoiceNumber && String(loadedInvoiceNumber).trim() ? loadedInvoiceNumber : "—"}
+                      className="!min-h-10 cursor-default bg-pf-surface text-sm tabular-nums text-pf-text"
+                      onKeyDown={(e) => { tryHeaderArrowNav(e, "invoice"); }}
                     />
                   </Field>
-                  <Field label="Términos" className="min-w-0" compact>
-                    <Select
-                      ref={saleTermsRef}
-                      value={terms}
-                      onChange={(e) => setTerms(e.target.value)}
-                      onKeyDown={handleSaleTermsKeyDown}
-                      className="w-full min-w-0 shrink-0 !h-auto !max-h-none !min-h-[2.375rem]"
-                    >
-                      {allowedSaleTermOptions.map((o) => (
-                        <option key={o.value} value={o.value}>
-                          {o.label}
-                        </option>
-                      ))}
-                    </Select>
-                  </Field>
-                  <div>
-                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0">
-                      <span className="text-[9px] font-semibold text-pf-text-tertiary">
-                        Fecha
-                      </span>
-                      {!isEditMode && user?.role === "admin" ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          className="h-6 min-h-0 shrink-0 gap-1 px-1.5 py-0 text-[10px] font-semibold text-pf-primary"
-                          title="Cambiar fecha y hora del documento (se guardará al facturar)"
-                          onClick={() => {
-                            setSaleDateDraft(
-                              toDatetimeLocalValue(documentSaleDate),
-                            );
-                            setSaleDatePickerOpen(true);
-                          }}
-                        >
-                          <CalendarClock
-                            className="h-3 w-3 shrink-0"
-                            strokeWidth={2}
-                            aria-hidden
-                          />
-                          Editar fecha
-                        </Button>
-                      ) : null}
-                    </div>
-                    <div
-                      ref={saleFechaRef}
-                      tabIndex={0}
-                      role="textbox"
-                      aria-readonly="true"
-                      aria-label={`Fecha de la venta, ${saleDateDisplayStr}`}
-                      className="mt-0 flex !h-7 min-h-[28px] cursor-default items-center rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated px-1.5 text-[11px] font-semibold tabular-nums text-pf-text shadow-[var(--pf-control-shadow)] outline-none focus-visible:ring-2 focus-visible:ring-pf-primary focus-visible:ring-offset-1"
-                      onKeyDown={(e) => {
-                        tryHeaderArrowNav(e, "fecha");
-                      }}
-                    >
-                      {saleDateDisplayStr}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Cliente + DIR / TEL / RTN — en xl una sola fila para no alargar la cabecera */}
-                <div className="min-w-0 space-y-0.5 xl:col-span-4 xl:border-r xl:border-pf-border xl:pr-2">
-                  <Field label="Cliente" className="min-w-0" compact>
-                    <div className="relative">
-                      <Input
-                        ref={saleCustomerRef}
-                        value={customerName}
-                        onFocus={() => {
-                          setCustomerSearchQ(customerName);
-                          setCustomerSuggestionsOpen(
-                            customerName.trim().length >= 2,
-                          );
-                        }}
-                        onBlur={() =>
-                          window.setTimeout(
-                            () => setCustomerSuggestionsOpen(false),
-                            140,
-                          )
-                        }
-                        onChange={(e) => {
-                          const nextName = e.target.value;
-                          setCustomerName(nextName);
-                          setCustomerSearchQ(nextName);
-                          setCustomerSuggestionsOpen(
-                            nextName.trim().length >= 2,
-                          );
-                          if (
-                            customerId &&
-                            nextName.trim() !== customerName.trim()
-                          ) {
-                            setCustomerId("");
-                            setCustomerAddress("");
-                            setCustomerPhone("");
-                            setCustomerTaxId("");
-                          }
-                        }}
-                        placeholder="Buscar cliente o escribir uno nuevo"
-                        autoComplete="off"
-                        className={`!h-7 !min-h-[28px] px-1.5 py-0 text-xs ${customerId ? "border-pf-success/60 bg-pf-success-soft/30" : ""}`}
-                        onKeyDown={(e) => {
-                          if (
-                            customerSuggestionsOpen &&
-                            customerSearchHasQuery &&
-                            filteredPickCustomers.length > 0
-                          ) {
-                            if (e.key === "ArrowDown") {
-                              e.preventDefault();
-                              setCustomerPickHighlight((h) =>
-                                Math.min(
-                                  h + 1,
-                                  filteredPickCustomers.length - 1,
-                                ),
-                              );
-                              return;
-                            }
-                            if (e.key === "ArrowUp") {
-                              e.preventDefault();
-                              setCustomerPickHighlight((h) =>
-                                Math.max(h - 1, 0),
-                              );
-                              return;
-                            }
-                            if (e.key === "Enter") {
-                              e.preventDefault();
-                              const selected =
-                                filteredPickCustomers[customerPickHighlight];
-                              if (selected) applyCustomer(selected);
-                              return;
-                            }
-                          }
-                          if (tryHeaderArrowNav(e, "customer")) return;
-                          handleSaleHeaderInputKeyDown(e, "customer");
-                        }}
-                      />
-                      {customerSuggestionsOpen && customerSearchHasQuery ? (
-                        <div
-                          className="absolute left-0 right-0 top-[calc(100%+0.3rem)] z-40 overflow-hidden rounded-xl border border-pf-border bg-pf-surface-elevated shadow-[var(--pf-shadow-lg)]"
-                          role="listbox"
-                          aria-label="Clientes coincidentes"
-                        >
-                          {filteredPickCustomers.slice(0, 6).map((c, index) => (
-                            <button
-                              key={c.id}
-                              type="button"
-                              role="option"
-                              aria-selected={index === customerPickHighlight}
-                              className={`flex w-full items-center justify-between gap-3 border-b border-pf-border-soft px-3 py-2 text-left text-xs last:border-b-0 ${
-                                index === customerPickHighlight
-                                  ? "bg-pf-primary-soft/60"
-                                  : "hover:bg-pf-surface-muted"
-                              }`}
-                              onMouseDown={(e) => e.preventDefault()}
-                              onClick={() => applyCustomer(c)}
-                            >
-                              <span className="min-w-0">
-                                <span className="block truncate font-semibold text-pf-text">
-                                  {c.name}
-                                </span>
-                                <span className="block truncate text-[11px] text-pf-text-tertiary">
-                                  {[c.taxId, c.phone]
-                                    .filter(Boolean)
-                                    .join(" · ") || "Sin datos adicionales"}
-                                </span>
-                              </span>
-                              {c.defaultPriceTier ? (
-                                <span className="shrink-0 rounded-md bg-pf-surface-muted px-1.5 py-0.5 text-[10px] font-semibold text-pf-text-secondary">
-                                  Precio {c.defaultPriceTier}
-                                </span>
-                              ) : null}
-                            </button>
-                          ))}
-                          {filteredPickCustomers.length === 0 &&
-                          !customerHasExactMatch ? (
-                            <div className="flex items-center justify-between gap-3 px-3 py-3">
-                              <div className="min-w-0">
-                                <p className="text-xs font-semibold text-pf-text">
-                                  Cliente nuevo
-                                </p>
-                                <p className="mt-0.5 text-[11px] text-pf-text-tertiary">
-                                  No encontramos “{customerSearchQ.trim()}”.
-                                  ¿Desea guardar sus datos?
-                                </p>
-                                {customerTaxId.trim() ? (
-                                  <p className="mt-1 text-[10px] font-semibold text-pf-success">
-                                    RTN incluido en el formulario
-                                  </p>
-                                ) : null}
-                              </div>
-                              <Button
-                                type="button"
-                                variant="secondary"
-                                className="min-h-8 shrink-0 gap-1.5 px-2.5 py-1 text-xs"
-                                onMouseDown={(e) => e.preventDefault()}
-                                onClick={() => {
-                                  setCustomerSuggestionsOpen(false);
-                                  setCustomerCatalogModal({ kind: "new" });
-                                }}
-                              >
-                                <UserPlus
-                                  className="h-3.5 w-3.5"
-                                  strokeWidth={2}
-                                  aria-hidden
-                                />
-                                Guardar cliente
-                              </Button>
-                            </div>
-                          ) : null}
-                          {filteredPickCustomers.length > 6 ? (
-                            <button
-                              type="button"
-                              className="w-full border-t border-pf-border-soft px-3 py-2 text-left text-[11px] font-semibold text-pf-primary-hover hover:bg-pf-primary-soft/40"
-                              onMouseDown={(e) => e.preventDefault()}
-                              onClick={() => {
-                                setCustomerSuggestionsOpen(false);
-                                setCustomerSearchOpen(true);
-                              }}
-                            >
-                              Ver todos los clientes (
-                              {filteredPickCustomers.length}) · F2
-                            </button>
-                          ) : null}
-                        </div>
-                      ) : null}
-                    </div>
-                  </Field>
-                  <div className="pf-sale-customer-contact grid grid-cols-1 gap-0.5 sm:grid-cols-3 xl:grid-cols-3 sm:gap-1">
-                    <Field label="DIR" className="min-w-0" compact>
-                      <Input
-                        ref={saleAddressRef}
-                        value={customerAddress}
-                        onChange={(e) => setCustomerAddress(e.target.value)}
-                        placeholder="Dirección"
-                        autoComplete="street-address"
-                        className="!h-7 !min-h-[28px] px-1.5 py-0 text-xs"
-                        onKeyDown={(e) => {
-                          if (tryHeaderArrowNav(e, "address")) return;
-                          handleSaleHeaderInputKeyDown(e, "address");
-                        }}
-                      />
-                    </Field>
-                    <Field label="TEL" className="min-w-0" compact>
-                      <Input
-                        ref={salePhoneRef}
-                        value={customerPhone}
-                        onChange={(e) => setCustomerPhone(e.target.value)}
-                        placeholder="Teléfono"
-                        autoComplete="tel"
-                        className="!h-7 !min-h-[28px] px-1.5 py-0 text-xs"
-                        onKeyDown={(e) => {
-                          if (tryHeaderArrowNav(e, "phone")) return;
-                          handleSaleHeaderInputKeyDown(e, "phone");
-                        }}
-                      />
-                    </Field>
-                    <Field label="RTN" className="min-w-0" compact>
-                      <Input
-                        ref={saleTaxIdRef}
-                        value={customerTaxId}
-                        onChange={(e) => setCustomerTaxId(e.target.value)}
-                        placeholder="RTN"
-                        className="!h-7 !min-h-[28px] px-1.5 py-0 text-xs"
-                        onKeyDown={(e) => {
-                          if (tryHeaderArrowNav(e, "taxId")) return;
-                          handleSaleHeaderInputKeyDown(e, "taxId");
-                        }}
-                      />
-                    </Field>
-                  </div>
-                </div>
-
-                {/* Los datos secundarios se pliegan en teléfono: cliente y productos
-                    siguen siendo el primer tramo visible del flujo de cobro. */}
-                <div className="pf-sale-extra-details min-h-0 min-w-0 xl:col-span-6 xl:pl-1">
-                  <div className="mb-0.5 text-[11px] font-semibold text-pf-text-secondary">Datos de venta y lista de precios</div>
-                  <div className="pf-sale-extra-details-body min-h-0 min-w-0 flex-col gap-0.5">
-                  <Field
-                    label={posBehavior.requireSeller ? "Vendedor" : "Vendedor (opc.)"}
-                    className="min-w-0 shrink-0"
-                    compact
-                  >
-                    <SellerPicker
-                      value={sellerName}
-                      onChange={setSellerName}
-                      required={posBehavior.requireSeller}
-                      fallbackName={isEditMode ? undefined : user?.displayName?.trim() || user?.username?.trim() || undefined}
-                      className="!h-7 !min-h-[28px] !px-1.5 !py-0 text-xs"
-                      buttonClassName="size-7"
-                    />
-                  </Field>
-                  <Field
-                    label="Notas (opc.)"
-                    className="min-w-0 shrink-0"
-                    compact
-                  >
-                    <Input
-                      ref={saleNotesRef}
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
-                      placeholder="Opcional"
-                      className="!h-7 !min-h-[28px] px-1.5 py-0 text-xs"
-                      onKeyDown={(e) => {
-                        if (tryHeaderArrowNav(e, "notes")) return;
-                        handleSaleHeaderInputKeyDown(e, "notes");
-                      }}
-                      title="Cabecera: flechas · Enter pasa a lista de precios. Líneas: Alt+flecha. F2…F11."
-                    />
-                  </Field>
-                  <Field
-                    label="Lista de precios"
-                    className="min-w-0 shrink-0"
-                    compact
-                  >
+                  <Field label="Lista de precios" compact>
                     <Select
                       ref={salePriceTierRef}
                       value={priceTier}
                       onChange={(e) => changePriceTier(Number(e.target.value))}
                       onKeyDown={handleSalePriceTierKeyDown}
-                      className="w-full min-w-0 shrink-0 !h-auto !max-h-none !min-h-[2.375rem]"
-                      title="↑↓←→ cabecera · Alt+↑↓ líneas · F2…F11"
+                      className="!min-h-10 text-sm"
                     >
                       <option value={1}>Precio 1</option>
                       <option value={2}>Precio 2</option>
@@ -2633,645 +2876,282 @@ export function NewSalePage() {
                       <option value={4}>Precio 4</option>
                     </Select>
                   </Field>
-                  </div>
                 </div>
-              </div>
 
-              {isCreditSaleTerm(terms) ? (
-                <div className="mt-1.5 border-t border-pf-border/60 pt-1.5">
-                  <p className="rounded-lg bg-pf-primary-soft/40 px-2.5 py-1.5 text-[10px] font-medium text-pf-muted">
-                    Cliente obligatorio para crédito. El abono inicial se pedirá al cobrar.
-                  </p>
-                </div>
-              ) : null}
-            </div>
-          </div>
-
-        </div>
-
-        {/* En móvil las líneas son tarjetas editables: cantidad, precio y total
-            caben en el ancho útil sin esconder el botón de quitar. */}
-        <div className="overflow-hidden rounded-b-2xl border border-t-0 border-pf-border bg-pf-surface-elevated shadow-[var(--pf-shadow-sm)] sm:hidden">
-          {lines.length === 0 ? (
-            <div className="px-4 py-12 text-center">
-              <p className="text-sm font-semibold text-pf-text">
-                Todavía no hay productos en la venta
-              </p>
-              <p className="mt-1 text-xs text-pf-text-tertiary">
-                Escanee un código abajo o toque Catálogo para empezar.
-              </p>
-            </div>
-          ) : (
-            <div className="divide-y divide-pf-border-soft">
-              {lines.map((l, i) => (
-                <article
-                  key={l.lineKey}
-                  data-sale-form-line-row={i}
-                  onClick={() => setSelectedLineIndex(i)}
-                  onDoubleClick={() => openProductEditorFromLine(i)}
-                  className={`p-3 transition-colors ${
-                    selectedLineIndex === i
-                      ? "bg-pf-primary-soft/45 shadow-[inset_3px_0_0_0_var(--pf-primary-mid)]"
-                      : posBehavior.showStockWhileSelling &&
-                          tracksStock(l.product) &&
-                          l.qty > l.product.stock
-                        ? "bg-pf-danger-soft/30"
-                        : ""
-                  }`}
-                >
-                  <div className="flex items-start gap-2">
-                    <div className="min-w-0 flex-1">
-                      <p className="line-clamp-2 text-sm font-semibold leading-snug text-pf-text">
-                        {l.product.name}
-                      </p>
-                      <p className="mt-0.5 font-mono text-[11px] text-pf-text-tertiary">
-                        {l.product.sku} · {l.product.unit}
-                      </p>
-                      {posBehavior.showStockWhileSelling ? (
-                        <p
-                          className={`mt-1 text-[11px] font-medium ${
-                            tracksStock(l.product) && l.qty > l.product.stock
-                              ? "text-pf-danger"
-                              : "text-pf-muted"
-                          }`}
-                        >
-                          {l.product.productType === "KIT"
-                            ? "Combo (exist. por componentes)"
-                            : `Exist. ${l.product.stock}`}
-                        </p>
-                      ) : null}
-                    </div>
-                    <button
-                      type="button"
-                      aria-label={`Quitar ${l.product.name}`}
-                      title={`Quitar ${l.product.name}`}
-                      className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl text-pf-danger transition hover:bg-pf-danger-soft active:scale-95 touch-manipulation"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        removeLine(i);
-                      }}
-                    >
-                      <X className="h-4 w-4" strokeWidth={2.2} aria-hidden />
-                    </button>
-                  </div>
-
-                  <div className="mt-3 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2">
-                    <label className="min-w-0">
-                      <span className="mb-1 block text-[10px] font-semibold text-pf-text-tertiary">
-                        Cant.
-                      </span>
-                      <Input
-                        type="number"
-                        step="any"
-                        data-sale-form-line={i}
-                        data-sale-form-field="qty"
-                        className="!min-h-11 w-full px-2 py-2 text-right text-sm tabular-nums [-moz-appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                        value={l.qty}
-                        onFocus={() => setSelectedLineIndex(i)}
-                        onKeyDown={(e) => handleSaleLineInputKeyDown(e, i, "qty")}
-                        onChange={(e) => {
-                          const parsed = Number(e.target.value);
-                          let qty = Number.isFinite(parsed)
-                            ? Math.max(0, parsed)
-                            : l.qty;
-
-                          if (
-                            !posBehavior.warnOutOfStock &&
-                            tracksStock(l.product)
-                          ) {
-                            const cap = l.product.stock;
-                            if (!l.product.esGranel) qty = Math.round(qty);
-                            if (qty > cap) {
-                              setErr(
-                                `«${l.product.name}»: no puede vender más de ${cap} (existencia). Aumente el stock en Productos antes de continuar.`,
-                              );
-                              qty = cap;
-                            }
-                            if (qty > 0) {
-                              const floor = l.product.esGranel ? 0.0001 : 1;
-                              if (qty < floor) {
-                                qty = floor;
-                                if (qty > cap) qty = cap;
-                              }
-                            }
-                          } else {
-                            qty = Number.isFinite(parsed)
-                              ? Math.max(0, parsed)
-                              : l.qty;
-                            if (qty > 0 && qty < 0.0001) qty = 0.0001;
-                          }
-
-                          updateLine(i, {
-                            qty,
-                            unitPrice: resolveProductUnitPrice(
-                              l.product,
-                              qty,
-                              priceTier,
-                            ),
-                          });
+                <div>
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-pf-text-secondary">Fecha</span>
+                    {!isEditMode && user?.role === "admin" ? (
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-pf-primary-hover hover:underline"
+                        onClick={() => {
+                          setSaleDateDraft(toDatetimeLocalValue(documentSaleDate));
+                          setSaleDatePickerOpen(true);
                         }}
-                      />
-                    </label>
-                    <label className="min-w-0">
-                      <span className="mb-1 block text-[10px] font-semibold text-pf-text-tertiary">
-                        Precio final
-                      </span>
-                      <Input
-                        type="number"
-                        step="any"
-                        data-sale-form-line={i}
-                        data-sale-form-field="price"
-                        className="!min-h-11 w-full px-2 py-2 text-right text-sm tabular-nums [-moz-appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                        value={l.unitPrice}
-                        readOnly={!canOverridePrice}
-                        aria-readonly={!canOverridePrice}
-                        title={
-                          canOverridePrice
-                            ? "Puede ajustar el precio con el permiso sales.price_override"
-                            : "El precio se toma del catálogo"
-                        }
-                        onFocus={() => setSelectedLineIndex(i)}
-                        onKeyDown={(e) => handleSaleLineInputKeyDown(e, i, "price")}
-                        onChange={(e) =>
-                          updateLine(i, {
-                            unitPrice: Number(e.target.value) || 0,
-                          })
-                        }
-                      />
-                    </label>
-                    <div className="min-w-[4.75rem] rounded-lg bg-pf-surface px-2 py-2 text-right">
-                      <p className="text-[10px] font-semibold text-pf-text-tertiary">
-                        Total
-                      </p>
-                      <p className="mt-0.5 text-sm font-semibold tabular-nums text-pf-text">
-                        {formatMoney(sym, computeLineTotal(l))}
-                      </p>
-                    </div>
-                  </div>
-
-                  {canOverridePrice ? (
-                    <label className="mt-2 block max-w-[10rem]">
-                      <span className="mb-1 block text-[10px] font-semibold text-pf-text-tertiary">
-                        Descuento %
-                      </span>
-                      <Input
-                        type="number"
-                        step="any"
-                        data-sale-form-line={i}
-                        data-sale-form-field="disc"
-                        className="!min-h-11 w-full px-2 py-2 text-right text-sm tabular-nums [-moz-appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                        value={l.discountPercent}
-                        onFocus={() => setSelectedLineIndex(i)}
-                        onKeyDown={(e) => handleSaleLineInputKeyDown(e, i, "disc")}
-                        onChange={(e) =>
-                          updateLine(i, {
-                            discountPercent: Number(e.target.value) || 0,
-                          })
-                        }
-                      />
-                    </label>
-                  ) : l.discountPercent > 0 ? (
-                    <p className="mt-2 text-xs font-medium text-pf-text-tertiary">
-                      Descuento aplicado: {l.discountPercent}%
-                    </p>
-                  ) : null}
-                </article>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Cuadrícula completa para teclado y escritorio. */}
-        <div className="hidden flex-1 overflow-x-auto rounded-b-2xl border border-t-0 border-pf-border bg-pf-surface-elevated shadow-[var(--pf-shadow-sm)] sm:block">
-          <table className="w-full min-w-[720px] text-sm">
-            <thead>
-              <tr className="pf-table-thead text-left">
-                <th className="px-2 py-2 w-24">Código</th>
-                <th className="px-2 py-2">Descripción</th>
-                <th className="px-2 py-2 w-[6rem] text-right">Cant.</th>
-                <th className="px-2 py-2 w-14">Und.</th>
-                <th className="px-2 py-2 w-32 text-right">Precio final</th>
-                <th className="px-2 py-2 w-28 text-right">Desc. %</th>
-                <th className="px-2 py-2 w-20 text-right">ISV %</th>
-                <th className="px-2 py-2 min-w-[5.5rem] text-right">Total</th>
-                <th className="px-1 py-2 w-16" />
-              </tr>
-            </thead>
-            <tbody>
-              {lines.map((l, i) => (
-                <tr
-                  key={l.lineKey}
-                  data-sale-form-line-row={i}
-                  onClick={() => setSelectedLineIndex(i)}
-                  onDoubleClick={() => openProductEditorFromLine(i)}
-                  className={`pf-table-row cursor-pointer transition hover:bg-pf-surface ${
-                    selectedLineIndex === i
-                      ? "bg-pf-primary-soft/65 shadow-[inset_4px_0_0_0_var(--pf-primary)]"
-                      : posBehavior.showStockWhileSelling &&
-                          tracksStock(l.product) &&
-                          l.qty > l.product.stock
-                        ? "bg-pf-danger-soft/30"
-                        : ""
-                  }`}
-                >
-                  <td className="px-3 py-2 font-mono text-xs text-pf-text-tertiary">
-                    {l.product.sku}
-                  </td>
-                  <td className="px-3 py-2">
-                    <span className="font-medium text-pf-text">
-                      {l.product.name}
-                    </span>
-                    {posBehavior.showStockWhileSelling ? (
-                      <>
-                        <span className="block text-[11px] text-pf-muted">
-                          {l.product.productType === "KIT"
-                            ? "Combo (exist. por componentes)"
-                            : `Exist. ${l.product.stock}`}
-                        </span>
-                        {tracksStock(l.product) && l.product.stock <= 0 && (
-                          <span className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold text-pf-danger">
-                            <AlertTriangle className="h-3 w-3 shrink-0" />
-                            Sin existencia
-                          </span>
-                        )}
-                        {tracksStock(l.product) &&
-                          l.product.stock > 0 &&
-                          l.qty > l.product.stock && (
-                            <span className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold text-pf-danger">
-                              <AlertTriangle className="h-3 w-3 shrink-0" />
-                              Excede existencia por{" "}
-                              {(l.qty - l.product.stock).toFixed(
-                                l.product.esGranel ? 2 : 0,
-                              )}
-                            </span>
-                          )}
-                      </>
+                      >
+                        <CalendarClock className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
+                        Editar fecha
+                      </button>
                     ) : null}
-                  </td>
-                  <td
-                    className="px-3 py-2 text-right"
-                    onClick={(e) => e.stopPropagation()}
-                    onDoubleClick={(e) => e.stopPropagation()}
-                  >
-                    <Input
-                      type="number"
-                      step="any"
-                      data-sale-form-line={i}
-                      data-sale-form-field="qty"
-                      className="!min-h-[44px] w-full min-w-[5.25rem] px-2 py-2 text-right text-sm tabular-nums [-moz-appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                      value={l.qty}
-                      onFocus={() => setSelectedLineIndex(i)}
-                      onKeyDown={(e) => handleSaleLineInputKeyDown(e, i, "qty")}
-                      onChange={(e) => {
-                        const parsed = Number(e.target.value);
-                        let qty = Number.isFinite(parsed)
-                          ? Math.max(0, parsed)
-                          : l.qty;
-
-                        if (
-                          !posBehavior.warnOutOfStock &&
-                          tracksStock(l.product)
-                        ) {
-                          const cap = l.product.stock;
-                          if (!l.product.esGranel) qty = Math.round(qty);
-                          if (qty > cap) {
-                            setErr(
-                              `«${l.product.name}»: no puede vender más de ${cap} (existencia). Aumente el stock en Productos antes de continuar.`,
-                            );
-                            qty = cap;
-                          }
-                          if (qty > 0) {
-                            const floor = l.product.esGranel ? 0.0001 : 1;
-                            if (qty < floor) {
-                              qty = floor;
-                              if (qty > cap) qty = cap;
-                            }
-                          }
-                        } else {
-                          qty = Number.isFinite(parsed)
-                            ? Math.max(0, parsed)
-                            : l.qty;
-                          if (qty > 0 && qty < 0.0001) qty = 0.0001;
-                        }
-
-                        updateLine(i, {
-                          qty,
-                          unitPrice: resolveProductUnitPrice(
-                            l.product,
-                            qty,
-                            priceTier,
-                          ),
-                        });
-                      }}
-                    />
-                  </td>
-                  <td className="px-3 py-2 text-xs text-pf-text-tertiary">
-                    {l.product.unit}
-                  </td>
-                  <td
-                    className="px-3 py-2 text-right"
-                    onClick={(e) => e.stopPropagation()}
-                    onDoubleClick={(e) => e.stopPropagation()}
-                  >
-                    <Input
-                      type="number"
-                      step="any"
-                      data-sale-form-line={i}
-                      data-sale-form-field="price"
-                      className="!min-h-[44px] w-full min-w-[5.5rem] px-2 py-2 text-right text-sm tabular-nums [-moz-appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                      value={l.unitPrice}
-                      readOnly={!canOverridePrice}
-                      aria-readonly={!canOverridePrice}
-                      title={
-                        canOverridePrice
-                          ? "Puede ajustar el precio con el permiso sales.price_override"
-                          : "El precio se toma del catálogo"
-                      }
-                      onFocus={() => setSelectedLineIndex(i)}
-                      onKeyDown={(e) =>
-                        handleSaleLineInputKeyDown(e, i, "price")
-                      }
-                      onChange={(e) =>
-                        updateLine(i, {
-                          unitPrice: Number(e.target.value) || 0,
-                        })
-                      }
-                    />
-                  </td>
-                  <td
-                    className="px-3 py-2 text-right"
-                    onClick={(e) => e.stopPropagation()}
-                    onDoubleClick={(e) => e.stopPropagation()}
-                  >
-                    <Input
-                      type="number"
-                      step="any"
-                      data-sale-form-line={i}
-                      data-sale-form-field="disc"
-                      className="!min-h-[44px] w-full min-w-[4.5rem] px-2 py-2 text-right text-sm tabular-nums [-moz-appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                      value={l.discountPercent}
-                      readOnly={!canOverridePrice}
-                      aria-readonly={!canOverridePrice}
-                      title={
-                        canOverridePrice
-                          ? "Puede aplicar descuentos con el permiso sales.price_override"
-                          : "Los descuentos requieren autorización"
-                      }
-                      onFocus={() => setSelectedLineIndex(i)}
-                      onKeyDown={(e) =>
-                        handleSaleLineInputKeyDown(e, i, "disc")
-                      }
-                      onChange={(e) =>
-                        updateLine(i, {
-                          discountPercent: Number(e.target.value) || 0,
-                        })
-                      }
-                    />
-                  </td>
-                  <td className="px-3 py-2 text-right tabular-nums text-pf-text-tertiary">
-                    {l.product.taxPercent}
-                  </td>
-                  <td className="px-3 py-2 text-right font-medium tabular-nums">
-                    {formatMoney(sym, computeLineTotal(l))}
-                  </td>
-                  <td
-                    className="px-2 py-2"
-                    onClick={(e) => e.stopPropagation()}
-                    onDoubleClick={(e) => e.stopPropagation()}
-                  >
-                    <button
-                      type="button"
-                      className="min-h-[44px] min-w-[44px] rounded-xl px-2 text-xs font-semibold text-pf-danger transition hover:bg-pf-danger-soft active:scale-95 touch-manipulation"
-                      aria-label={`Quitar ${l.product.name}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        removeLine(i);
-                      }}
-                    >
-                      Quitar
-                    </button>
-                  </td>
-                </tr>
-              ))}
-              {lines.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="px-4 py-14 text-center">
-                    <p className="text-sm font-semibold text-pf-text">
-                      Todavía no hay productos en la venta
-                    </p>
-                    <p className="mt-1 text-xs text-pf-text-tertiary">
-                      Escanee un código abajo o presione F4 para abrir el catálogo.
-                    </p>
-                  </td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="sticky bottom-0 z-10 mt-2 border-t border-pf-border bg-pf-surface/95 px-3 py-2 shadow-[0_-3px_10px_rgba(15,23,42,0.06)] backdrop-blur-sm sm:px-4">
-            <div className="flex items-center gap-2">
-              <span className="hidden shrink-0 items-center gap-1.5 text-xs font-semibold text-pf-text-secondary sm:flex">
-                <Plus className="h-4 w-4 text-pf-primary-hover" strokeWidth={2.2} aria-hidden />
-                <span>{lines.length > 0 ? "Siguiente producto" : "Agregar producto"}</span>
-              </span>
-              <div className="relative min-w-0 flex-1 sm:max-w-xl">
-                {inlineHits.length > 0 ? (
-                  <div
-                    role="listbox"
-                    aria-label="Sugerencias de productos"
-                    className="absolute bottom-[calc(100%+0.45rem)] left-0 right-0 z-40 overflow-hidden rounded-xl border border-pf-border-strong bg-pf-surface-elevated shadow-[var(--pf-shadow-lg)]"
-                  >
-                    {inlineHits.map((hit, idx) => {
-                      const active = idx === inlineHitIdx;
-                      return (
-                        <button
-                          key={hit.id}
-                          type="button"
-                          role="option"
-                          aria-selected={active}
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => {
-                            addProductToSale(hit, { focusAfterAdd: posBehavior.barcodeFocusAfterAdd });
-                            setQuickAddCode("");
-                            setInlineHits([]);
-                            setQuickAddErr("");
-                          }}
-                          className={`flex w-full items-center justify-between gap-3 border-b border-pf-border-soft px-3.5 py-2.5 text-left transition-colors last:border-b-0 ${
-                            active
-                              ? "bg-pf-primary-soft shadow-[inset_4px_0_0_0_var(--pf-primary)]"
-                              : "hover:bg-pf-surface"
-                          }`}
-                        >
-                          <span className="min-w-0">
-                            <span className="block truncate text-sm font-semibold text-pf-text">{hit.name}</span>
-                            <span className="block truncate font-mono text-xs text-pf-text-tertiary">
-                              {hit.sku}
-                              {posBehavior.showStockWhileSelling && tracksStock(hit) ? ` · Exist. ${hit.stock}` : ""}
-                            </span>
-                          </span>
-                          <span className="shrink-0 text-sm font-bold tabular-nums text-pf-text">
-                            {formatMoney(sym, hit.price)}
-                          </span>
-                        </button>
-                      );
-                    })}
-                    <div className="flex items-center justify-between border-t border-pf-border bg-pf-surface-soft px-3 py-1.5 text-xs font-medium text-pf-text-tertiary">
-                      <span>↓ ↑ mover · Enter agregar · Esc cerrar</span>
-                      <span>F4 catálogo completo</span>
-                    </div>
                   </div>
-                ) : null}
-                <label className="block">
-                  <span className="sr-only">Agregar otro producto por código</span>
-                  <Input
-                    ref={bottomQuickAddInputRef}
-                    value={quickAddCode}
-                    onBlur={() => window.setTimeout(() => setInlineHits([]), 120)}
-                    onChange={(e) => {
-                      setQuickAddCode(e.target.value);
-                      setQuickAddErr("");
-                    }}
-                    onKeyDown={(e) => {
-                      if (inlineHits.length > 0) {
-                        if (e.key === "ArrowDown") {
-                          e.preventDefault();
-                          setInlineHitIdx((idx) => Math.min(idx + 1, inlineHits.length - 1));
-                          return;
+                  <div
+                    ref={saleFechaRef}
+                    tabIndex={0}
+                    role="textbox"
+                    aria-readonly="true"
+                    aria-label={`Fecha de la venta, ${saleDateDisplayStr}`}
+                    className="flex min-h-10 items-center rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface px-3 text-sm font-medium tabular-nums text-pf-text"
+                    onKeyDown={(e) => { tryHeaderArrowNav(e, "fecha"); }}
+                  >
+                    {saleDateDisplayStr}
+                  </div>
+                </div>
+
+                <Field label="Nombre en factura" compact>
+                  <div className="relative">
+                    <Input
+                      ref={saleCustomerRef}
+                      value={customerName}
+                      onFocus={() => {
+                        setCustomerSearchQ(customerName);
+                        setCustomerSuggestionsOpen(customerName.trim().length >= 2);
+                      }}
+                      onBlur={() => window.setTimeout(() => setCustomerSuggestionsOpen(false), 140)}
+                      onChange={(e) => {
+                        const nextName = e.target.value;
+                        setCustomerName(nextName);
+                        setCustomerSearchQ(nextName);
+                        setCustomerSuggestionsOpen(nextName.trim().length >= 2);
+                        if (customerId && nextName.trim() !== customerName.trim()) {
+                          setCustomerId("");
+                          setCustomerAddress("");
+                          setCustomerPhone("");
+                          setCustomerTaxId("");
                         }
-                        if (e.key === "ArrowUp") {
-                          e.preventDefault();
-                          setInlineHitIdx((idx) => Math.max(idx - 1, 0));
-                          return;
-                        }
-                        if (e.key === "Escape") {
-                          e.preventDefault();
-                          setInlineHits([]);
-                          return;
-                        }
-                        if (e.key === "Enter") {
-                          if (e.nativeEvent.isComposing) return;
-                          e.preventDefault();
-                          e.stopPropagation();
-                          const chosen = inlineHits[inlineHitIdx];
-                          if (chosen) {
-                            addProductToSale(chosen, { focusAfterAdd: posBehavior.barcodeFocusAfterAdd });
-                            setQuickAddCode("");
-                            setInlineHits([]);
-                            setQuickAddErr("");
+                      }}
+                      placeholder="Consumidor final o cliente"
+                      autoComplete="off"
+                      className="!min-h-10 text-sm"
+                      onKeyDown={(e) => {
+                        if (customerSuggestionsOpen && customerSearchHasQuery && filteredPickCustomers.length > 0) {
+                          if (e.key === "ArrowDown") {
+                            e.preventDefault();
+                            setCustomerPickHighlight((h) => Math.min(h + 1, filteredPickCustomers.length - 1));
+                            return;
+                          }
+                          if (e.key === "ArrowUp") {
+                            e.preventDefault();
+                            setCustomerPickHighlight((h) => Math.max(h - 1, 0));
+                            return;
+                          }
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            const selected = filteredPickCustomers[customerPickHighlight];
+                            if (selected) applyCustomer(selected);
                             return;
                           }
                         }
-                      }
-                      if (e.key === "ArrowUp") {
-                        e.preventDefault();
-                        if (lines.length > 0)
-                          focusSaleLineField(lines.length - 1, "qty");
-                        else salePriceTierRef.current?.focus();
-                        return;
-                      }
-                      if (e.key === "Enter") {
-                        if (e.nativeEvent.isComposing) return;
-                        e.preventDefault();
-                        e.stopPropagation();
-                        if (quickAddBusyRef.current) return;
-                        setInlineHits([]);
-                        void submitQuickAddByCode();
-                      }
+                        if (tryHeaderArrowNav(e, "customer")) return;
+                        handleSaleHeaderInputKeyDown(e, "customer");
+                      }}
+                    />
+                    {customerSuggestionsOpen && customerSearchHasQuery ? (
+                      <div
+                        className="absolute left-0 right-0 top-[calc(100%+0.3rem)] z-40 overflow-hidden rounded-xl border border-pf-border bg-pf-surface-elevated shadow-[var(--pf-shadow-lg)]"
+                        role="listbox"
+                        aria-label="Clientes coincidentes"
+                      >
+                        {filteredPickCustomers.slice(0, 5).map((c, index) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            role="option"
+                            aria-selected={index === customerPickHighlight}
+                            className={`flex w-full items-center justify-between gap-2 border-b border-pf-border-soft px-3 py-2 text-left text-xs last:border-b-0 ${
+                              index === customerPickHighlight ? "bg-pf-primary-soft" : "hover:bg-pf-surface"
+                            }`}
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => applyCustomer(c)}
+                          >
+                            <span className="truncate font-semibold text-pf-text">{c.name}</span>
+                            {c.taxId ? <span className="shrink-0 text-pf-text-tertiary">{c.taxId}</span> : null}
+                          </button>
+                        ))}
+                        {filteredPickCustomers.length === 0 && !customerHasExactMatch ? (
+                          <div className="flex items-center justify-between gap-2 px-3 py-2.5 text-xs">
+                            <span className="text-pf-text-tertiary">Sin coincidencias</span>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              className="!min-h-8 px-2.5 py-1 text-xs"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => {
+                                setCustomerSuggestionsOpen(false);
+                                setCustomerCatalogModal({ kind: "new" });
+                              }}
+                            >
+                              Guardar cliente
+                            </Button>
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                </Field>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <Field label="RTN" compact>
+                    <Input
+                      ref={saleTaxIdRef}
+                      value={customerTaxId}
+                      onChange={(e) => setCustomerTaxId(e.target.value)}
+                      placeholder="RTN"
+                      className="!min-h-10 text-sm"
+                      onKeyDown={(e) => {
+                        if (tryHeaderArrowNav(e, "taxId")) return;
+                        handleSaleHeaderInputKeyDown(e, "taxId");
+                      }}
+                    />
+                  </Field>
+                  <Field label="Teléfono" compact>
+                    <Input
+                      ref={salePhoneRef}
+                      value={customerPhone}
+                      onChange={(e) => setCustomerPhone(e.target.value)}
+                      placeholder="Teléfono"
+                      autoComplete="tel"
+                      className="!min-h-10 text-sm"
+                      onKeyDown={(e) => {
+                        if (tryHeaderArrowNav(e, "phone")) return;
+                        handleSaleHeaderInputKeyDown(e, "phone");
+                      }}
+                    />
+                  </Field>
+                </div>
+
+                <Field label="Dirección" compact>
+                  <Input
+                    ref={saleAddressRef}
+                    value={customerAddress}
+                    onChange={(e) => setCustomerAddress(e.target.value)}
+                    placeholder="Dirección (opcional)"
+                    autoComplete="street-address"
+                    className="!min-h-10 text-sm"
+                    onKeyDown={(e) => {
+                      if (tryHeaderArrowNav(e, "address")) return;
+                      handleSaleHeaderInputKeyDown(e, "address");
                     }}
-                    placeholder="Código, barras o nombre…"
-                    readOnly={quickAddBusy}
-                    disabled={loadingSale || !token || cashRequiredBlocked || cashRequiredLoading}
-                    autoComplete="off"
-                    className="min-h-10 min-w-0 font-mono text-sm read-only:bg-pf-surface-muted"
-                    aria-label="Agregar otro producto por código"
                   />
-                </label>
+                </Field>
+
+                <Field label={posBehavior.requireSeller ? "Vendedor" : "Vendedor (opc.)"} compact>
+                  <SellerPicker
+                    value={sellerName}
+                    onChange={setSellerName}
+                    required={posBehavior.requireSeller}
+                    fallbackName={isEditMode ? undefined : user?.displayName?.trim() || user?.username?.trim() || undefined}
+                    className="!min-h-10 text-sm"
+                  />
+                </Field>
+
+                <Field label="Notas (opc.)" compact>
+                  <Input
+                    ref={saleNotesRef}
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Observación de la factura"
+                    className="!min-h-10 text-sm"
+                    onKeyDown={(e) => {
+                      if (tryHeaderArrowNav(e, "notes")) return;
+                      handleSaleHeaderInputKeyDown(e, "notes");
+                    }}
+                  />
+                </Field>
               </div>
+            </div>
+
+            {/* Desglose monetario tipo recibo limpio */}
+            <div className="border-t border-pf-border pt-4">
+              <dl className="space-y-1.5 text-sm">
+                {totals.exento > 0 ? (
+                  <div className="flex items-center justify-between gap-2 text-pf-text-tertiary">
+                    <dt>Importe exento</dt>
+                    <dd className="font-medium tabular-nums text-pf-text-secondary">{formatMoney(sym, totals.exento)}</dd>
+                  </div>
+                ) : null}
+                <div className="flex items-center justify-between gap-2 text-pf-text-tertiary">
+                  <dt>Subtotal gravado</dt>
+                  <dd className="font-medium tabular-nums text-pf-text-secondary">{formatMoney(sym, totals.gravado)}</dd>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-pf-text-tertiary">
+                  <dt>Impuestos (ISV)</dt>
+                  <dd className="font-medium tabular-nums text-pf-text-secondary">{formatMoney(sym, totals.tax)}</dd>
+                </div>
+              </dl>
+
+              <div className="mt-3 flex items-baseline justify-between gap-3 border-t border-dashed border-pf-border-strong pt-3">
+                <span className="text-base font-bold text-pf-text">Total</span>
+                <span className="text-3xl font-bold tabular-nums tracking-tight text-pf-text">
+                  {formatMoney(sym, totals.total)}
+                </span>
+              </div>
+            </div>
+
+            {/* Acciones principales */}
+            <div className="space-y-2.5">
               <Button
                 type="button"
-                variant="secondary"
-                className="min-h-10 shrink-0 px-3"
-                onClick={() => openProductSearchModal()}
-                title="Buscar productos en el catálogo (F4)"
+                variant="primary"
+                className="min-h-[52px] w-full text-base font-bold"
+                onClick={() => openCheckout({ destination: "ticket" })}
+                disabled={busy || !canSubmitSaleLines || loadingSale || cashRequiredBlocked || cashRequiredLoading}
+                title={isEditMode ? "Guardar cambios (F5 o Ctrl+Enter)" : "Cobrar venta (F5 o Ctrl+Enter)"}
               >
-                <Search className="h-4 w-4" strokeWidth={2} aria-hidden />
-                Catálogo
+                <Save className="h-5 w-5 shrink-0" strokeWidth={2} aria-hidden />
+                <span>{isEditMode ? "Guardar cambios" : "Cobrar venta"}</span>
+                <kbd className="ml-1 rounded border border-current/30 bg-current/10 px-1.5 py-0.5 font-sans text-xs font-semibold">
+                  F5
+                </kbd>
               </Button>
-              {!hasPriceOverride && !isEditMode ? (
-                priceAuth ? (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    className="min-h-9 shrink-0 px-3 text-pf-success"
-                    onClick={() => setPriceAuth(null)}
-                    title="Precio y descuento desbloqueados por un administrador para esta venta. Toque para volver a bloquear."
-                  >
-                    <LockKeyholeOpen className="h-4 w-4" strokeWidth={2} aria-hidden />
-                    Precio autorizado
-                  </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    className="min-h-9 shrink-0 px-3"
-                    onClick={() => setPriceAuthOpen(true)}
-                    title="Cambiar precio o dar descuento con la clave del administrador"
-                  >
-                    <LockKeyhole className="h-4 w-4" strokeWidth={2} aria-hidden />
-                    Precio o descuento
-                  </Button>
-                )
-              ) : null}
+
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="h-10 flex-1 text-sm"
+                  onClick={() => openCheckout({ destination: "ticket", autoPrintTicket: true })}
+                  disabled={busy || !canSubmitSaleLines || loadingSale || cashRequiredBlocked || cashRequiredLoading}
+                  title="Guardar e imprimir ticket térmico (F8)"
+                >
+                  <Printer className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                  <span>Imprimir</span>
+                  <kbd className="hidden rounded border border-current/30 px-1 font-sans text-[11px] font-semibold opacity-80 sm:inline">
+                    F8
+                  </kbd>
+                </Button>
+                <ToolbarMenu items={saleMoreMenuItems} label="Más" className="!h-10 px-3.5" />
+              </div>
             </div>
-            {quickAddErr ? <p className="mt-1 pl-6 text-xs font-semibold text-pf-danger">{quickAddErr}</p> : null}
-        </div>
 
-        {/* Resumen monetario (antes estaba duplicado en la cabecera) */}
-        <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl border border-pf-border bg-white p-2 text-sm shadow-sm sm:grid-cols-4 sm:gap-3 sm:p-3">
-          <div className="rounded-lg bg-pf-surface px-3 py-2.5">
-            <span className="block text-xs font-semibold text-pf-text-tertiary">Total exento</span>
-            <span className="mt-1 block font-semibold tabular-nums text-pf-text">
-              {formatMoney(sym, totals.exento)}
-            </span>
-          </div>
-          <div className="rounded-lg bg-pf-surface px-3 py-2.5">
-            <span className="block text-xs font-semibold text-pf-text-tertiary">Total gravado</span>
-            <span className="mt-1 block font-semibold tabular-nums text-pf-text">
-              {formatMoney(sym, totals.gravado)}
-            </span>
-          </div>
-          <div className="rounded-lg bg-pf-surface px-3 py-2.5">
-            <span className="block text-xs font-semibold text-pf-text-tertiary">Impuestos</span>
-            <span className="mt-1 block font-semibold tabular-nums text-pf-text">
-              {formatMoney(sym, totals.tax)}
-            </span>
-          </div>
-          <div className="rounded-lg bg-[color:var(--pf-text)] px-3 py-2.5 text-right text-white shadow-md">
-            <span className="block text-xs font-semibold text-pf-surface-muted">Total</span>
-            <span className="mt-1 block text-lg font-bold tabular-nums text-white sm:text-xl">
-              {formatMoney(sym, totals.total)}
-            </span>
-          </div>
-        </div>
+            {stockIssueCount > 0 ? (
+              <div className="flex items-start gap-2 rounded-xl border border-pf-danger/40 bg-pf-danger-soft px-3.5 py-2.5 text-xs font-semibold text-pf-danger">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <p>
+                  {stockIssueCount === 1
+                    ? "1 producto excede la existencia disponible."
+                    : `${stockIssueCount} productos exceden la existencia disponible.`}
+                </p>
+              </div>
+            ) : null}
 
-        {stockIssueCount > 0 && (
-          <div
-            className="mt-2 flex items-start gap-2 rounded-xl border border-pf-danger/40 bg-pf-danger-soft/30 px-4 py-3 text-sm"
-          >
-            <AlertTriangle
-              className="mt-0.5 h-4 w-4 shrink-0 text-pf-danger"
-            />
-            <p
-              className="font-medium text-pf-danger"
-            >
-              {stockIssueCount === 1
-                ? "1 producto excede la existencia disponible. Ajuste la cantidad para poder guardar."
-                : `${stockIssueCount} productos exceden la existencia disponible. Ajuste las cantidades para poder guardar.`}
-            </p>
-          </div>
-        )}
-        {err ? <p className="mt-2 text-sm text-pf-danger">{err}</p> : null}
+            {err ? (
+              <p role="alert" className="rounded-xl border border-pf-danger/35 bg-pf-danger-soft px-3.5 py-2.5 text-xs font-semibold text-pf-danger">
+                {err}
+              </p>
+            ) : null}
+          </aside>
+        </div>
         <Modal
           open={customerSearchOpen}
           title="Buscar cliente"

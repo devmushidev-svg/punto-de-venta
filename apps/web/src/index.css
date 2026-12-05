@@ -760,7 +760,7 @@ body {
   color: var(--pf-primary-foreground);
   box-shadow: var(--pf-shadow-btn-primary);
   transition-property: transform, background-color, box-shadow;
-  transition-duration: 200ms;
+  transition-duration: 150ms;
 
   &:hover {
     background-color: var(--pf-primary-hover);
@@ -769,6 +769,13 @@ body {
 
   &:active {
     transform: scale(0.98);
+  }
+
+  &:disabled {
+    background-color: #e5e0d8;
+    color: #57514a;
+    border-color: #c5bbb0;
+    box-shadow: none;
   }
 }
 
