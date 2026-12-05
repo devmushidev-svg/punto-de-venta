@@ -3,8 +3,10 @@ import {
   forwardRef,
   useEffect,
   useId,
+  useRef,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
@@ -201,6 +203,8 @@ export function Modal({
   maxWidthClass?: string;
 }) {
   const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
@@ -211,6 +215,102 @@ export function Modal({
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [open, onClose]);
+
+  useEffect(() => {
+    if (!open) return;
+    const timer = window.setTimeout(() => {
+      const panel = dialogRef.current;
+      if (!panel) return;
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && panel.contains(active) && active !== panel) return;
+      const firstField = Array.from(
+        panel.querySelectorAll<HTMLElement>(
+          'input:not([type="hidden"]):not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled]):not([readonly])'
+        )
+      ).find((el) => el.offsetParent !== null && el.tabIndex !== -1);
+      if (firstField) {
+        firstField.focus({ preventScroll: true });
+        if (firstField instanceof HTMLInputElement && (firstField.type === "text" || firstField.type === "number" || firstField.type === "search")) {
+          firstField.select();
+        }
+      }
+    }, 35);
+    return () => window.clearTimeout(timer);
+  }, [open]);
+
+  function handleModalKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
+    if (e.defaultPrevented || e.nativeEvent.isComposing) return;
+    if (e.key !== "Enter") return;
+    const panel = dialogRef.current;
+    if (!panel) return;
+
+    if (e.ctrlKey || e.metaKey) {
+      const primaryBtn =
+        panel.querySelector<HTMLButtonElement>('button[type="submit"]:not(:disabled)') ??
+        panel.querySelector<HTMLButtonElement>("button.pf-btn-primary-gradient:not(:disabled)");
+      if (primaryBtn) {
+        e.preventDefault();
+        primaryBtn.click();
+      }
+      return;
+    }
+
+    if (e.altKey) return;
+    const rawTarget = e.target;
+    const target =
+      rawTarget instanceof HTMLOptionElement ? rawTarget.closest("select") : rawTarget;
+    if (
+      !(target instanceof HTMLInputElement) &&
+      !(target instanceof HTMLSelectElement) &&
+      !(target instanceof HTMLTextAreaElement)
+    ) {
+      return;
+    }
+    if (target instanceof HTMLTextAreaElement && e.shiftKey) return;
+    if (target instanceof HTMLInputElement && (target.type === "checkbox" || target.type === "radio" || target.type === "file")) {
+      return;
+    }
+
+    const fields = Array.from(
+      panel.querySelectorAll<HTMLElement>(
+        'input:not([type="hidden"]):not([type="file"]):not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled]):not([readonly])'
+      )
+    ).filter((el) => el.offsetParent !== null && el.tabIndex !== -1);
+
+    const idx = fields.indexOf(target);
+    if (idx < 0) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+    if (target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement) {
+      target.blur();
+    }
+
+    const focusControl = (el: HTMLElement | null | undefined) => {
+      if (!el) return;
+      window.setTimeout(() => {
+        el.focus();
+        if (el instanceof HTMLInputElement && (el.type === "text" || el.type === "number")) {
+          el.select();
+        }
+      }, 0);
+    };
+
+    if (e.shiftKey) {
+      if (idx > 0) focusControl(fields[idx - 1]);
+      return;
+    }
+
+    if (idx < fields.length - 1) {
+      focusControl(fields[idx + 1]);
+      return;
+    }
+
+    const primaryBtn =
+      panel.querySelector<HTMLButtonElement>('button[type="submit"]:not(:disabled)') ??
+      panel.querySelector<HTMLButtonElement>("button.pf-btn-primary-gradient:not(:disabled)");
+    focusControl(primaryBtn);
+  }
 
   if (!open) return null;
   const widthCls =
@@ -224,9 +324,11 @@ export function Modal({
         onClick={onClose}
       />
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal
         aria-labelledby={titleId}
+        onKeyDown={handleModalKeyDown}
         className={`relative z-10 max-h-[90vh] w-full overflow-y-auto rounded-t-3xl border border-[var(--pf-glass-border)] bg-[color:var(--pf-surface-overlay)] shadow-[var(--pf-shadow-warm-xl)] backdrop-blur-xl sm:rounded-2xl md:border-pf-border md:bg-pf-surface-elevated md:backdrop-blur-none md:shadow-xl ${widthCls}`}
       >
         <div className="sticky top-0 flex items-center justify-between gap-3 border-b border-pf-border-soft bg-pf-surface-elevated px-4 py-3">

@@ -6,7 +6,14 @@ import { handleEnterFieldNav } from "../lib/formFieldNav";
 import { Button, Field, Input, Modal, Textarea } from "./ui";
 import type { Customer } from "../types";
 
-const CUSTOMER_FIELD_ORDER = ["customer-modal-code", "customer-modal-name", "customer-modal-address", "customer-modal-phone", "customer-modal-taxId", "customer-modal-notes"] as const;
+const CUSTOMER_FIELD_ORDER = [
+  "customer-modal-name",
+  "customer-modal-phone",
+  "customer-modal-taxId",
+  "customer-modal-address",
+  "customer-modal-code",
+  "customer-modal-notes",
+] as const;
 
 const CUSTOMER_SAVE_SELECTOR = "#customer-modal-save";
 
@@ -138,6 +145,16 @@ export function CustomerModal({ open, onClose, existingCustomerId = null, initia
     }
   }
 
+  useEffect(() => {
+    if (!open || loading) return;
+    const t = window.setTimeout(() => {
+      const el = document.getElementById("customer-modal-name") as HTMLInputElement | null;
+      el?.focus({ preventScroll: true });
+      el?.select();
+    }, 40);
+    return () => window.clearTimeout(t);
+  }, [open, loading]);
+
   const title = existingCustomerId
     ? `Cliente${form.name ? ` — ${form.name}` : ""}`
     : "Nuevo cliente";
@@ -147,30 +164,14 @@ export function CustomerModal({ open, onClose, existingCustomerId = null, initia
       {loading ? <p className="mb-3 text-sm text-pf-muted">Cargando…</p> : null}
       {!loading ? (
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Código">
-            <Input
-              id="customer-modal-code"
-              value={form.code}
-              onChange={(e) => setForm((f) => ({ ...f, code: e.target.value }))}
-              className="font-mono"
-              onKeyDown={(e) => handleEnterFieldNav(e, CUSTOMER_FIELD_ORDER, "customer-modal-code", CUSTOMER_SAVE_SELECTOR)}
-            />
-          </Field>
           <Field label="Nombre *" className="sm:col-span-2">
             <Input
               id="customer-modal-name"
+              autoFocus
               value={form.name}
               onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
               autoComplete="organization"
               onKeyDown={(e) => handleEnterFieldNav(e, CUSTOMER_FIELD_ORDER, "customer-modal-name", CUSTOMER_SAVE_SELECTOR)}
-            />
-          </Field>
-          <Field label="Dirección" className="sm:col-span-2">
-            <Input
-              id="customer-modal-address"
-              value={form.address}
-              onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))}
-              onKeyDown={(e) => handleEnterFieldNav(e, CUSTOMER_FIELD_ORDER, "customer-modal-address", CUSTOMER_SAVE_SELECTOR)}
             />
           </Field>
           <Field label="Teléfono">
@@ -190,10 +191,28 @@ export function CustomerModal({ open, onClose, existingCustomerId = null, initia
               onKeyDown={(e) => handleEnterFieldNav(e, CUSTOMER_FIELD_ORDER, "customer-modal-taxId", CUSTOMER_SAVE_SELECTOR)}
             />
           </Field>
+          <Field label="Dirección" className="sm:col-span-2">
+            <Input
+              id="customer-modal-address"
+              value={form.address}
+              onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))}
+              onKeyDown={(e) => handleEnterFieldNav(e, CUSTOMER_FIELD_ORDER, "customer-modal-address", CUSTOMER_SAVE_SELECTOR)}
+            />
+          </Field>
+          <Field label="Código (opc.)">
+            <Input
+              id="customer-modal-code"
+              value={form.code}
+              onChange={(e) => setForm((f) => ({ ...f, code: e.target.value }))}
+              className="font-mono"
+              placeholder="Auto"
+              onKeyDown={(e) => handleEnterFieldNav(e, CUSTOMER_FIELD_ORDER, "customer-modal-code", CUSTOMER_SAVE_SELECTOR)}
+            />
+          </Field>
           <Field label="Notas" className="sm:col-span-2">
             <Textarea
               id="customer-modal-notes"
-              rows={4}
+              rows={3}
               value={form.notes}
               onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
               onKeyDown={(e) =>

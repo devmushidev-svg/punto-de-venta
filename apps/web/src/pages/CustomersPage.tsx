@@ -14,7 +14,7 @@ import type { Customer } from "../types";
 import "./admin-workspace.css";
 
 const tierOptions = [
-  { value: "", label: "Sin predeterminado (lista de la venta)" },
+  { value: "", label: "Predeterminada de la venta" },
   { value: "1", label: "Lista 1" },
   { value: "2", label: "Lista 2" },
   { value: "3", label: "Lista 3" },
@@ -285,72 +285,77 @@ export function CustomersPage() {
         open={openNew}
         title="Nuevo cliente"
         onClose={() => setOpenNew(false)}
+        wide
+        maxWidthClass="sm:max-w-xl"
       >
-        <Field label="Nombre *">
-          <Input
-            autoFocus
-            value={form.name}
-            onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-            required
-          />
-        </Field>
-        <Field label="Código (opc.)">
-          <Input
-            value={form.code}
-            onChange={(e) => setForm((f) => ({ ...f, code: e.target.value }))}
-            placeholder="0"
-          />
-        </Field>
-        <Field label="Teléfono">
-          <Input
-            value={form.phone}
-            onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
-          />
-        </Field>
-        <Field label="RTN / ID fiscal">
-          <Input
-            value={form.taxId}
-            onChange={(e) => setForm((f) => ({ ...f, taxId: e.target.value }))}
-          />
-        </Field>
-        <Field label="Dirección">
-          <Input
-            value={form.address}
-            onChange={(e) =>
-              setForm((f) => ({ ...f, address: e.target.value }))
-            }
-          />
-        </Field>
-        <Field label="Notas">
-          <Textarea
-            rows={2}
-            value={form.notes}
-            onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
-          />
-        </Field>
-        <Field label="Lista de precio por defecto">
-          <Select
-            value={form.defaultPriceTier}
-            onChange={(e) =>
-              setForm((f) => ({
-                ...f,
-                defaultPriceTier: e.target.value as typeof f.defaultPriceTier,
-              }))
-            }
-          >
-            {tierOptions.map((o) => (
-              <option key={o.value || "none"} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Nombre *" className="sm:col-span-2">
+            <Input
+              autoFocus
+              value={form.name}
+              onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+              required
+            />
+          </Field>
+          <Field label="Teléfono">
+            <Input
+              value={form.phone}
+              onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
+            />
+          </Field>
+          <Field label="RTN / ID fiscal">
+            <Input
+              value={form.taxId}
+              onChange={(e) => setForm((f) => ({ ...f, taxId: e.target.value }))}
+            />
+          </Field>
+          <Field label="Dirección" className="sm:col-span-2">
+            <Input
+              value={form.address}
+              onChange={(e) =>
+                setForm((f) => ({ ...f, address: e.target.value }))
+              }
+            />
+          </Field>
+          <Field label="Lista de precio por defecto">
+            <Select
+              value={form.defaultPriceTier}
+              onChange={(e) =>
+                setForm((f) => ({
+                  ...f,
+                  defaultPriceTier: e.target.value as typeof f.defaultPriceTier,
+                }))
+              }
+            >
+              {tierOptions.map((o) => (
+                <option key={o.value || "none"} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Código (opc.)">
+            <Input
+              value={form.code}
+              onChange={(e) => setForm((f) => ({ ...f, code: e.target.value }))}
+              placeholder="Auto"
+              className="font-mono"
+            />
+          </Field>
+          <Field label="Notas" className="sm:col-span-2">
+            <Textarea
+              rows={2}
+              value={form.notes}
+              onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
+            />
+          </Field>
+        </div>
         {err ? (
-          <p className="text-sm text-pf-danger mt-2" role="alert">
+          <p className="text-sm text-pf-danger mt-3" role="alert">
             {err}
           </p>
         ) : null}
-        <div className="mt-4 flex justify-end gap-2">
+        <div className="mt-5 flex justify-end gap-2 border-t border-pf-border pt-4">
           <Button
             variant="secondary"
             type="button"
@@ -372,71 +377,76 @@ export function CustomersPage() {
         open={editing != null}
         title={editing ? `Editar: ${editing.name}` : "Editar"}
         onClose={() => setEditing(null)}
+        wide
+        maxWidthClass="sm:max-w-xl"
       >
-        <Field label="Nombre *">
-          <Input
-            autoFocus
-            value={form.name}
-            onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-            required
-          />
-        </Field>
-        <Field label="Código">
-          <Input
-            value={form.code}
-            onChange={(e) => setForm((f) => ({ ...f, code: e.target.value }))}
-          />
-        </Field>
-        <Field label="Teléfono">
-          <Input
-            value={form.phone}
-            onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
-          />
-        </Field>
-        <Field label="RTN / ID fiscal">
-          <Input
-            value={form.taxId}
-            onChange={(e) => setForm((f) => ({ ...f, taxId: e.target.value }))}
-          />
-        </Field>
-        <Field label="Dirección">
-          <Input
-            value={form.address}
-            onChange={(e) =>
-              setForm((f) => ({ ...f, address: e.target.value }))
-            }
-          />
-        </Field>
-        <Field label="Notas">
-          <Textarea
-            rows={2}
-            value={form.notes}
-            onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
-          />
-        </Field>
-        <Field label="Lista de precio por defecto">
-          <Select
-            value={form.defaultPriceTier}
-            onChange={(e) =>
-              setForm((f) => ({
-                ...f,
-                defaultPriceTier: e.target.value as typeof f.defaultPriceTier,
-              }))
-            }
-          >
-            {tierOptions.map((o) => (
-              <option key={o.value || "none"} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Nombre *" className="sm:col-span-2">
+            <Input
+              autoFocus
+              value={form.name}
+              onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+              required
+            />
+          </Field>
+          <Field label="Teléfono">
+            <Input
+              value={form.phone}
+              onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
+            />
+          </Field>
+          <Field label="RTN / ID fiscal">
+            <Input
+              value={form.taxId}
+              onChange={(e) => setForm((f) => ({ ...f, taxId: e.target.value }))}
+            />
+          </Field>
+          <Field label="Dirección" className="sm:col-span-2">
+            <Input
+              value={form.address}
+              onChange={(e) =>
+                setForm((f) => ({ ...f, address: e.target.value }))
+              }
+            />
+          </Field>
+          <Field label="Lista de precio por defecto">
+            <Select
+              value={form.defaultPriceTier}
+              onChange={(e) =>
+                setForm((f) => ({
+                  ...f,
+                  defaultPriceTier: e.target.value as typeof f.defaultPriceTier,
+                }))
+              }
+            >
+              {tierOptions.map((o) => (
+                <option key={o.value || "none"} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Código">
+            <Input
+              value={form.code}
+              onChange={(e) => setForm((f) => ({ ...f, code: e.target.value }))}
+              className="font-mono"
+            />
+          </Field>
+          <Field label="Notas" className="sm:col-span-2">
+            <Textarea
+              rows={2}
+              value={form.notes}
+              onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
+            />
+          </Field>
+        </div>
         {err ? (
-          <p className="text-sm text-pf-danger mt-2" role="alert">
+          <p className="text-sm text-pf-danger mt-3" role="alert">
             {err}
           </p>
         ) : null}
-        <div className="mt-4 flex justify-end gap-2">
+        <div className="mt-5 flex justify-end gap-2 border-t border-pf-border pt-4">
           <Button
             variant="secondary"
             type="button"
