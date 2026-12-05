@@ -1981,6 +1981,7 @@ export function NewSalePage() {
         ) : null}
         <ToolbarSeparator />
         <ToolbarButton
+          mobilePriority="overflow"
           icon={Users}
           label="Cliente"
           shortcut="F2"
