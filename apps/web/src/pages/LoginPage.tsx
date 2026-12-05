@@ -5,7 +5,7 @@ import { apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { AppAmbient } from "../components/AppAmbient";
 import { BrandLogo } from "../components/BrandLogo";
-import { Button, Card, Field, Input } from "../components/ui";
+import { Button, Card, Field, Input, Select } from "../components/ui";
 
 type OrgRow = { id: string; slug: string; name: string };
 
@@ -90,8 +90,7 @@ export function LoginPage() {
       <Card className="pf-login-card p-6 sm:p-7">
         <form onSubmit={onSubmit} className="space-y-4">
           <Field label="Empresa">
-            <select
-              className="w-full min-h-11 rounded-[var(--radius-pf)] border border-pf-border bg-white px-3 py-2 text-pf-text focus:border-pf-primary focus:ring-2 focus:ring-pf-primary/25 focus:outline-none disabled:cursor-not-allowed disabled:bg-pf-surface-muted"
+            <Select
               value={orgId}
               onChange={(e) => setOrgId(e.target.value)}
               required
@@ -109,12 +108,13 @@ export function LoginPage() {
                   ))}
                 </>
               )}
-            </select>
+            </Select>
           </Field>
-          {orgsError ? <p className="rounded-lg border border-pf-warning/30 bg-pf-warning-soft px-3 py-2 text-sm text-pf-text-secondary" role="status">{orgsError}</p> : null}
+          {orgsError ? <p className="rounded-lg border border-pf-warning/40 bg-pf-warning-soft px-3 py-2 text-sm font-medium text-pf-text" role="status">{orgsError}</p> : null}
           <Field label="Usuario">
             <Input
               autoComplete="username"
+              autoFocus
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="Ej. ADMIN"
@@ -133,14 +133,18 @@ export function LoginPage() {
               />
               <button
                 type="button"
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md px-2 py-1 text-xs font-medium text-pf-primary-hover hover:bg-pf-primary-soft"
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md px-2.5 py-1 text-xs font-semibold text-pf-primary-hover hover:bg-pf-primary-soft"
                 onClick={() => setShowPw((v) => !v)}
               >
                 {showPw ? "Ocultar" : "Mostrar"}
               </button>
             </div>
           </Field>
-          {error ? <p className="text-sm text-pf-danger">{error}</p> : null}
+          {error ? (
+            <p role="alert" className="rounded-lg border border-pf-danger/35 bg-pf-danger-soft px-3 py-2 text-sm font-medium text-pf-danger">
+              {error}
+            </p>
+          ) : null}
           <Button type="submit" className="w-full" disabled={busy || orgsLoading || !orgId}>
             <LogIn className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
             {busy ? "Entrando…" : "Iniciar sesión"}
