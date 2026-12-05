@@ -158,7 +158,7 @@ export function CashPage() {
   const refresh = () => setRevision((v) => v + 1);
   return (
     <div className="cash-workspace pf-safe-page">
-      <header className="cash-heading">
+      <div className="cash-heading">
         <div>
           <p>
             {user?.displayName} <span aria-hidden>·</span>{" "}
@@ -173,7 +173,7 @@ export function CashPage() {
           <RefreshCw size={16} aria-hidden />
           <span>Actualizar</span>
         </Button>
-      </header>
+      </div>
       <nav className="cash-tabs" aria-label="Vistas de caja">
         <button
           type="button"

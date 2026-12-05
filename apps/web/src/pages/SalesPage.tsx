@@ -300,7 +300,7 @@ export function SalesPage() {
               ))}
             </Select>
           </label>
-          <label className="min-w-[140px] shrink-0 text-[11px] font-semibold text-pf-muted">
+          <label className="block min-w-[140px] shrink-0 text-xs font-semibold text-pf-text-secondary">
             Vendedor
             <Select className="mt-1 min-h-10" value={sellerFilter} onChange={(e) => setSellerFilter(e.target.value)}>
               <option value="">Todos</option>
@@ -312,7 +312,7 @@ export function SalesPage() {
               <option value="__none__">Sin vendedor</option>
             </Select>
           </label>
-          <label className="min-w-[130px] shrink-0 text-[11px] font-semibold text-pf-muted">
+          <label className="block min-w-[130px] shrink-0 text-xs font-semibold text-pf-text-secondary">
             Términos
             <Select className="mt-1 min-h-10" value={termsFilter} onChange={(e) => setTermsFilter(e.target.value)}>
               <option value="">Todos</option>
@@ -328,21 +328,21 @@ export function SalesPage() {
               <option value="60 DIAS">60 días</option>
             </Select>
           </label>
-          <label className="shrink-0 text-[11px] font-semibold text-pf-muted">
+          <label className="block shrink-0 text-xs font-semibold text-pf-text-secondary">
             Desde
             <Input
               type="date"
-              className="mt-1 min-h-10 w-[140px] cursor-pointer"
+              className="mt-1 min-h-10 w-[144px] cursor-pointer"
               value={dateFrom}
               onChange={(e) => setDateFrom(e.target.value)}
               onClick={(e) => (e.target as HTMLInputElement).showPicker?.()}
             />
           </label>
-          <label className="shrink-0 text-[11px] font-semibold text-pf-muted">
+          <label className="block shrink-0 text-xs font-semibold text-pf-text-secondary">
             Hasta
             <Input
               type="date"
-              className="mt-1 min-h-10 w-[140px] cursor-pointer"
+              className="mt-1 min-h-10 w-[144px] cursor-pointer"
               value={dateTo}
               onChange={(e) => setDateTo(e.target.value)}
               onClick={(e) => (e.target as HTMLInputElement).showPicker?.()}

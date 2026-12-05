@@ -422,7 +422,7 @@ export function ProductsPage() {
 
   const allVisibleLabeled = admin && list.length > 0 && list.every((p) => labelPick[p.id]);
   const someVisibleLabeled = admin && list.some((p) => labelPick[p.id]);
-  const hasFilters = Boolean(q.trim() || stockFilter || supplierId);
+  const hasFilters = Boolean(q.trim() || stockFilter || supplierId || expiresAfter || expiresBefore);
 
   const tabBtn = (id: FormTab, label: string) => (
     <button
@@ -459,7 +459,7 @@ export function ProductsPage() {
               className="min-w-0"
             />
           </div>
-          <label className="min-w-0 text-[11px] font-semibold text-pf-muted sm:min-w-[150px] sm:shrink-0">
+          <label className="block min-w-0 text-xs font-semibold text-pf-text-secondary sm:min-w-[145px] sm:shrink-0">
             Existencia
             <Select
               className="mt-1 min-h-10"
@@ -472,7 +472,7 @@ export function ProductsPage() {
               <option value="low">Bajo mínimo</option>
             </Select>
           </label>
-          <label className="min-w-0 text-[11px] font-semibold text-pf-muted sm:min-w-[150px] sm:shrink-0">
+          <label className="block min-w-0 text-xs font-semibold text-pf-text-secondary sm:min-w-[145px] sm:shrink-0">
             Proveedor
             <Select className="mt-1 min-h-10" value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
               <option value="">Todos</option>
@@ -483,22 +483,22 @@ export function ProductsPage() {
               ))}
             </Select>
           </label>
-          <label className="min-w-0 text-[11px] font-semibold text-pf-muted sm:shrink-0">
+          <label className="block min-w-0 text-xs font-semibold text-pf-text-secondary sm:shrink-0">
             Vence desde
             <Input
               type="date"
               value={expiresAfter}
               onChange={(e) => setExpiresAfter(e.target.value)}
-              className="mt-1 min-h-10 w-full sm:w-[140px]"
+              className="mt-1 min-h-10 w-full sm:w-[144px]"
             />
           </label>
-          <label className="min-w-0 text-[11px] font-semibold text-pf-muted sm:shrink-0">
+          <label className="block min-w-0 text-xs font-semibold text-pf-text-secondary sm:shrink-0">
             Vence hasta
             <Input
               type="date"
               value={expiresBefore}
               onChange={(e) => setExpiresBefore(e.target.value)}
-              className="mt-1 min-h-10 w-full sm:w-[140px]"
+              className="mt-1 min-h-10 w-full sm:w-[144px]"
             />
           </label>
 
@@ -690,8 +690,8 @@ export function ProductsPage() {
             })}
           </div>
 
-          <div className="hidden max-h-[min(520px,calc(100vh-15rem))] overflow-auto overscroll-contain rounded-2xl sm:block md:rounded-none">
-            <table className="w-full min-w-[1120px] border-collapse text-sm">
+          <div className="hidden max-h-[min(560px,calc(100vh-15rem))] overflow-auto overscroll-contain rounded-2xl sm:block md:rounded-none">
+            <table className="w-full border-collapse text-sm">
             <thead className="sticky top-0 z-[1]">
               <tr className="pf-table-thead text-left">
                 {admin ? (
@@ -728,12 +728,12 @@ export function ProductsPage() {
                 <th className="p-2 font-semibold text-right">Exist.</th>
                 <th className="p-2 font-semibold text-right">Precio</th>
                 <th className="p-2 font-semibold">Categoría</th>
-                <th className="p-2 font-semibold">Ubic.</th>
+                <th className="hidden p-2 font-semibold 2xl:table-cell">Ubic.</th>
                 <th className="p-2 font-semibold">Cód. rápido</th>
                 <th className="p-2 font-semibold text-right">ISV %</th>
-                <th className="p-2 font-semibold whitespace-nowrap">Vence</th>
-                <th className="p-2 font-semibold">Tipo</th>
-                <th className="p-2 font-semibold">Granel</th>
+                <th className="hidden p-2 font-semibold whitespace-nowrap 2xl:table-cell">Vence</th>
+                <th className="hidden p-2 font-semibold 2xl:table-cell">Tipo</th>
+                <th className="hidden p-2 font-semibold 2xl:table-cell">Granel</th>
                 <th className="p-2 w-24 font-semibold">Historial</th>
                 {canEditProducts ? <th className="p-2 w-20" /> : null}
               </tr>
@@ -772,15 +772,15 @@ export function ProductsPage() {
                   <td className="p-2">{p.unit}</td>
                   <td className="p-2 text-right font-medium">{p.stock}</td>
                   <td className="p-2 text-right whitespace-nowrap">{formatMoney(sym, p.price)}</td>
-                  <td className="p-2 truncate max-w-[100px]">{p.category ?? "—"}</td>
-                  <td className="p-2 truncate max-w-[80px]">{p.location ?? "—"}</td>
+                  <td className="p-2 truncate max-w-[120px]">{p.category ?? "—"}</td>
+                  <td className="hidden p-2 truncate max-w-[80px] 2xl:table-cell">{p.location ?? "—"}</td>
                   <td className="p-2 font-mono text-xs">{p.quickCode ?? "—"}</td>
                   <td className="p-2 text-right">{p.taxPercent}%</td>
-                  <td className="p-2 text-xs whitespace-nowrap text-pf-muted">
+                  <td className="hidden p-2 text-xs whitespace-nowrap text-pf-muted 2xl:table-cell">
                     {p.expiresAt ? formatDateOnly(p.expiresAt) : "—"}
                   </td>
-                  <td className="p-2 text-xs">{p.productType}</td>
-                  <td className="p-2 text-xs">{p.esGranel ? "Sí" : "—"}</td>
+                  <td className="hidden p-2 text-xs 2xl:table-cell">{p.productType}</td>
+                  <td className="hidden p-2 text-xs 2xl:table-cell">{p.esGranel ? "Sí" : "—"}</td>
                   <td className="p-2">
                     <Button
                       type="button"
@@ -1303,7 +1303,7 @@ export function ProductsPage() {
         ) : null}
 
         {err ? <p className="mt-3 text-sm text-pf-danger">{err}</p> : null}
-        <div className="mt-4 flex justify-end gap-2">
+        <div className="sticky -bottom-4 -mx-4 mt-4 flex justify-end gap-2 border-t border-pf-border bg-pf-surface-elevated px-4 py-3">
           <Button variant="secondary" type="button" onClick={closeModal}>
             Cancelar
           </Button>

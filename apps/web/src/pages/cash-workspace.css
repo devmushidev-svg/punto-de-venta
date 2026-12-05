@@ -718,4 +718,9 @@
   .cash-movement-fields > label:last-child {
     grid-column: auto;
   }
+  .cash-workspace th,
+  .cash-workspace td {
+    padding: 10px 10px;
+    font-size: 13px;
+  }
 }

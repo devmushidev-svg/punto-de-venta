@@ -151,7 +151,7 @@ export function DashboardPage() {
 
   return (
     <div className="mx-auto max-w-[78rem] pf-safe-page">
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <h1 className="truncate text-xl font-semibold tracking-tight text-pf-text sm:text-2xl first-letter:uppercase">
             {todayLabel}
@@ -173,7 +173,7 @@ export function DashboardPage() {
           <PlusCircle className="h-[18px] w-[18px] shrink-0" strokeWidth={2} aria-hidden />
           Iniciar venta
         </Link>
-      </header>
+      </div>
 
       <div className="mt-6 grid gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div className="min-w-0">
@@ -287,11 +287,11 @@ export function DashboardPage() {
                 </Link>
               </div>
             ) : (
-              <div className="overflow-hidden rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated">
+              <div className="overflow-x-auto rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated">
                 <table className="w-full text-sm">
                   <caption className="sr-only">Últimas ventas registradas</caption>
                   <thead>
-                    <tr className="border-b border-pf-border text-left text-[11px] font-semibold text-pf-muted">
+                    <tr className="pf-table-thead text-left">
                       <th scope="col" className="px-4 py-2.5 font-semibold">Documento</th>
                       <th scope="col" className="px-4 py-2.5 font-semibold">Cliente</th>
                       <th scope="col" className="px-4 py-2.5 text-right font-semibold">Total</th>
@@ -301,7 +301,7 @@ export function DashboardPage() {
                   <tbody>
                     {recent.map((sale) => (
                       <tr key={sale.id} className="border-b border-pf-border last:border-0 hover:bg-pf-surface">
-                        <td className="p-0">
+                        <td className="whitespace-nowrap p-0">
                           <Link
                             to={`/ventas/${sale.id}/ticket`}
                             className="block px-4 py-3 font-medium text-pf-text hover:text-pf-primary-hover hover:underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)]"
@@ -309,8 +309,10 @@ export function DashboardPage() {
                             {sale.invoiceNumber ?? "Sin número"}
                           </Link>
                         </td>
-                        <td className="max-w-0 truncate px-4 py-2.5 text-pf-text-tertiary">
-                          {sale.customer?.name ?? "Consumidor final"}
+                        <td className="px-4 py-2.5 text-pf-text-secondary">
+                          <span className="block max-w-[160px] truncate sm:max-w-[280px]">
+                            {sale.customer?.name ?? "Consumidor final"}
+                          </span>
                         </td>
                         <td className="whitespace-nowrap px-4 py-2.5 text-right font-semibold tabular-nums text-pf-text">
                           {formatMoney(sym, sale.total)}

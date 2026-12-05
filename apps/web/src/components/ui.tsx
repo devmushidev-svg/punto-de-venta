@@ -93,7 +93,7 @@ export function PaginationBar({
       </span>
       <div className="flex shrink-0 items-center gap-2">
         <span className="hidden text-pf-muted sm:inline">
-          Pagina {page} de {totalPages}
+          Página {page} de {totalPages}
         </span>
         <Button
           type="button"
@@ -101,7 +101,7 @@ export function PaginationBar({
           className="min-h-11 min-w-11 rounded-lg px-2 py-1.5 text-xs sm:min-h-0 sm:min-w-0"
           disabled={page <= 1}
           onClick={() => onPageChange(Math.max(1, page - 1))}
-          aria-label="Pagina anterior"
+          aria-label="Página anterior"
         >
           <ChevronLeft className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
           <span className="hidden sm:inline">Anterior</span>
@@ -112,7 +112,7 @@ export function PaginationBar({
           className="min-h-11 min-w-11 rounded-lg px-2 py-1.5 text-xs sm:min-h-0 sm:min-w-0"
           disabled={page >= totalPages}
           onClick={() => onPageChange(Math.min(totalPages, page + 1))}
-          aria-label="Pagina siguiente"
+          aria-label="Página siguiente"
         >
           <span className="hidden sm:inline">Siguiente</span>
           <ChevronRight className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />

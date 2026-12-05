@@ -281,13 +281,8 @@ export function ReportsPage() {
       <div className="space-y-4">
         <PageHero title={"Reportes"}>
           <p className="pf-page-lead max-w-2xl">
-            Qué es: números consolidados para revisar ventas, existencias, productos más vendidos
-            {canExpensesTab || canPayrollTab ? ", gastos y planillas (según permisos)" : ""}. Use fechas donde aplique y exporte CSV para Excel si
-            lo necesita.
-          </p>
-          <p className="pf-page-lead-muted max-w-2xl">
-            Los datos respetan su organización y el permiso <strong className="font-medium text-pf-text-secondary">reportes</strong>
-            {canExpensesTab || canPayrollTab ? "; gastos/planillas pueden requerir permisos adicionales." : "."}
+            Resumen de ventas, existencias y productos más vendidos
+            {canExpensesTab || canPayrollTab ? ", junto con gastos y planillas" : ""}. Filtre por fechas y exporte a CSV para Excel cuando lo necesite.
           </p>
         </PageHero>
         <nav
