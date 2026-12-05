@@ -5,8 +5,7 @@ import {
   ArrowLeftRight,
   BarChart3,
   Building2,
-  ChevronsLeft,
-  ChevronsRight,
+  ChevronDown,
   CircleHelp,
   ClipboardList,
   Cloud,
@@ -41,7 +40,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth, type UserInfo } from "../auth/AuthContext";
 import { isSaleDocPath, isSaleDocumentPath, isSalesListPath } from "../lib/appUrl";
 import { hasPermission, PERMISSION_KEYS, type PermissionKey } from "../lib/permissions";
-import { BrandLockup, BrandLogo } from "../components/BrandLogo";
+import { BrandLockup } from "../components/BrandLogo";
 import { Button } from "../components/ui";
 import { OfflineBadge } from "../components/OfflineBadge";
 import { AppAmbient } from "../components/AppAmbient";
@@ -85,12 +84,13 @@ function normalizeSalesWorkflow(v: unknown): SalesWorkflow {
 /** Acción global siempre disponible; se pinta como botón, no como enlace de lista. */
 const NEW_SALE: NavItem = { to: "/venta", label: "Nueva venta", icon: PlusCircle, end: true };
 
-/** Destinos de uso diario: sin etiqueta de grupo, siempre arriba. */
+/** Destinos de uso diario: siempre visibles en la barra superior. */
 const PRIMARY_ITEMS: NavItem[] = [
   { to: "/", label: "Inicio", icon: Home, end: true },
   { to: "/ventas", label: "Ventas", icon: ListOrdered, end: true },
   { to: "/productos", label: "Productos", icon: Package },
   { to: "/caja", label: "Caja", icon: Wallet },
+  { to: "/clientes", label: "Clientes", icon: Users },
 ];
 
 type NavSectionDef = { id: string; label: string; items: NavItem[] };
@@ -122,7 +122,6 @@ const SECTIONS: NavSectionDef[] = [
     id: "directorio",
     label: "Directorio",
     items: [
-      { to: "/clientes", label: "Clientes", icon: Users },
       { to: "/proveedores", label: "Proveedores", icon: Warehouse },
     ],
   },
@@ -188,17 +187,94 @@ function pageTitle(pathname: string): string {
   return prefix?.label ?? "MultiPOS";
 }
 
-const SIDEBAR_STORAGE_KEY = "pf-sidebar-expanded";
+function MoreNavMenu({ salesWorkflow }: { salesWorkflow: SalesWorkflow }) {
+  const { user } = useAuth();
+  const location = useLocation();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
 
-function readSidebarExpanded(): boolean {
-  try {
-    const raw = localStorage.getItem(SIDEBAR_STORAGE_KEY);
-    if (raw === "0") return false;
-    if (raw === "1") return true;
-  } catch {
-    /* modo privado */
-  }
-  return true;
+  const sections = sectionsFor(salesWorkflow)
+    .map((s) => ({ ...s, items: s.items.filter((i) => canSeeNavItem(user, i)) }))
+    .filter((s) => s.items.length > 0);
+
+  const anyActive = sections.some((s) =>
+    s.items.some((i) => location.pathname === i.to || (i.to !== "/" && location.pathname.startsWith(`${i.to}/`))),
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  if (sections.length === 0) return null;
+
+  return (
+    <div className="relative" ref={ref}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        className={`inline-flex min-h-9 items-center gap-1 rounded-lg px-2.5 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] ${
+          anyActive || open
+            ? "bg-pf-primary-soft text-[color:var(--pf-sidebar-active-ink)]"
+            : "text-pf-text-secondary hover:bg-pf-surface hover:text-pf-text"
+        }`}
+      >
+        <span>Más</span>
+        <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} strokeWidth={2} aria-hidden />
+      </button>
+
+      {open ? (
+        <div
+          role="menu"
+          className="pf-menu-panel absolute left-0 top-[calc(100%+0.4rem)] z-50 grid w-[min(92vw,34rem)] grid-cols-2 gap-4 p-4"
+        >
+          {sections.map((section) => (
+            <div key={section.id} className="min-w-0">
+              <p className="mb-1.5 px-2 text-xs font-bold uppercase tracking-wide text-pf-muted">
+                {section.label}
+              </p>
+              <div className="flex flex-col gap-0.5">
+                {section.items.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      end={item.end ?? false}
+                      onClick={() => setOpen(false)}
+                      className={({ isActive }) =>
+                        `flex min-h-9 items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm font-medium transition-colors ${
+                          isActive
+                            ? "bg-pf-primary-soft font-semibold text-[color:var(--pf-sidebar-active-ink)]"
+                            : "text-pf-text-secondary hover:bg-pf-surface hover:text-pf-text"
+                        }`
+                      }
+                    >
+                      <Icon className="h-4 w-4 shrink-0" strokeWidth={1.9} aria-hidden />
+                      <span className="truncate">{item.label}</span>
+                    </NavLink>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 function SidebarLink({
@@ -449,7 +525,6 @@ export function AppShell({ children }: { children?: ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [sidebarExpanded, setSidebarExpanded] = useState(readSidebarExpanded);
   const [screenLocked, setScreenLocked] = useState(false);
   const [lockPw, setLockPw] = useState("");
   const [lockErr, setLockErr] = useState("");
@@ -468,12 +543,8 @@ export function AppShell({ children }: { children?: ReactNode }) {
   } | null>(null);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(SIDEBAR_STORAGE_KEY, sidebarExpanded ? "1" : "0");
-    } catch {
-      /* modo privado */
-    }
-  }, [sidebarExpanded]);
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" as ScrollBehavior });
+  }, [location.pathname]);
 
   useEffect(() => {
     if (!token) {
@@ -614,23 +685,6 @@ export function AppShell({ children }: { children?: ReactNode }) {
 
   const hasSaleToolbar = Boolean(saleDoc && saleToolbarSlot && !hideChromeForPrint);
 
-  /**
-   * Franja de acciones en móvil (en escritorio se integra dentro de la única barra superior).
-   */
-  const saleToolbarStripMobile = hasSaleToolbar ? (
-    <div className="pf-ribbon-shell md:hidden print:hidden">
-      <div className="overflow-x-auto overscroll-x-contain [scrollbar-width:none]">
-        <div
-          className="pf-document-toolbar-actions flex min-h-11 flex-row items-center gap-1 px-1.5 py-1"
-          role="toolbar"
-          aria-label="Acciones del documento de venta"
-        >
-          {saleToolbarSlot}
-        </div>
-      </div>
-    </div>
-  ) : null;
-
   const showOpenDocChips =
     saleDocTabs.length > 1 ||
     (saleDocTabs.length === 1 && !onSaleDoc) ||
@@ -678,59 +732,18 @@ export function AppShell({ children }: { children?: ReactNode }) {
 
   return (
     <SaleDocumentToolbarSetterContext.Provider value={setSaleToolbarSlot}>
-      <div className={`relative isolate flex min-h-screen min-h-dvh${hideChromeForPrint ? " print:bg-white" : ""}`}>
+      <div className={`relative isolate flex min-h-screen min-h-dvh flex-col${hideChromeForPrint ? " print:bg-white" : ""}`}>
         {hideChromeForPrint ? null : <AppAmbient className="print:hidden" />}
-        {/* Barra lateral (escritorio) */}
-        <aside
-          className={`pf-sidebar-shell fixed inset-y-0 left-0 z-30 hidden h-dvh shrink-0 flex-col md:flex print:hidden ${
-            sidebarExpanded ? "w-60" : "w-16"
-          }`}
-        >
-          <div className={`flex h-12 shrink-0 items-center border-b border-[color:var(--pf-sidebar-border)] ${sidebarExpanded ? "px-3" : "justify-center px-2"}`}>
-            <NavLink
-              to="/"
-              className="flex min-w-0 items-center rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-pf-primary focus-visible:ring-offset-2"
-              aria-label="Ir al inicio"
-            >
-              {sidebarExpanded ? <BrandLockup size={28} /> : <BrandLogo size={26} />}
-            </NavLink>
-          </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-3 [scrollbar-width:thin]">
-            <SidebarNav expanded={sidebarExpanded} salesWorkflow={salesWorkflow} onSaleDoc={onSaleDoc} onNewSale={openNewSale} />
-          </div>
-
-          <div className="shrink-0 border-t border-[color:var(--pf-sidebar-border)] p-2">
-            <button
-              type="button"
-              onClick={() => setSidebarExpanded((v) => !v)}
-              aria-label={sidebarExpanded ? "Contraer menú" : "Expandir menú"}
-              title={sidebarExpanded ? "Contraer menú" : "Expandir menú"}
-              className={`pf-sidebar-item-idle flex min-h-9 w-full items-center gap-2.5 rounded-lg text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] ${
-                sidebarExpanded ? "px-3" : "justify-center px-2"
-              }`}
-            >
-              {sidebarExpanded ? (
-                <>
-                  <ChevronsLeft className="h-[18px] w-[18px] shrink-0" strokeWidth={1.9} aria-hidden />
-                  <span>Contraer</span>
-                </>
-              ) : (
-                <ChevronsRight className="h-[18px] w-[18px] shrink-0" strokeWidth={1.9} aria-hidden />
-              )}
-            </button>
-          </div>
-        </aside>
-
-        <div className={`relative z-10 flex min-w-0 flex-1 flex-col ${sidebarExpanded ? "md:ml-60" : "md:ml-16"}`}>
-          {/* Cabecera compacta */}
+        <div className="relative z-10 flex min-w-0 flex-1 flex-col">
+          {/* Barra superior única de navegación */}
           <header
             className={`pf-app-shell-header sticky top-0 z-20 print:hidden${hideChromeForPrint ? " print:hidden" : ""}`}
           >
-            <div className="flex h-14 items-center gap-2 px-3 md:h-14 md:gap-3 md:px-4">
+            <div className="mx-auto flex h-14 max-w-[90rem] items-center gap-2 px-3 md:gap-3 md:px-5">
               <button
                 type="button"
-                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-pf-border text-pf-text-secondary transition-colors hover:bg-pf-surface md:hidden"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-pf-control-border text-pf-text transition-colors hover:bg-pf-surface md:hidden"
                 onClick={() => setMenuOpen(true)}
                 aria-expanded={menuOpen}
                 aria-controls="mobile-navigation"
@@ -739,43 +752,74 @@ export function AppShell({ children }: { children?: ReactNode }) {
                 <Menu className="h-5 w-5 shrink-0" strokeWidth={1.9} aria-hidden />
               </button>
 
-              <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-                <h1 className="min-w-0 shrink-0 truncate text-base font-bold tracking-tight text-pf-text">{title}</h1>
+              <NavLink
+                to="/"
+                className="flex shrink-0 items-center rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-pf-primary focus-visible:ring-offset-2"
+                aria-label="Ir al inicio"
+              >
+                <BrandLockup size={26} />
+              </NavLink>
+
+              <span className="truncate text-sm font-bold text-pf-text md:hidden">{title}</span>
+
+              <nav className="hidden min-w-0 flex-1 items-center gap-1 md:flex" aria-label="Navegación principal">
+                <button
+                  type="button"
+                  onClick={openNewSale}
+                  aria-current={onSaleDoc ? "page" : undefined}
+                  className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] ${
+                    onSaleDoc
+                      ? "bg-pf-primary-soft text-[color:var(--pf-sidebar-active-ink)] shadow-[inset_0_0_0_1px_var(--pf-primary-mid)]"
+                      : "bg-pf-primary text-[color:var(--pf-primary-foreground)] hover:bg-pf-primary-hover"
+                  }`}
+                >
+                  <PlusCircle className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                  <span>Vender</span>
+                </button>
+
+                {PRIMARY_ITEMS.filter((item) => canSeeNavItem(user, item)).map((item) => (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.end ?? false}
+                    className={({ isActive }) =>
+                      `inline-flex min-h-9 shrink-0 items-center rounded-lg px-2.5 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] ${
+                        isActive
+                          ? "bg-pf-primary-soft text-[color:var(--pf-sidebar-active-ink)]"
+                          : "text-pf-text-secondary hover:bg-pf-surface hover:text-pf-text"
+                      }`
+                    }
+                  >
+                    {item.label}
+                  </NavLink>
+                ))}
+
+                <MoreNavMenu salesWorkflow={salesWorkflow} />
+
                 {openDocChips ? (
-                  <div className="hidden min-w-0 shrink-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] md:flex">
+                  <div className="ml-2 flex min-w-0 items-center gap-1.5 overflow-x-auto border-l border-pf-border pl-2 [scrollbar-width:none]">
                     {openDocChips}
                   </div>
                 ) : null}
-                {hasSaleToolbar ? (
-                  <div
-                    className="hidden min-w-0 flex-1 items-center gap-1 overflow-x-auto border-l border-pf-border pl-2 [scrollbar-width:none] md:flex"
-                    role="toolbar"
-                    aria-label="Acciones del documento"
-                  >
-                    {saleToolbarSlot}
-                  </div>
-                ) : null}
-              </div>
+              </nav>
 
-              <div className="flex shrink-0 items-center gap-2">
-                {!hasSaleToolbar ? (
-                  <div
-                    className="hidden items-center gap-1.5 text-xs font-medium text-pf-text-tertiary lg:flex"
-                    title={`${organization?.name ?? ""} · ${branch?.name ?? "Sucursal local"} / ${device?.name ?? "Dispositivo local"}`}
-                  >
-                    <Building2 className="h-3.5 w-3.5 shrink-0 text-pf-muted" strokeWidth={1.9} aria-hidden />
-                    <span className="max-w-[150px] truncate">{organization?.name}</span>
-                    <span className="text-pf-border-strong" aria-hidden>
-                      ·
-                    </span>
-                    <span className="max-w-[110px] truncate">
-                      {branch?.code ?? "LOCAL"}/{device?.code ?? "CAJA"}
-                    </span>
-                  </div>
-                ) : null}
-                {syncLabel && !hasSaleToolbar ? (
+              <div className="ml-auto flex shrink-0 items-center gap-2">
+                <div
+                  className="hidden items-center gap-1.5 text-xs font-medium text-pf-text-tertiary xl:flex"
+                  title={`${organization?.name ?? ""} · ${branch?.name ?? "Sucursal local"} / ${device?.name ?? "Dispositivo local"}`}
+                >
+                  <Building2 className="h-3.5 w-3.5 shrink-0 text-pf-muted" strokeWidth={1.9} aria-hidden />
+                  <span className="max-w-[150px] truncate">{organization?.name}</span>
+                  <span className="text-pf-border-strong" aria-hidden>
+                    ·
+                  </span>
+                  <span className="max-w-[100px] truncate">
+                    {branch?.code ?? "LOCAL"}/{device?.code ?? "CAJA"}
+                  </span>
+                </div>
+                {syncLabel ? (
                   <span
-                    className={`hidden items-center gap-1.5 text-xs font-semibold xl:inline-flex ${syncInk}`}
+                    className={`hidden items-center gap-1.5 text-xs font-semibold 2xl:inline-flex ${syncInk}`}
                     title={`Estado de sincronización: ${syncLabel}`}
                   >
                     <Cloud className="h-3.5 w-3.5 shrink-0" strokeWidth={1.9} aria-hidden />
@@ -793,16 +837,28 @@ export function AppShell({ children }: { children?: ReactNode }) {
               </div>
             ) : null}
 
-            {saleToolbarStripMobile}
+            {hasSaleToolbar ? (
+              <div className="border-t border-pf-border bg-pf-surface-soft/90 print:hidden">
+                <div className="mx-auto max-w-[90rem] overflow-x-auto overscroll-x-contain [scrollbar-width:none]">
+                  <div
+                    className="pf-document-toolbar-actions flex min-h-11 flex-row items-center gap-1.5 px-3 py-1 md:px-5"
+                    role="toolbar"
+                    aria-label="Acciones del documento"
+                  >
+                    {saleToolbarSlot}
+                  </div>
+                </div>
+              </div>
+            ) : null}
           </header>
 
           <main
-            className={`min-w-0 flex-1 py-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:py-6 md:pb-8 ${
+            className={`mx-auto w-full max-w-[90rem] min-w-0 flex-1 py-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:py-5 md:pb-8 ${
               hideChromeForPrint
                 ? "px-4 md:px-6 print:bg-white print:p-4 md:print:px-8"
                 : saleDocWideLayout
-                  ? "px-2 sm:px-3 md:px-4 lg:px-5"
-                  : "px-4 md:px-6"
+                  ? "px-2 sm:px-3 md:px-5"
+                  : "px-3 sm:px-4 md:px-5"
             }`}
           >
             {children ?? <Outlet />}
