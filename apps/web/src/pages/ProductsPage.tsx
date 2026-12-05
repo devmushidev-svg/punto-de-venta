@@ -466,8 +466,8 @@ export function ProductsPage() {
             </label>
             <Input
               id="products-search"
-              placeholder="Nombre, SKU o código… (↓ ↑ y Enter para abrir)"
-              title="Separe con coma para buscar cualquiera de los términos (ej. café, 200g)"
+              placeholder="Nombre, SKU o código…"
+              title="Separe con coma para buscar cualquiera de los términos; use ↓ ↑ y Enter para abrir"
               value={q}
               onChange={(e) => {
                 setQ(e.target.value);

@@ -375,7 +375,8 @@ export function SalesPage() {
                   if (targetId) openSale(targetId);
                 }
               }}
-              placeholder="Cliente, RTN o N° de factura… (↓ ↑ y Enter para abrir)"
+              placeholder="Cliente, RTN o N° de factura…"
+              title="Escriba para buscar; use ↓ ↑ y Enter para abrir"
               autoComplete="off"
               autoFocus
             />

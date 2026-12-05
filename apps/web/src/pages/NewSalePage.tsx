@@ -1961,14 +1961,14 @@ export function NewSalePage() {
         {admin && cashSessions.length > 0 ? (
           <>
             <ToolbarSeparator />
-            <label className="flex h-9 shrink-0 items-center gap-1 rounded-lg border border-pf-control-border bg-pf-surface-elevated px-2 text-xs font-semibold text-pf-text" title="Caja que registrará los movimientos de esta venta">
+            <label className="flex h-9 max-w-[9.25rem] shrink-0 items-center gap-1 overflow-hidden rounded-lg border border-pf-control-border bg-pf-surface-elevated px-2 text-xs font-semibold text-pf-text sm:max-w-[14rem]" title="Caja que registrará los movimientos de esta venta">
               <WalletCards className="h-4 w-4 shrink-0 text-pf-primary-hover" strokeWidth={2} aria-hidden />
               <span className="hidden 2xl:inline">Caja</span>
               <Select
                 aria-label="Caja para registrar la venta"
                 value={cashSessionId}
                 onChange={(e) => setCashSessionId(e.target.value)}
-                className="!h-8 !min-h-8 !py-0 !pl-1 !pr-6 max-w-[7.5rem] whitespace-nowrap border-0 bg-transparent text-xs leading-8 shadow-none focus:ring-0 sm:max-w-[12rem]"
+                className="!h-8 !min-h-8 min-w-0 flex-1 truncate !py-0 !pl-1 !pr-5 whitespace-nowrap border-0 bg-transparent text-xs leading-8 shadow-none focus:ring-0"
               >
                 {cashSessions.map((session) => (
                   <option key={session.id} value={session.id}>
