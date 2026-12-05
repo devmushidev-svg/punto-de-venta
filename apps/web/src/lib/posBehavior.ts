@@ -24,7 +24,7 @@ export const DEFAULT_POS_BEHAVIOR: PosBehavior = {
   barcodeAddsLineDirectly: true,
   barcodeFocusAfterAdd: "quickAdd",
   allowedSaleTerms: [...SALE_TERMS_VALUES],
-  immediateSaleDocument: "ticket",
+  immediateSaleDocument: "none",
   showStockWhileSelling: true,
   roundTotals: false,
   retainInventoryOnSaleEdit: false,
@@ -48,7 +48,7 @@ export function parsePosBehavior(v: unknown): PosBehavior {
   const immediateSaleDocument =
     o.immediateSaleDocument === "none" || o.immediateSaleDocument === "ticket" || o.immediateSaleDocument === "comprobante"
       ? o.immediateSaleDocument
-      : "comprobante";
+      : "none";
   const allowedSaleTerms = [...new Set(["CONTADO", ...configuredSaleTerms])];
   const defaultTaxPercent = typeof o.defaultTaxPercent === "number" && Number.isFinite(o.defaultTaxPercent)
     ? Math.min(100, Math.max(0, o.defaultTaxPercent))

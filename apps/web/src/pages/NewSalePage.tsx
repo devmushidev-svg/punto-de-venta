@@ -364,6 +364,13 @@ export function NewSalePage() {
   );
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [headerDetailsOpen, setHeaderDetailsOpen] = useState(false);
+  const [lastSavedSale, setLastSavedSale] = useState<{
+    id: string;
+    invoiceNumber: string;
+    total: number;
+    cashReceived?: number;
+    cashChange?: number;
+  } | null>(null);
   const [checkoutAmountReceived, setCheckoutAmountReceived] = useState("");
   const [checkoutOpts, setCheckoutOpts] = useState<SaveSaleOptions>({
     destination: "ticket",
@@ -1577,6 +1584,13 @@ export function NewSalePage() {
           showToast("Factura guardada correctamente", "success");
           navigate(`/ventas/${sale.id}/comprobante`);
         } else if (opts?.autoPrintTicket) {
+          setLastSavedSale({
+            id: sale.id,
+            invoiceNumber: sale.invoiceNumber ?? sale.id.slice(0, 8),
+            total: sale.total,
+            cashReceived: opts?.cashReceived,
+            cashChange: opts?.cashChange,
+          });
           showToast(
             "Factura guardada. Aparecerá el cuadro de impresión (siga en esta pantalla).",
             "print",
@@ -1594,7 +1608,15 @@ export function NewSalePage() {
                 : undefined,
           });
         } else {
+          setLastSavedSale({
+            id: sale.id,
+            invoiceNumber: sale.invoiceNumber ?? sale.id.slice(0, 8),
+            total: sale.total,
+            cashReceived: opts?.cashReceived,
+            cashChange: opts?.cashChange,
+          });
           showToast("Factura guardada correctamente", "success");
+          window.setTimeout(() => getQuickAddInput()?.focus({ preventScroll: true }), 60);
         }
 
         if (!isEditMode) {
@@ -2106,6 +2128,62 @@ export function NewSalePage() {
       ) : null}
       {cashRequiredLoading || cashRequiredBlocked ? null : (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-0">
+        {lastSavedSale && lines.length === 0 ? (
+          <div
+            role="status"
+            className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-pf-success/40 bg-pf-success-soft px-3 py-2 text-sm text-pf-text"
+          >
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-pf-success">
+                <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={2.2} aria-hidden />
+                Venta {lastSavedSale.invoiceNumber} guardada
+              </span>
+              <span className="tabular-nums font-medium text-pf-text-secondary">
+                Total {formatMoney(sym, lastSavedSale.total)}
+              </span>
+              {typeof lastSavedSale.cashChange === "number" && lastSavedSale.cashChange > 0 ? (
+                <span className="rounded-md bg-white px-2 py-0.5 font-bold tabular-nums text-pf-success">
+                  Cambio {formatMoney(sym, lastSavedSale.cashChange)}
+                </span>
+              ) : null}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Button
+                type="button"
+                variant="secondary"
+                className="!min-h-8 px-2.5 py-1 text-xs"
+                onClick={() => printSaleTicketInHiddenFrame(lastSavedSale.id)}
+              >
+                <Printer className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
+                Imprimir
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                className="!min-h-8 px-2.5 py-1 text-xs"
+                onClick={() =>
+                  navigate(`/ventas/${lastSavedSale.id}/ticket`, {
+                    state:
+                      typeof lastSavedSale.cashReceived === "number"
+                        ? { cashReceived: lastSavedSale.cashReceived, cashChange: lastSavedSale.cashChange ?? 0 }
+                        : undefined,
+                  })
+                }
+              >
+                <FileText className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
+                Ver ticket
+              </Button>
+              <button
+                type="button"
+                onClick={() => setLastSavedSale(null)}
+                aria-label="Cerrar aviso de última venta"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-pf-text-secondary hover:bg-white/70"
+              >
+                <X className="h-4 w-4" strokeWidth={2} aria-hidden />
+              </button>
+            </div>
+          </div>
+        ) : null}
         <div className="pf-sale-grid-shell">
           <div className="pf-sale-doc-header">
             <div className="w-full min-w-0 rounded-lg border border-pf-border bg-white p-2 shadow-sm">
