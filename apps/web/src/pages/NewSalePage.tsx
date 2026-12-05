@@ -42,14 +42,18 @@ import { useSaleDocumentToolbarSetter } from "../layouts/SaleDocumentToolbarCont
 import { CustomerModal } from "../components/CustomerModal";
 import { NewProductModal } from "../components/NewProductModal";
 import { Button, Field, Input, Modal, Select } from "../components/ui";
-import { ToolbarMenu } from "../components/DocumentToolbar";
 import { formatMoney } from "../lib/format";
 import { printSaleTicketInHiddenFrame } from "../lib/ticketPrint";
 import {
   PF_PRODUCT_PICK_CHANNEL,
   PF_PRODUCT_PICK_TYPE,
 } from "../lib/saleProductPick";
-import { isCreditSaleTerm, SALE_TERMS_OPTIONS } from "../lib/saleTerms";
+import {
+  isCreditSaleTerm,
+  isNonCashImmediateSaleTerm,
+  nonCashCheckoutCopy,
+  SALE_TERMS_OPTIONS,
+} from "../lib/saleTerms";
 import { defaultQtyForNewLine, tracksStock } from "../lib/saleLineHelpers";
 import {
   DEFAULT_POS_BEHAVIOR,
@@ -433,13 +437,26 @@ export function NewSalePage() {
     setCashSessionChecked(false);
     setCashSessionError("");
     try {
-      const sessions = await loadSaleCashSessions(token, user);
+      let sessions: CashSessionOption[];
+      try {
+        sessions = await loadSaleCashSessions(token, user);
+      } catch (firstError) {
+        const isTransient = !(firstError instanceof ApiError) || firstError.status >= 500;
+        if (!isTransient) throw firstError;
+        await new Promise((resolve) => window.setTimeout(resolve, 700));
+        sessions = await loadSaleCashSessions(token, user);
+      }
       setCashSessions(sessions);
       setCashSessionId((current) => sessions.some((s) => s.id === current) ? current : sessions[0]?.id ?? "");
       setCashSessionOpen(sessions.length > 0);
     } catch (error) {
       setCashSessionOpen(false);
-      setCashSessionError(error instanceof Error ? error.message : "Error de conexion");
+      const msg = error instanceof Error ? error.message : "";
+      setCashSessionError(
+        !msg || /internal server error/i.test(msg)
+          ? "No se pudo conectar con la caja en este momento. Intente de nuevo."
+          : msg,
+      );
     } finally {
       setCashSessionChecked(true);
     }
@@ -599,11 +616,12 @@ export function NewSalePage() {
             discountPercent: l.discountPercent ?? 0,
           })),
         );
+        setLoadingSale(false);
       })
-      .catch((e) =>
-        setErr(e instanceof Error ? e.message : "No se pudo cargar la venta"),
-      )
-      .finally(() => setLoadingSale(false));
+      .catch((e) => {
+        setErr(e instanceof Error ? e.message : "No se pudo cargar la venta");
+        setLoadingSale(false);
+      });
   }, [token, isEditMode, editSaleId, user?.displayName, user?.username]);
 
   useEffect(() => {
@@ -764,25 +782,6 @@ export function NewSalePage() {
       ),
     );
   }, [rememberProduct]);
-
-  const startEditProductFlow = useCallback(() => {
-    if (!canEditProducts || lines.length === 0) return;
-    const sel =
-      selectedLineIndex !== null &&
-      selectedLineIndex >= 0 &&
-      selectedLineIndex < lines.length
-        ? selectedLineIndex
-        : null;
-    if (sel !== null) {
-      setCatalogModal({ kind: "edit", productId: lines[sel].productId });
-      return;
-    }
-    if (lines.length === 1) {
-      setCatalogModal({ kind: "edit", productId: lines[0].productId });
-      return;
-    }
-    setPickLineForEditOpen(true);
-  }, [canEditProducts, lines, selectedLineIndex]);
 
   const openProductEditorFromLine = useCallback(
     (lineIndex: number) => {
@@ -1562,8 +1561,18 @@ export function NewSalePage() {
         if (isEditMode) {
           setAuthorizedEdit(null);
           setEditPassword("");
-          showToast("Factura actualizada correctamente", "success");
-          navigate("/ventas");
+          if (opts?.destination === "comprobante") {
+            showToast("Factura actualizada correctamente", "success");
+            navigate(`/ventas/${sale.id}/comprobante`);
+          } else {
+            if (opts?.autoPrintTicket) {
+              printSaleTicketInHiddenFrame(sale.id);
+              showToast("Factura actualizada. Aparecerá el cuadro de impresión.", "print");
+            } else {
+              showToast("Factura actualizada correctamente", "success");
+            }
+            navigate("/ventas");
+          }
         } else if (offline) {
           showToast(
             "Sin conexión: venta guardada y se enviará al reconectar.",
@@ -1717,8 +1726,12 @@ export function NewSalePage() {
       );
       setCheckoutOpen(true);
       setTimeout(() => {
-        checkoutAmountInputRef.current?.focus();
-        checkoutAmountInputRef.current?.select();
+        if (isNonCashImmediateSaleTerm(terms)) {
+          (document.getElementById("checkout-confirm-btn") as HTMLButtonElement | null)?.focus();
+        } else {
+          checkoutAmountInputRef.current?.focus();
+          checkoutAmountInputRef.current?.select();
+        }
       }, 80);
     },
     [
@@ -1738,7 +1751,8 @@ export function NewSalePage() {
   );
 
   const confirmCheckout = useCallback(() => {
-    const received = terms === "TARJETA" ? totals.total : Number(checkoutAmountReceived);
+    const nonCash = isNonCashImmediateSaleTerm(terms);
+    const received = nonCash ? totals.total : Number(checkoutAmountReceived);
     if (!Number.isFinite(received) || received < 0) {
       setErr("Ingrese una cantidad recibida válida.");
       return;
@@ -1752,8 +1766,8 @@ export function NewSalePage() {
     setCheckoutOpen(false);
     void saveSale({
       ...checkoutOpts,
-      cashReceived: terms === "TARJETA" ? undefined : received,
-      cashChange: terms === "TARJETA" ? undefined : Math.max(0, received - totals.total),
+      cashReceived: nonCash ? undefined : received,
+      cashChange: nonCash ? undefined : Math.max(0, received - totals.total),
     });
   }, [checkoutAmountReceived, checkoutOpts, saveSale, sym, terms, totals.total]);
 
@@ -1846,7 +1860,7 @@ export function NewSalePage() {
       if (commandKey && e.key === "Enter") {
         if (busy || loadingSale || lines.length === 0) return;
         if (isCreditSaleTerm(terms) && !customerId.trim()) return;
-        openCheckout({ destination: "ticket", autoPrintTicket: e.shiftKey });
+        openCheckout({ destination: "ticket", autoPrintTicket: !e.shiftKey });
         return;
       }
 
@@ -1919,99 +1933,6 @@ export function NewSalePage() {
         minute: "2-digit",
       }),
     [documentSaleDate],
-  );
-
-  const saleMoreMenuItems = useMemo(
-    () => [
-      {
-        icon: FileText,
-        label: "Factura tamaño carta",
-        onClick: () => openCheckout({ destination: "comprobante" }),
-        disabled: busy || !canSubmitSaleLines || loadingSale || cashRequiredBlocked || cashRequiredLoading,
-      },
-      ...(!hasPriceOverride && !isEditMode
-        ? [
-            priceAuth
-              ? {
-                  icon: LockKeyholeOpen,
-                  label: "Bloquear precio autorizado",
-                  onClick: () => setPriceAuth(null),
-                }
-              : {
-                  icon: LockKeyhole,
-                  label: "Autorizar precio o descuento",
-                  onClick: () => setPriceAuthOpen(true),
-                },
-          ]
-        : []),
-      {
-        icon: Search,
-        label: "Buscar productos",
-        shortcut: "F4",
-        onClick: openProductSearchModal,
-        disabled: cashRequiredBlocked || cashRequiredLoading,
-      },
-      {
-        icon: UserPlus,
-        label: "Nuevo cliente",
-        shortcut: "F6",
-        onClick: () => setCustomerCatalogModal({ kind: "new" }),
-      },
-      {
-        icon: Pencil,
-        label: "Editar cliente",
-        onClick: startEditCustomerFlow,
-        disabled: !customerId.trim(),
-      },
-      {
-        icon: Plus,
-        label: "Nuevo producto",
-        shortcut: "F3",
-        onClick: () => canEditProducts && setCatalogModal({ kind: "new" }),
-        disabled: !canEditProducts,
-      },
-      {
-        icon: Pencil,
-        label: "Editar producto de la venta",
-        onClick: startEditProductFlow,
-        disabled: !canEditProducts || lines.length === 0,
-      },
-      {
-        icon: X,
-        label: "Eliminar fila",
-        shortcut: "F10",
-        onClick: deleteSelectedOrLastRow,
-        disabled: lines.length === 0 || cashRequiredBlocked || cashRequiredLoading,
-        danger: true,
-      },
-      {
-        icon: Eraser,
-        label: "Vaciar venta",
-        shortcut: "F11",
-        onClick: clearLines,
-        disabled: lines.length === 0,
-        danger: true,
-      },
-    ],
-    [
-      busy,
-      canEditProducts,
-      canSubmitSaleLines,
-      cashRequiredBlocked,
-      cashRequiredLoading,
-      clearLines,
-      customerId,
-      deleteSelectedOrLastRow,
-      hasPriceOverride,
-      isEditMode,
-      lines.length,
-      loadingSale,
-      openCheckout,
-      openProductSearchModal,
-      priceAuth,
-      startEditCustomerFlow,
-      startEditProductFlow,
-    ],
   );
 
   useLayoutEffect(() => {
@@ -2335,6 +2256,19 @@ export function NewSalePage() {
                     F4
                   </kbd>
                 </Button>
+                {canEditProducts ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="min-h-[46px] shrink-0 px-3"
+                    onClick={() => setCatalogModal({ kind: "new" })}
+                    title="Crear producto nuevo (F3)"
+                    aria-label="Crear producto nuevo"
+                  >
+                    <Plus className="h-4 w-4 shrink-0" strokeWidth={2.2} aria-hidden />
+                    <span className="hidden md:inline">Nuevo</span>
+                  </Button>
+                ) : null}
               </div>
 
               {quickAddErr ? (
@@ -2504,7 +2438,7 @@ export function NewSalePage() {
                           <th className="w-24 px-3 py-3 text-right">Desc. %</th>
                         ) : null}
                         <th className="w-32 px-4 py-3 text-right">Total</th>
-                        <th className="w-12 px-2 py-3" />
+                        <th className={canEditProducts ? "w-20 px-2 py-3" : "w-12 px-2 py-3"} />
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-pf-border-soft">
@@ -2645,18 +2579,34 @@ export function NewSalePage() {
                               onClick={(e) => e.stopPropagation()}
                               onDoubleClick={(e) => e.stopPropagation()}
                             >
-                              <button
-                                type="button"
-                                className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-pf-text-tertiary transition hover:bg-pf-danger-soft hover:text-pf-danger"
-                                aria-label={`Quitar ${l.product.name}`}
-                                title={`Quitar ${l.product.name}`}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  removeLine(i);
-                                }}
-                              >
-                                <X className="h-4 w-4" strokeWidth={2.2} aria-hidden />
-                              </button>
+                              <div className="inline-flex items-center justify-end gap-0.5">
+                                {canEditProducts ? (
+                                  <button
+                                    type="button"
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-pf-text-tertiary transition hover:bg-pf-surface hover:text-pf-text"
+                                    aria-label={`Editar ${l.product.name}`}
+                                    title={`Editar ${l.product.name}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openProductEditorFromLine(i);
+                                    }}
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
+                                  </button>
+                                ) : null}
+                                <button
+                                  type="button"
+                                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-pf-text-tertiary transition hover:bg-pf-danger-soft hover:text-pf-danger"
+                                  aria-label={`Quitar ${l.product.name}`}
+                                  title={`Quitar ${l.product.name}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    removeLine(i);
+                                  }}
+                                >
+                                  <X className="h-4 w-4" strokeWidth={2.2} aria-hidden />
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         );
@@ -2692,11 +2642,33 @@ export function NewSalePage() {
           >
             {/* Cliente */}
             <div>
-              <div className="mb-1.5 flex items-center justify-between">
+              <div className="mb-1.5 flex items-center justify-between gap-2">
                 <span className="text-xs font-bold uppercase tracking-wide text-pf-text-tertiary">Cliente</span>
-                <kbd className="rounded border border-pf-border bg-pf-surface px-1.5 py-0.5 font-sans text-[11px] font-semibold text-pf-text-tertiary">
-                  F2
-                </kbd>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setCustomerCatalogModal({ kind: "new" })}
+                    title="Crear cliente nuevo (F6)"
+                    className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-semibold text-pf-text-secondary transition hover:bg-pf-surface hover:text-pf-text"
+                  >
+                    <UserPlus className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
+                    <span>Nuevo</span>
+                  </button>
+                  {customerId.trim() ? (
+                    <button
+                      type="button"
+                      onClick={startEditCustomerFlow}
+                      title="Editar datos del cliente seleccionado"
+                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-semibold text-pf-text-secondary transition hover:bg-pf-surface hover:text-pf-text"
+                    >
+                      <Pencil className="h-3 w-3" strokeWidth={2} aria-hidden />
+                      <span>Editar</span>
+                    </button>
+                  ) : null}
+                  <kbd className="rounded border border-pf-border bg-pf-surface px-1.5 py-0.5 font-sans text-[11px] font-semibold text-pf-text-tertiary">
+                    F2
+                  </kbd>
+                </div>
               </div>
               <button
                 type="button"
@@ -2721,56 +2693,68 @@ export function NewSalePage() {
               </button>
             </div>
 
-            {/* Condición de pago: segmented control limpio */}
+            {/* Condición / forma de pago: 4 principales (2×2) + secundarias habilitadas */}
             <div>
               <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-pf-text-tertiary">
                 Forma de pago
               </span>
               {(() => {
-                const cashOpt = allowedSaleTermOptions.find((o) => o.value === "CONTADO" || o.value === "EFECTIVO");
-                const cardOpt = allowedSaleTermOptions.find((o) => o.value === "TARJETA");
+                const primaryValues = ["CONTADO", "TARJETA", "TRANSFERENCIA"] as const;
+                const primaryOpts = primaryValues
+                  .map((val) => allowedSaleTermOptions.find((o) => o.value === val))
+                  .filter((o): o is (typeof allowedSaleTermOptions)[number] => Boolean(o));
                 const creditOpts = allowedSaleTermOptions.filter((o) => isCreditSaleTerm(o.value));
+                const extraOpts = allowedSaleTermOptions.filter(
+                  (o) =>
+                    !isCreditSaleTerm(o.value) &&
+                    !(primaryValues as readonly string[]).includes(o.value),
+                );
                 const inCredit = isCreditSaleTerm(terms);
+                const primaryCount = primaryOpts.length + (creditOpts.length > 0 ? 1 : 0);
+                const primaryGridClass =
+                  primaryCount >= 4
+                    ? "grid-cols-2"
+                    : primaryCount === 3
+                      ? "grid-cols-3"
+                      : primaryCount === 2
+                        ? "grid-cols-2"
+                        : "grid-cols-1";
+                const extraGridClass =
+                  extraOpts.length >= 3
+                    ? "grid-cols-3"
+                    : extraOpts.length === 2
+                      ? "grid-cols-2"
+                      : "grid-cols-1";
                 return (
                   <div className="space-y-2">
-                    <div className="grid grid-cols-3 gap-1 rounded-xl border border-pf-border bg-pf-surface p-1">
-                      {cashOpt ? (
-                        <button
-                          ref={saleTermsRef}
-                          type="button"
-                          onClick={() => setTerms(cashOpt.value)}
-                          aria-pressed={!inCredit && terms !== "TARJETA"}
-                          className={`min-h-9 rounded-lg px-2 text-xs font-bold transition ${
-                            !inCredit && terms !== "TARJETA"
-                              ? "bg-white text-pf-primary-hover shadow-xs ring-1 ring-pf-border"
-                              : "text-pf-text-secondary hover:text-pf-text"
-                          }`}
-                        >
-                          Contado
-                        </button>
-                      ) : null}
-                      {cardOpt ? (
-                        <button
-                          type="button"
-                          onClick={() => setTerms(cardOpt.value)}
-                          aria-pressed={terms === "TARJETA"}
-                          className={`min-h-9 rounded-lg px-2 text-xs font-bold transition ${
-                            terms === "TARJETA"
-                              ? "bg-white text-pf-primary-hover shadow-xs ring-1 ring-pf-border"
-                              : "text-pf-text-secondary hover:text-pf-text"
-                          }`}
-                        >
-                          Tarjeta
-                        </button>
-                      ) : null}
+                    <div className={`grid ${primaryGridClass} gap-1 rounded-xl border border-pf-border bg-pf-surface p-1`}>
+                      {primaryOpts.map((opt, idx) => {
+                        const active = !inCredit && terms === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            ref={idx === 0 ? saleTermsRef : undefined}
+                            type="button"
+                            onClick={() => setTerms(opt.value)}
+                            aria-pressed={active}
+                            className={`min-h-9 rounded-lg px-2.5 text-xs font-bold transition ${
+                              active
+                                ? "bg-white text-pf-primary-hover shadow-xs ring-1 ring-pf-primary/30"
+                                : "text-pf-text-secondary hover:text-pf-text"
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
                       {creditOpts.length > 0 ? (
                         <button
                           type="button"
                           onClick={() => setTerms(inCredit ? terms : creditOpts[0].value)}
                           aria-pressed={inCredit}
-                          className={`min-h-9 rounded-lg px-2 text-xs font-bold transition ${
+                          className={`min-h-9 rounded-lg px-2.5 text-xs font-bold transition ${
                             inCredit
-                              ? "bg-white text-pf-primary-hover shadow-xs ring-1 ring-pf-border"
+                              ? "bg-white text-pf-primary-hover shadow-xs ring-1 ring-pf-primary/30"
                               : "text-pf-text-secondary hover:text-pf-text"
                           }`}
                         >
@@ -2778,6 +2762,29 @@ export function NewSalePage() {
                         </button>
                       ) : null}
                     </div>
+
+                    {extraOpts.length > 0 ? (
+                      <div className={`grid ${extraGridClass} gap-1.5`}>
+                        {extraOpts.map((opt) => {
+                          const active = !inCredit && terms === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => setTerms(opt.value)}
+                              aria-pressed={active}
+                              className={`min-h-8 rounded-lg border px-2 text-xs font-semibold transition ${
+                                active
+                                  ? "border-pf-primary/45 bg-pf-primary-soft/55 text-pf-primary-hover shadow-xs"
+                                  : "border-pf-border bg-pf-surface-soft text-pf-text-secondary hover:border-pf-border-strong hover:bg-pf-surface hover:text-pf-text"
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : null}
 
                     {inCredit ? (
                       <div className="space-y-1.5">
@@ -3098,39 +3105,73 @@ export function NewSalePage() {
               </div>
             </div>
 
-            {/* Acciones principales */}
+            {!hasPriceOverride && !isEditMode ? (
+              <button
+                type="button"
+                onClick={() => (priceAuth ? setPriceAuth(null) : setPriceAuthOpen(true))}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition ${
+                  priceAuth
+                    ? "border-pf-primary/40 bg-pf-primary-soft/50 text-pf-primary-hover"
+                    : "border-pf-border bg-pf-surface-soft text-pf-text-secondary hover:bg-pf-surface hover:text-pf-text"
+                }`}
+              >
+                {priceAuth ? (
+                  <>
+                    <LockKeyholeOpen className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
+                    Bloquear precio autorizado
+                  </>
+                ) : (
+                  <>
+                    <LockKeyhole className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
+                    Autorizar precio o descuento
+                  </>
+                )}
+              </button>
+            ) : null}
+
+            {/* Acciones principales: Imprimir es la acción principal, Solo guardar y Factura carta debajo */}
             <div className="space-y-2.5">
               <Button
                 type="button"
                 variant="primary"
                 className="min-h-[52px] w-full text-base font-bold"
-                onClick={() => openCheckout({ destination: "ticket" })}
+                onClick={() => openCheckout({ destination: "ticket", autoPrintTicket: true })}
                 disabled={busy || !canSubmitSaleLines || loadingSale || cashRequiredBlocked || cashRequiredLoading}
-                title={isEditMode ? "Guardar cambios (F5 o Ctrl+Enter)" : "Cobrar venta (F5 o Ctrl+Enter)"}
+                title={isEditMode ? "Guardar cambios e imprimir ticket (F8 o Ctrl+Enter)" : "Cobrar e imprimir ticket térmico (F8 o Ctrl+Enter)"}
               >
-                <Save className="h-5 w-5 shrink-0" strokeWidth={2} aria-hidden />
-                <span>{isEditMode ? "Guardar cambios" : "Cobrar venta"}</span>
+                <Printer className="h-5 w-5 shrink-0" strokeWidth={2} aria-hidden />
+                <span>{isEditMode ? "Guardar e imprimir" : "Cobrar e imprimir"}</span>
                 <kbd className="ml-1 rounded border border-current/30 bg-current/10 px-1.5 py-0.5 font-sans text-xs font-semibold">
-                  F5
+                  F8
                 </kbd>
               </Button>
 
-              <div className="flex items-center gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 <Button
                   type="button"
                   variant="secondary"
-                  className="h-10 flex-1 text-sm"
-                  onClick={() => openCheckout({ destination: "ticket", autoPrintTicket: true })}
+                  className="h-10 whitespace-nowrap px-2.5 text-xs font-bold sm:text-sm"
+                  onClick={() => openCheckout({ destination: "ticket" })}
                   disabled={busy || !canSubmitSaleLines || loadingSale || cashRequiredBlocked || cashRequiredLoading}
-                  title="Guardar e imprimir ticket térmico (F8)"
+                  title={isEditMode ? "Guardar cambios sin imprimir (F5)" : "Guardar venta sin imprimir (F5)"}
                 >
-                  <Printer className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-                  <span>Imprimir</span>
+                  <Save className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                  <span>Guardar</span>
                   <kbd className="hidden rounded border border-current/30 px-1 font-sans text-[11px] font-semibold opacity-80 sm:inline">
-                    F8
+                    F5
                   </kbd>
                 </Button>
-                <ToolbarMenu items={saleMoreMenuItems} label="Más" className="!h-10 px-3.5" />
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="h-10 whitespace-nowrap px-2.5 text-xs font-bold sm:text-sm"
+                  onClick={() => openCheckout({ destination: "comprobante" })}
+                  disabled={busy || !canSubmitSaleLines || loadingSale || cashRequiredBlocked || cashRequiredLoading}
+                  title="Guardar y abrir factura tamaño carta"
+                >
+                  <FileText className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                  <span>Factura carta</span>
+                </Button>
               </div>
             </div>
 
@@ -3595,7 +3636,13 @@ export function NewSalePage() {
 
         <Modal
           open={checkoutOpen}
-          title={isCreditSaleTerm(terms) ? "Abono inicial" : terms === "TARJETA" ? "Cobrar con tarjeta" : "Cobrar Factura"}
+          title={
+            isCreditSaleTerm(terms)
+              ? "Abono inicial"
+              : isNonCashImmediateSaleTerm(terms)
+                ? nonCashCheckoutCopy(terms).title
+                : "Cobrar Factura"
+          }
           onClose={() => {
             setCheckoutOpen(false);
             setErr("");
@@ -3604,7 +3651,8 @@ export function NewSalePage() {
         >
           {(() => {
             const creditCheckout = isCreditSaleTerm(terms);
-            const cardCheckout = terms === "TARJETA";
+            const nonCashCheckout = isNonCashImmediateSaleTerm(terms);
+            const nonCashCopy = nonCashCheckoutCopy(terms);
             const total = totals.total;
             const received = Number(checkoutAmountReceived) || 0;
             const cambio = Math.max(0, received - total);
@@ -3622,8 +3670,8 @@ export function NewSalePage() {
                     </span>
                   </div>
 
-                  {cardCheckout ? (
-                    <p className="text-sm text-pf-text-secondary">Confirma cuando la terminal haya aprobado el importe.</p>
+                  {nonCashCheckout ? (
+                    <p className="text-sm text-pf-text-secondary">{nonCashCopy.hint}</p>
                   ) : (
                     <div className="space-y-2.5">
                       <div className="flex items-center justify-between gap-4 rounded-xl border-2 border-pf-primary/50 bg-white px-4 py-3">
@@ -3690,7 +3738,7 @@ export function NewSalePage() {
                     </div>
                   )}
 
-                  {!creditCheckout && !cardCheckout && (
+                  {!creditCheckout && !nonCashCheckout && (
                     <div
                       className={`flex items-center justify-between gap-4 rounded-xl border px-4 py-3 ${
                         cambio > 0
@@ -3709,7 +3757,7 @@ export function NewSalePage() {
                     </div>
                   )}
 
-                  {!cardCheckout && <div
+                  {!nonCashCheckout && <div
                     className={`flex items-center justify-between gap-4 rounded-xl border px-4 py-3 ${
                       saldo > 0
                         ? "border-pf-warning-soft bg-pf-warning-soft"
@@ -3744,6 +3792,7 @@ export function NewSalePage() {
                 ) : null}
 
                 <Button
+                  id="checkout-confirm-btn"
                   type="button"
                   className="w-full min-h-12 gap-3 text-base"
                   onClick={creditCheckout ? confirmCreditCheckout : confirmCheckout}
@@ -3755,7 +3804,7 @@ export function NewSalePage() {
                   />
                   {busy ? "Guardando…" : creditCheckout
                     ? received > 0 ? "Guardar con abono" : "Guardar a crédito"
-                    : cardCheckout ? "Confirmar cobro con tarjeta" : "Cobrar Factura"}
+                    : nonCashCheckout ? nonCashCopy.cta : "Cobrar Factura"}
                 </Button>
 
                 {checkoutOpts.autoPrintTicket && (

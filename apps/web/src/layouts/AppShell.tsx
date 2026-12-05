@@ -21,6 +21,7 @@ import {
   Menu,
   Package,
   PackageSearch,
+  Plus,
   PlusCircle,
   Receipt,
   ScanSearch,
@@ -38,7 +39,7 @@ import {
 } from "lucide-react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth, type UserInfo } from "../auth/AuthContext";
-import { isSaleDocPath, isSaleDocumentPath, isSalesListPath } from "../lib/appUrl";
+import { isSaleDocPath, isSaleDocumentPath } from "../lib/appUrl";
 import { hasPermission, PERMISSION_KEYS, type PermissionKey } from "../lib/permissions";
 import { BrandLockup } from "../components/BrandLogo";
 import { Button } from "../components/ui";
@@ -187,7 +188,96 @@ function pageTitle(pathname: string): string {
   return prefix?.label ?? "MultiPOS";
 }
 
-function MoreNavMenu({ salesWorkflow }: { salesWorkflow: SalesWorkflow }) {
+type WorkspaceTab = {
+  /** Clave estable para deduplicar (ruta base en módulos; ruta completa en /venta?tab=... y /ventas/:id/editar). */
+  key: string;
+  /** Ruta completa para navegar (incluye ?tab=...). */
+  path: string;
+  label: string;
+};
+
+const MAX_WORKSPACE_TABS = 8;
+
+function workspaceTabsStorageKey(orgId?: string, userId?: string): string {
+  return `pf-workspace-tabs:${orgId ?? "local"}:${userId ?? "user"}`;
+}
+
+function tabIconForPath(pathname: string): LucideIcon {
+  if (/^\/ventas\/[^/]+\/editar$/.test(pathname)) return Receipt;
+  if (/^\/ventas\/[^/]+\/(ticket|comprobante)$/.test(pathname)) return Printer;
+  if (pathname === "/venta" || pathname === "/venta/buscar-producto") return Receipt;
+  const exact = ALL_ITEMS.find((i) => i.to === pathname);
+  if (exact) return exact.icon;
+  const prefix = ALL_ITEMS.filter((i) => i.to !== "/" && pathname.startsWith(`${i.to}/`)).sort(
+    (a, b) => b.to.length - a.to.length,
+  )[0];
+  return prefix?.icon ?? FileText;
+}
+
+function resolveTabDescriptor(
+  pathname: string,
+  search: string,
+  existingTabs: WorkspaceTab[],
+): WorkspaceTab | null {
+  if (/^\/ventas\/[^/]+\/comprobante$/.test(pathname)) return null;
+  if (pathname === "/venta") {
+    const fullPath = `${pathname}${search}`;
+    const existing = existingTabs.find((t) => t.key === fullPath);
+    if (existing) return existing;
+    const saleCount = existingTabs.filter((t) => isNewSaleTabPath(t.path)).length;
+    return { key: fullPath, path: fullPath, label: `Venta ${saleCount + 1}` };
+  }
+  if (/^\/ventas\/[^/]+\/editar$/.test(pathname)) {
+    return { key: pathname, path: pathname, label: "Editar venta" };
+  }
+  if (/^\/ventas\/[^/]+\/ticket$/.test(pathname)) {
+    return { key: pathname, path: pathname, label: "Ticket" };
+  }
+  const extra = EXTRA_TITLES.find((e) => e.match.test(pathname));
+  if (extra) {
+    return { key: pathname, path: `${pathname}${search}`, label: extra.title };
+  }
+  const exact = ALL_ITEMS.find((i) => i.to === pathname);
+  if (exact) {
+    return { key: exact.to, path: exact.to, label: exact.label };
+  }
+  const prefix = ALL_ITEMS.filter((i) => i.to !== "/" && pathname.startsWith(`${i.to}/`)).sort(
+    (a, b) => b.to.length - a.to.length,
+  )[0];
+  if (prefix) {
+    return { key: prefix.to, path: pathname, label: prefix.label };
+  }
+  return null;
+}
+
+function readWorkspaceTabs(key: string): WorkspaceTab[] {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (t): t is WorkspaceTab =>
+          Boolean(t) &&
+          typeof t === "object" &&
+          typeof (t as WorkspaceTab).key === "string" &&
+          typeof (t as WorkspaceTab).path === "string" &&
+          typeof (t as WorkspaceTab).label === "string",
+      )
+      .slice(-MAX_WORKSPACE_TABS);
+  } catch {
+    return [];
+  }
+}
+
+function MoreNavMenu({
+  salesWorkflow,
+  openTabKeys,
+}: {
+  salesWorkflow: SalesWorkflow;
+  openTabKeys: Set<string>;
+}) {
   const { user } = useAuth();
   const location = useLocation();
   const [open, setOpen] = useState(false);
@@ -249,6 +339,7 @@ function MoreNavMenu({ salesWorkflow }: { salesWorkflow: SalesWorkflow }) {
               <div className="flex flex-col gap-0.5">
                 {section.items.map((item) => {
                   const Icon = item.icon;
+                  const isOpen = openTabKeys.has(item.to);
                   return (
                     <NavLink
                       key={item.to}
@@ -264,13 +355,23 @@ function MoreNavMenu({ salesWorkflow }: { salesWorkflow: SalesWorkflow }) {
                       }
                     >
                       <Icon className="h-4 w-4 shrink-0" strokeWidth={1.9} aria-hidden />
-                      <span className="truncate">{item.label}</span>
+                      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                      {isOpen ? (
+                        <span
+                          className="h-2 w-2 shrink-0 rounded-full bg-pf-primary"
+                          title="Pestaña abierta arriba"
+                          aria-label="Pestaña abierta"
+                        />
+                      ) : null}
                     </NavLink>
                   );
                 })}
               </div>
             </div>
           ))}
+          <p className="col-span-2 border-t border-pf-border-soft pt-2.5 text-xs text-pf-muted">
+            Cada módulo que abras queda guardado como pestaña en la barra superior hasta que la cierres con ×.
+          </p>
         </div>
       ) : null}
     </div>
@@ -459,49 +560,63 @@ function UserMenu({ onLock, onLogout, buildVersion }: { onLock: () => void; onLo
   );
 }
 
-/** Chip de documento abierto: conserva el acceso a una venta en curso sin ocupar una fila entera. */
-function OpenDocChip({
-  label,
+/** Pestaña unificada de módulo o documento abierto en la franja superior. */
+function WorkspaceTabPill({
+  tab,
   active,
+  canClose,
   onOpen,
   onClose,
 }: {
-  label: string;
+  tab: WorkspaceTab;
   active: boolean;
+  canClose: boolean;
   onOpen: () => void;
   onClose: () => void;
 }) {
+  const pathname = tab.path.split("?")[0];
+  const Icon = tabIconForPath(pathname);
   return (
     <div
-      className={`inline-flex shrink-0 items-center overflow-hidden rounded-lg border text-xs font-semibold ${
+      role="tab"
+      aria-selected={active}
+      className={`group relative inline-flex h-8 shrink-0 items-center rounded-t-lg border border-b-0 text-xs transition-colors ${
         active
-          ? "border-pf-primary bg-pf-primary-soft text-[color:var(--pf-sale-tab-ink)]"
-          : "border-pf-control-border bg-pf-surface-elevated text-pf-text-secondary hover:bg-pf-surface"
+          ? "border-pf-border bg-pf-surface-elevated font-bold text-pf-text shadow-[inset_0_2px_0_0_var(--pf-primary)]"
+          : "border-transparent bg-transparent font-medium text-pf-text-secondary hover:border-pf-border/70 hover:bg-white/65 hover:text-pf-text"
       }`}
     >
-      <button type="button" onClick={onOpen} className="h-8 max-w-[10rem] truncate px-2.5 leading-none">
-        {label}
-      </button>
       <button
         type="button"
-        onClick={onClose}
-        aria-label={`Cerrar ${label}`}
-        className="flex h-8 w-7 items-center justify-center border-l border-current/15 transition-colors hover:bg-[color:var(--pf-surface-muted)]"
+        onClick={onOpen}
+        title={tab.label}
+        className="inline-flex h-full max-w-[11rem] items-center gap-1.5 truncate px-2.5 leading-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[color:var(--pf-primary-mid)]"
       >
-        <X className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
+        <Icon
+          className={`h-3.5 w-3.5 shrink-0 ${active ? "text-pf-primary-hover" : "text-pf-text-tertiary"}`}
+          strokeWidth={2}
+          aria-hidden
+        />
+        <span className="truncate">{tab.label}</span>
       </button>
+      {canClose ? (
+        <button
+          type="button"
+          onClick={onClose}
+          title={`Cerrar ${tab.label}`}
+          aria-label={`Cerrar ${tab.label}`}
+          className={`mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded transition-colors ${
+            active
+              ? "text-pf-text-tertiary hover:bg-pf-surface-muted hover:text-pf-text"
+              : "text-pf-text-tertiary/70 hover:bg-black/10 hover:text-pf-text"
+          }`}
+        >
+          <X className="h-3 w-3 shrink-0" strokeWidth={2.2} aria-hidden />
+        </button>
+      ) : null}
     </div>
   );
 }
-
-function saleDocumentTabLabel(pathname: string): string {
-  if (/^\/ventas\/[^/]+\/editar$/.test(pathname)) return "Editar venta";
-  if (pathname === "/venta/buscar-producto") return "Buscar producto";
-  if (pathname === "/venta/tactil") return "Venta táctil";
-  return "Venta";
-}
-
-type SaleDocTab = { path: string; label: string };
 
 function isNewSaleTabPath(path: string): boolean {
   return path === "/venta" || path.startsWith("/venta?");
@@ -533,10 +648,10 @@ export function AppShell({ children }: { children?: ReactNode }) {
   const [lockBusy, setLockBusy] = useState(false);
   const buildVersion = import.meta.env.VITE_APP_BUILD?.trim() || "";
   const [saleToolbarSlot, setSaleToolbarSlot] = useState<ReactNode>(null);
-  const [salesListTabOpen, setSalesListTabOpen] = useState(false);
-  const [saleDocTabs, setSaleDocTabs] = useState<SaleDocTab[]>([]);
   const [newSaleConfirmOpen, setNewSaleConfirmOpen] = useState(false);
   const [salesWorkflow, setSalesWorkflow] = useState<SalesWorkflow>("mixed");
+  const tabsStorageKey = workspaceTabsStorageKey(organization?.id, user?.id);
+  const [workspaceTabs, setWorkspaceTabs] = useState<WorkspaceTab[]>(() => readWorkspaceTabs(tabsStorageKey));
   const [syncStatus, setSyncStatus] = useState<{
     pendingEvents: number;
     failedEvents: number;
@@ -618,17 +733,57 @@ export function AppShell({ children }: { children?: ReactNode }) {
   }, [token]);
 
   useEffect(() => {
-    if (isSalesListPath(location.pathname)) setSalesListTabOpen(true);
-    if (isSaleDocPath(location.pathname)) {
-      const path = `${location.pathname}${location.search}`;
-      setSaleDocTabs((prev) => {
-        if (prev.some((t) => t.path === path)) return prev;
-        const baseLabel = saleDocumentTabLabel(location.pathname);
-        const label = location.pathname === "/venta" ? `Venta ${prev.length + 1}` : baseLabel;
-        return [...prev, { path, label }];
-      });
+    setWorkspaceTabs(readWorkspaceTabs(tabsStorageKey));
+  }, [tabsStorageKey]);
+
+  const saveWorkspaceTabs = (next: WorkspaceTab[]) => {
+    try {
+      localStorage.setItem(tabsStorageKey, JSON.stringify(next));
+    } catch {
+      /* sin almacenamiento disponible */
     }
-  }, [location.pathname, location.search]);
+  };
+
+  useEffect(() => {
+    setWorkspaceTabs((prev) => {
+      const desc = resolveTabDescriptor(location.pathname, location.search, prev);
+      if (!desc) return prev;
+      const existingIdx = prev.findIndex((t) => t.key === desc.key);
+      if (existingIdx >= 0) {
+        const cur = prev[existingIdx];
+        if (cur.path === desc.path && cur.label === desc.label) return prev;
+        const updated = [...prev];
+        updated[existingIdx] = desc;
+        saveWorkspaceTabs(updated);
+        return updated;
+      }
+      const next = [...prev, desc];
+      const trimmed = next.length > MAX_WORKSPACE_TABS ? next.slice(next.length - MAX_WORKSPACE_TABS) : next;
+      saveWorkspaceTabs(trimmed);
+      return trimmed;
+    });
+  }, [location.pathname, location.search, tabsStorageKey]);
+
+  function closeWorkspaceTab(tab: WorkspaceTab, index: number) {
+    if (isNewSaleTabPath(tab.path)) {
+      const storageKey = saleDraftStorageKeyFor(tab.path);
+      if (storageKey) {
+        try {
+          sessionStorage.removeItem(storageKey);
+        } catch {
+          /* sin almacenamiento disponible */
+        }
+      }
+    }
+    const remaining = workspaceTabs.filter((t) => t.key !== tab.key);
+    setWorkspaceTabs(remaining);
+    saveWorkspaceTabs(remaining);
+    const activeKey = resolveTabDescriptor(location.pathname, location.search, workspaceTabs)?.key;
+    if (tab.key === activeKey) {
+      const fallback = remaining[index - 1] ?? remaining[index] ?? remaining[0];
+      navigate(fallback?.path ?? "/");
+    }
+  }
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -645,12 +800,13 @@ export function AppShell({ children }: { children?: ReactNode }) {
   }, [menuOpen]);
 
   const saleDoc = isSaleDocumentPath(location.pathname);
-  const onSalesList = isSalesListPath(location.pathname);
-  const onSaleDoc = isSaleDocPath(location.pathname);
+  const onSaleDoc = isSaleDocPath(location.pathname) && location.pathname !== "/venta/tactil";
   const currentPath = `${location.pathname}${location.search}`;
+  const activeTabKey = resolveTabDescriptor(location.pathname, location.search, workspaceTabs)?.key ?? "";
+  const openTabKeys = new Set(workspaceTabs.map((t) => t.key));
   const activeNewSalePath =
-    saleDocTabs.find((tab) => tab.path === currentPath && isNewSaleTabPath(tab.path))?.path ??
-    saleDocTabs.find((tab) => isNewSaleTabPath(tab.path))?.path ??
+    workspaceTabs.find((tab) => tab.path === currentPath && isNewSaleTabPath(tab.path))?.path ??
+    workspaceTabs.find((tab) => isNewSaleTabPath(tab.path))?.path ??
     null;
 
   useEffect(() => {
@@ -723,51 +879,6 @@ export function AppShell({ children }: { children?: ReactNode }) {
 
   const hasSaleToolbar = Boolean(saleDoc && saleToolbarSlot && !hideChromeForPrint);
 
-  const showOpenDocChips =
-    saleDocTabs.length > 1 ||
-    (saleDocTabs.length === 1 && !onSaleDoc) ||
-    (salesListTabOpen && !onSalesList);
-
-  const openDocChips = showOpenDocChips ? (
-    <>
-      {salesListTabOpen ? (
-        <OpenDocChip
-          label="Lista de ventas"
-          active={onSalesList}
-          onOpen={() => navigate("/ventas")}
-          onClose={() => {
-            setSalesListTabOpen(false);
-            if (onSalesList) navigate(saleDocTabs[0]?.path ?? "/");
-          }}
-        />
-      ) : null}
-      {saleDocTabs.map((tab, index) => (
-        <OpenDocChip
-          key={tab.path}
-          label={tab.label}
-          active={tab.path === currentPath}
-          onOpen={() => navigate(tab.path)}
-          onClose={() => {
-            const storageKey = saleDraftStorageKeyFor(tab.path);
-            if (storageKey) {
-              try {
-                sessionStorage.removeItem(storageKey);
-              } catch {
-                /* sin almacenamiento disponible */
-              }
-            }
-            setSaleDocTabs((prev) => prev.filter((t) => t.path !== tab.path));
-            if (tab.path === currentPath) {
-              const remaining = saleDocTabs.filter((t) => t.path !== tab.path);
-              const fallback = remaining[index - 1]?.path ?? remaining[index]?.path;
-              navigate(fallback ?? (salesListTabOpen ? "/ventas" : "/"));
-            }
-          }}
-        />
-      ))}
-    </>
-  ) : null;
-
   return (
     <SaleDocumentToolbarSetterContext.Provider value={setSaleToolbarSlot}>
       <div className={`relative isolate flex min-h-screen min-h-dvh flex-col${hideChromeForPrint ? " print:bg-white" : ""}`}>
@@ -834,7 +945,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
                   </NavLink>
                 ))}
 
-                <MoreNavMenu salesWorkflow={salesWorkflow} />
+                <MoreNavMenu salesWorkflow={salesWorkflow} openTabKeys={openTabKeys} />
               </nav>
 
               <div className="ml-auto flex shrink-0 items-center gap-2">
@@ -865,8 +976,39 @@ export function AppShell({ children }: { children?: ReactNode }) {
               </div>
             </div>
 
+            {/* Franja universal de pestañas abiertas (funciona igual para TODOS los módulos y Más) */}
+            {!hideChromeForPrint && workspaceTabs.length > 0 ? (
+              <div className="border-t border-pf-border bg-[#ece5db]/85 print:hidden">
+                <div
+                  role="tablist"
+                  aria-label="Pestañas abiertas"
+                  className="mx-auto flex max-w-[90rem] items-end gap-1 overflow-x-auto px-3 pt-1.5 [scrollbar-width:none] md:px-5"
+                >
+                  {workspaceTabs.map((tab, index) => (
+                    <WorkspaceTabPill
+                      key={tab.key}
+                      tab={tab}
+                      active={tab.key === activeTabKey}
+                      canClose={workspaceTabs.length > 1 || tab.key !== "/"}
+                      onOpen={() => navigate(tab.path)}
+                      onClose={() => closeWorkspaceTab(tab, index)}
+                    />
+                  ))}
+                  <button
+                    type="button"
+                    onClick={createAnotherSale}
+                    title="Abrir otra pestaña de venta"
+                    aria-label="Abrir otra pestaña de venta"
+                    className="mb-1 ml-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-pf-text-tertiary transition-colors hover:bg-white/75 hover:text-pf-text"
+                  >
+                    <Plus className="h-3.5 w-3.5" strokeWidth={2.2} aria-hidden />
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
             {hasSaleToolbar ? (
-              <div className="border-t border-pf-border bg-pf-surface-soft/90 print:hidden">
+              <div className="border-t border-pf-border bg-pf-surface-elevated print:hidden">
                 <div className="mx-auto max-w-[90rem] overflow-x-auto overscroll-x-contain [scrollbar-width:none]">
                   <div
                     className="pf-document-toolbar-actions flex min-h-11 flex-row items-center gap-1.5 px-3 py-1 md:px-5"
@@ -874,19 +1016,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
                     aria-label="Acciones del documento"
                   >
                     {saleToolbarSlot}
-                    {openDocChips ? (
-                      <div className="ml-auto flex shrink-0 items-center gap-1.5 border-l border-pf-border pl-2.5">
-                        {openDocChips}
-                      </div>
-                    ) : null}
                   </div>
-                </div>
-              </div>
-            ) : openDocChips ? (
-              <div className="border-t border-pf-border bg-pf-surface-soft/90 print:hidden">
-                <div className="mx-auto flex max-w-[90rem] items-center gap-1.5 overflow-x-auto px-3 py-1.5 [scrollbar-width:none] md:px-5">
-                  <span className="shrink-0 text-xs font-semibold text-pf-muted">Abiertas:</span>
-                  {openDocChips}
                 </div>
               </div>
             ) : null}

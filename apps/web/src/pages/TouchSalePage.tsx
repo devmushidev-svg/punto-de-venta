@@ -21,10 +21,14 @@ import { loadSaleCashSessions, type CashSessionOption } from "../lib/saleCashSes
 import { useAuth } from "../auth/AuthContext";
 import { useSaleDocumentToolbarSetter } from "../layouts/SaleDocumentToolbarContext";
 import { Button, Field, Input, Modal, Select } from "../components/ui";
-import { ToolbarButton, ToolbarSeparator } from "../components/DocumentToolbar";
 import { formatMoney } from "../lib/format";
 import { defaultQtyForNewLine, tracksStock } from "../lib/saleLineHelpers";
-import { isCreditSaleTerm, SALE_TERMS_OPTIONS } from "../lib/saleTerms";
+import {
+  isCreditSaleTerm,
+  isNonCashImmediateSaleTerm,
+  nonCashCheckoutCopy,
+  SALE_TERMS_OPTIONS,
+} from "../lib/saleTerms";
 import { printSaleTicketInHiddenFrame } from "../lib/ticketPrint";
 import { submitSale, isOfflineError } from "../lib/offlineSales";
 import { DEFAULT_POS_BEHAVIOR, parsePosBehavior, type PosBehavior } from "../lib/posBehavior";
@@ -111,13 +115,26 @@ export function TouchSalePage() {
     setCashSessionChecked(false);
     setCashSessionError("");
     try {
-      const sessions = await loadSaleCashSessions(token, user);
+      let sessions: CashSessionOption[];
+      try {
+        sessions = await loadSaleCashSessions(token, user);
+      } catch (firstError) {
+        const isTransient = !(firstError instanceof ApiError) || firstError.status >= 500;
+        if (!isTransient) throw firstError;
+        await new Promise((resolve) => window.setTimeout(resolve, 700));
+        sessions = await loadSaleCashSessions(token, user);
+      }
       setCashSessions(sessions);
       setCashSessionId((current) => sessions.some((s) => s.id === current) ? current : sessions[0]?.id ?? "");
       setCashSessionOpen(sessions.length > 0);
     } catch (error) {
       setCashSessionOpen(false);
-      setCashSessionError(error instanceof Error ? error.message : "Error de conexion");
+      const msg = error instanceof Error ? error.message : "";
+      setCashSessionError(
+        !msg || /internal server error/i.test(msg)
+          ? "No se pudo conectar con la caja en este momento. Intente de nuevo."
+          : msg,
+      );
     } finally {
       setCashSessionChecked(true);
     }
@@ -404,16 +421,17 @@ export function TouchSalePage() {
     setCheckoutMode(mode);
     setCheckoutAmount("");
     setCheckoutOpen(true);
-    setTimeout(() => checkoutAmountRef.current?.focus(), 80);
+    setTimeout(() => {
+      if (isNonCashImmediateSaleTerm(terms)) {
+        (document.getElementById("touch-checkout-confirm-btn") as HTMLButtonElement | null)?.focus();
+      } else {
+        checkoutAmountRef.current?.focus();
+      }
+    }, 80);
   }
 
   const clearLines = useCallback(() => {
     setLines([]);
-    setErr("");
-  }, []);
-
-  const removeLastLine = useCallback(() => {
-    setLines((prev) => prev.slice(0, -1));
     setErr("");
   }, []);
 
@@ -426,7 +444,7 @@ export function TouchSalePage() {
     }
     // Igual que venta estándar: un pago al contado menor al total dejaría un faltante en caja. Vacío = pago exacto.
     const received = Number(checkoutAmount);
-    if (!isCreditSaleTerm(terms) && terms !== "TARJETA" && checkoutAmount.trim() !== "" && received < totals.total) {
+    if (!isCreditSaleTerm(terms) && !isNonCashImmediateSaleTerm(terms) && checkoutAmount.trim() !== "" && received < totals.total) {
       setErr(`Cantidad recibida insuficiente: faltan ${formatMoney(sym, totals.total - received)} para completar la factura.`);
       return;
     }
@@ -745,7 +763,20 @@ export function TouchSalePage() {
           <span className="tabular-nums">{formatMoney(sym, totals.tax)}</span>
         </div>
         <div className="mt-3 flex items-baseline justify-between border-t border-pf-border pt-3">
-          <span className="text-[11px] font-semibold text-pf-muted">Total</span>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-semibold text-pf-muted">Total</span>
+            {lines.length > 0 ? (
+              <button
+                type="button"
+                onClick={clearLines}
+                className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-semibold text-pf-text-tertiary transition hover:bg-pf-danger-soft hover:text-pf-danger"
+                title="Vaciar carrito"
+              >
+                <Eraser className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
+                Vaciar
+              </button>
+            ) : null}
+          </div>
           <span className="text-3xl font-semibold tabular-nums tracking-tight text-pf-text">
             {formatMoney(sym, totals.total)}
           </span>
@@ -761,86 +792,31 @@ export function TouchSalePage() {
       <div className="space-y-2">
         <Button
           type="button"
-          className="min-h-14 w-full text-base"
-          onClick={() => openCheckout("save")}
+          className="min-h-14 w-full text-base font-bold"
+          onClick={() => openCheckout("print")}
           disabled={busy || !hasBillableLines}
         >
-          <Save className="h-5 w-5 shrink-0" strokeWidth={2} aria-hidden />
-          Cobrar
+          <Printer className="h-5 w-5 shrink-0" strokeWidth={2} aria-hidden />
+          Cobrar e imprimir
         </Button>
         <Button
           type="button"
           variant="secondary"
           className="min-h-11 w-full text-sm"
-          onClick={() => openCheckout("print")}
+          onClick={() => openCheckout("save")}
           disabled={busy || !hasBillableLines}
         >
-          <Printer className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-          Cobrar e imprimir
+          <Save className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+          Solo guardar
         </Button>
       </div>
     </div>
   );
 
-  /**
-   * Solo acciones del documento. Los destinos que antes vivian aqui (productos,
-   * clientes, usuarios, empresa, caja) estan en la barra lateral a un toque.
-   */
-  const touchRibbonBar = useMemo(
-    () => (
-      <>
-        <ToolbarButton
-          tone="primary"
-          icon={Save}
-          label="Cobrar"
-          shortcut="F5"
-          title="Cobrar y guardar la venta"
-          onClick={() => openCheckout("save")}
-          disabled={busy || !hasBillableLines || cashRequiredBlocked || cashRequiredLoading}
-        />
-        <ToolbarButton
-          icon={Printer}
-          label="Cobrar e imprimir"
-          shortcut="F8"
-          title="Cobrar, guardar e imprimir el ticket"
-          onClick={() => openCheckout("print")}
-          disabled={busy || !hasBillableLines || cashRequiredBlocked || cashRequiredLoading}
-        />
-        <ToolbarSeparator />
-        <ToolbarButton
-          icon={Search}
-          label="Buscar producto"
-          shortcut="F4"
-          title="Ir al buscador de productos"
-          onClick={() => searchInputRef.current?.focus()}
-          disabled={cashRequiredBlocked || cashRequiredLoading}
-        />
-        <ToolbarButton
-          icon={Trash2}
-          label="Quitar última"
-          shortcut="F10"
-          title="Eliminar la última línea"
-          onClick={removeLastLine}
-          disabled={!lines.length || cashRequiredBlocked || cashRequiredLoading}
-        />
-        <ToolbarButton
-          tone="danger"
-          icon={Eraser}
-          label="Vaciar"
-          shortcut="F11"
-          title="Vaciar el carrito"
-          onClick={clearLines}
-          disabled={!lines.length || cashRequiredBlocked || cashRequiredLoading}
-        />
-      </>
-    ),
-    [busy, cashRequiredBlocked, cashRequiredLoading, hasBillableLines, lines.length, clearLines, removeLastLine]
-  );
-
   useLayoutEffect(() => {
-    setSaleToolbar?.(touchRibbonBar);
+    setSaleToolbar?.(null);
     return () => setSaleToolbar?.(null);
-  }, [touchRibbonBar, setSaleToolbar]);
+  }, [setSaleToolbar]);
 
   return (
     <div className="space-y-4 pb-28 pf-safe-page lg:pb-4">
@@ -1112,11 +1088,13 @@ export function TouchSalePage() {
       {/* Checkout confirmation modal */}
       <Modal
         open={checkoutOpen}
-        title="Cobrar Factura"
+        title={isNonCashImmediateSaleTerm(terms) ? nonCashCheckoutCopy(terms).title : "Cobrar Factura"}
         onClose={() => setCheckoutOpen(false)}
         maxWidthClass="sm:max-w-md"
       >
         {(() => {
+          const nonCashCheckout = isNonCashImmediateSaleTerm(terms);
+          const nonCashCopy = nonCashCheckoutCopy(terms);
           const total = totals.total;
           const received = Number(checkoutAmount) || 0;
           const cambio = Math.max(0, received - total);
@@ -1131,56 +1109,63 @@ export function TouchSalePage() {
                   </span>
                 </div>
 
-                <div className="flex items-center justify-between gap-4 rounded-xl border-2 border-pf-primary/40 bg-pf-surface-elevated px-4 py-3">
-                  <label htmlFor="checkout-amount-touch" className="text-sm font-semibold text-pf-text-tertiary">
-                    Cantidad
-                  </label>
-                  <Input
-                    ref={checkoutAmountRef}
-                    id="checkout-amount-touch"
-                    type="number"
-                    step="any"
-                    min={0}
-                    className="max-w-[180px] text-right text-xl font-semibold"
-                    value={checkoutAmount}
-                    onChange={(e) => setCheckoutAmount(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        if (!busy) void confirmCheckout();
-                      }
-                    }}
-                    placeholder="0.00"
-                    autoComplete="off"
-                  />
-                </div>
+                {nonCashCheckout ? (
+                  <p className="text-sm text-pf-text-secondary">{nonCashCopy.hint}</p>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between gap-4 rounded-xl border-2 border-pf-primary/40 bg-pf-surface-elevated px-4 py-3">
+                      <label htmlFor="checkout-amount-touch" className="text-sm font-semibold text-pf-text-tertiary">
+                        Cantidad
+                      </label>
+                      <Input
+                        ref={checkoutAmountRef}
+                        id="checkout-amount-touch"
+                        type="number"
+                        step="any"
+                        min={0}
+                        className="max-w-[180px] text-right text-xl font-semibold"
+                        value={checkoutAmount}
+                        onChange={(e) => setCheckoutAmount(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            if (!busy) void confirmCheckout();
+                          }
+                        }}
+                        placeholder={total.toFixed(2)}
+                        autoComplete="off"
+                      />
+                    </div>
 
-                <div className={`flex items-center justify-between gap-4 rounded-xl border px-4 py-3 ${
-                  cambio > 0
-                    ? "border-pf-success-soft bg-pf-success-soft/40"
-                    : "border-pf-border bg-pf-surface-elevated"
-                }`}>
-                  <span className="text-sm font-semibold text-pf-text-tertiary">Cambio</span>
-                  <span className={`text-xl font-semibold tabular-nums ${cambio > 0 ? "text-pf-success" : "text-pf-text-tertiary"}`}>
-                    {formatMoney(sym, cambio)}
-                  </span>
-                </div>
+                    <div className={`flex items-center justify-between gap-4 rounded-xl border px-4 py-3 ${
+                      cambio > 0
+                        ? "border-pf-success-soft bg-pf-success-soft/40"
+                        : "border-pf-border bg-pf-surface-elevated"
+                    }`}>
+                      <span className="text-sm font-semibold text-pf-text-tertiary">Cambio</span>
+                      <span className={`text-xl font-semibold tabular-nums ${cambio > 0 ? "text-pf-success" : "text-pf-text-tertiary"}`}>
+                        {formatMoney(sym, cambio)}
+                      </span>
+                    </div>
 
-                <div className={`flex items-center justify-between gap-4 rounded-xl border px-4 py-3 ${
-                  saldo > 0
-                    ? "border-pf-warning-soft bg-pf-warning-soft/40"
-                    : "border-pf-border bg-pf-surface-elevated"
-                }`}>
-                  <span className="text-sm font-semibold text-pf-text-tertiary">Saldo</span>
-                  <span className={`text-xl font-semibold tabular-nums ${saldo > 0 ? "text-pf-warning" : "text-pf-text-tertiary"}`}>
-                    {formatMoney(sym, saldo)}
-                  </span>
-                </div>
+                    <div className={`flex items-center justify-between gap-4 rounded-xl border px-4 py-3 ${
+                      saldo > 0
+                        ? "border-pf-warning-soft bg-pf-warning-soft/40"
+                        : "border-pf-border bg-pf-surface-elevated"
+                    }`}>
+                      <span className="text-sm font-semibold text-pf-text-tertiary">Saldo</span>
+                      <span className={`text-xl font-semibold tabular-nums ${saldo > 0 ? "text-pf-warning" : "text-pf-text-tertiary"}`}>
+                        {formatMoney(sym, saldo)}
+                      </span>
+                    </div>
+                  </>
+                )}
               </div>
 
               {err && <p className="text-sm font-medium text-pf-danger">{err}</p>}
 
               <Button
+                id="touch-checkout-confirm-btn"
                 type="button"
                 className="w-full min-h-12 gap-3 text-base"
                 onClick={() => void confirmCheckout()}
@@ -1193,10 +1178,13 @@ export function TouchSalePage() {
                 )}
                 {busy
                   ? "Guardando…"
-                  : checkoutMode === "print"
-                    ? "Cobrar e Imprimir"
-                    : "Cobrar Factura"
-                }
+                  : nonCashCheckout
+                    ? checkoutMode === "print"
+                      ? `${nonCashCopy.cta} e imprimir`
+                      : nonCashCopy.cta
+                    : checkoutMode === "print"
+                      ? "Cobrar e imprimir"
+                      : "Solo guardar"}
               </Button>
 
               {checkoutMode === "print" && (
