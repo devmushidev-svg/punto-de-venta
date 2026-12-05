@@ -321,7 +321,7 @@ export function AccountsReceivablePage() {
                       </p>
                     </div>
                     <div className="shrink-0 text-right">
-                      <p className="text-[10px] font-semibold text-pf-muted">
+                      <p className="text-xs font-semibold text-pf-text-tertiary">
                         Saldo
                       </p>
                       <p className="mt-0.5 text-lg font-semibold tabular-nums text-pf-text">

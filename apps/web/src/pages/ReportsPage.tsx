@@ -308,11 +308,11 @@ export function ReportsPage() {
 
       {(tab === "ventas" || tab === "vendedores" || tab === "top" || tab === "gastos") && (
         <Card className="flex flex-wrap items-end gap-3 p-3">
-          <label className="min-w-[140px] flex-1 text-xs font-semibold text-pf-text-soft sm:flex-none">
+          <label className="flex min-w-[144px] flex-1 flex-col text-xs font-semibold text-pf-text-secondary sm:flex-none">
             Desde
             <Input type="date" className="mt-1 min-h-11 sm:min-h-10" value={from} onChange={(e) => setFrom(e.target.value)} />
           </label>
-          <label className="min-w-[140px] flex-1 text-xs font-semibold text-pf-text-soft sm:flex-none">
+          <label className="flex min-w-[144px] flex-1 flex-col text-xs font-semibold text-pf-text-secondary sm:flex-none">
             Hasta
             <Input type="date" className="mt-1 min-h-11 sm:min-h-10" value={to} onChange={(e) => setTo(e.target.value)} />
           </label>

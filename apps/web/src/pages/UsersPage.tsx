@@ -208,13 +208,13 @@ export function UsersPage() {
 
   return (
     <div className="space-y-4 pf-safe-page">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight text-pf-text">Usuarios y permisos</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold tracking-tight text-pf-text">Usuarios y permisos</h1>
         <Button type="button" onClick={openNew}>
           <UserPlus className="h-4 w-4" strokeWidth={2} aria-hidden />
           Nuevo usuario
         </Button>
-      </header>
+      </div>
       {notice && <p role="status" className="text-sm text-pf-success">{notice}</p>}
 
       <Card className="overflow-x-auto p-0 shadow-lg">

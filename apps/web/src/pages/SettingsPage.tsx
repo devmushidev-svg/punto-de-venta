@@ -458,17 +458,17 @@ export function SettingsPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-5 pf-safe-page">
-      <header className="flex flex-wrap items-end justify-between gap-x-5 gap-y-2">
+      <div className="flex flex-wrap items-end justify-between gap-x-5 gap-y-2">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-pf-text">Configuración</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-pf-text">Configuración</h1>
           <p className="mt-1 text-sm text-pf-text-secondary">Ajustes de la empresa y de este navegador.</p>
         </div>
-        <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm font-medium text-pf-primary-hover">
+        <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm font-semibold text-pf-primary-hover">
           <Link to="/empresa" className="underline-offset-4 hover:underline">Datos de empresa</Link>
           <Link to="/usuarios" className="underline-offset-4 hover:underline">Usuarios y permisos</Link>
           <Link to="/ayuda" className="underline-offset-4 hover:underline">Ayuda</Link>
         </div>
-      </header>
+      </div>
 
       <nav className="grid grid-cols-2 gap-1 border-b border-pf-border pb-2 sm:flex sm:flex-wrap" aria-label="Secciones de configuración">
         {SETTINGS_SECTIONS.map(({ id, label }) => (
