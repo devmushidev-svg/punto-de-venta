@@ -547,6 +547,42 @@ export function AppShell({ children }: { children?: ReactNode }) {
   }, [location.pathname]);
 
   useEffect(() => {
+    function onGlobalSpeedKey(e: KeyboardEvent) {
+      if (screenLocked) return;
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        const routes: Record<string, string> = {
+          "1": "/venta",
+          "2": "/",
+          "3": "/ventas",
+          "4": "/productos",
+          "5": "/caja",
+          "6": "/clientes",
+        };
+        const dest = routes[e.key];
+        if (dest) {
+          e.preventDefault();
+          navigate(dest);
+          return;
+        }
+      }
+      if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const t = e.target as HTMLElement | null;
+        if (t && t.closest("input, textarea, select, [contenteditable=true]")) return;
+        const search = document.querySelector<HTMLInputElement>(
+          'main input[type="search"], main input[id*="search"], main input[placeholder*="Buscar"], main input[placeholder*="Código"], main input[placeholder*="Cliente"]',
+        );
+        if (search && !search.disabled) {
+          e.preventDefault();
+          search.focus();
+          search.select();
+        }
+      }
+    }
+    window.addEventListener("keydown", onGlobalSpeedKey);
+    return () => window.removeEventListener("keydown", onGlobalSpeedKey);
+  }, [navigate, screenLocked]);
+
+  useEffect(() => {
     if (!token) {
       setSyncStatus(null);
       return;
@@ -766,6 +802,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
                 <button
                   type="button"
                   onClick={openNewSale}
+                  title="Nueva venta (Alt+1)"
                   aria-current={onSaleDoc ? "page" : undefined}
                   className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] ${
                     onSaleDoc
@@ -777,11 +814,12 @@ export function AppShell({ children }: { children?: ReactNode }) {
                   <span>Vender</span>
                 </button>
 
-                {PRIMARY_ITEMS.filter((item) => canSeeNavItem(user, item)).map((item) => (
+                {PRIMARY_ITEMS.filter((item) => canSeeNavItem(user, item)).map((item, idx) => (
                   <NavLink
                     key={item.to}
                     to={item.to}
                     end={item.end ?? false}
+                    title={`${item.label} (Alt+${idx + 2})`}
                     className={({ isActive }) =>
                       `inline-flex min-h-9 shrink-0 items-center rounded-lg px-2.5 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] ${
                         isActive

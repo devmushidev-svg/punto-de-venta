@@ -47,6 +47,8 @@ export function CustomersPage() {
     load();
   }, [token]);
 
+  const [selectedIdx, setSelectedIdx] = useState<number>(-1);
+
   const filteredList = list.filter((c) => {
     const q = query.trim().toLocaleLowerCase();
     if (!q) return true;
@@ -184,13 +186,49 @@ export function CustomersPage() {
             <Input
               aria-label="Buscar clientes"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Nombre, teléfono, RTN o código"
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setSelectedIdx(0);
+              }}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || filteredList.length === 0) return;
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  const next = selectedIdx < 0 ? 0 : Math.min(selectedIdx + 1, filteredList.length - 1);
+                  setSelectedIdx(next);
+                  document.querySelector<HTMLElement>(`[data-customer-row-idx="${next}"]`)?.scrollIntoView({ block: "nearest" });
+                  return;
+                }
+                if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  const prev = selectedIdx <= 0 ? 0 : selectedIdx - 1;
+                  setSelectedIdx(prev);
+                  document.querySelector<HTMLElement>(`[data-customer-row-idx="${prev}"]`)?.scrollIntoView({ block: "nearest" });
+                  return;
+                }
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  const chosen = filteredList[selectedIdx >= 0 && selectedIdx < filteredList.length ? selectedIdx : 0];
+                  if (chosen) openEdit(chosen);
+                }
+              }}
+              placeholder="Nombre, teléfono, RTN o código… (↓ ↑ y Enter)"
+              autoFocus
             />
           </label>
         </div>
-        {filteredList.map((c) => (
-          <div key={c.id} className="pf-admin-list-row">
+        {filteredList.map((c, idx) => (
+          <div
+            key={c.id}
+            data-customer-row-idx={idx}
+            onClick={() => setSelectedIdx(idx)}
+            onDoubleClick={() => openEdit(c)}
+            className={`pf-admin-list-row cursor-pointer ${
+              idx === selectedIdx
+                ? "bg-pf-primary-soft shadow-[inset_4px_0_0_0_var(--pf-primary)] ring-1 ring-inset ring-pf-primary/60"
+                : ""
+            }`}
+          >
             <div className="pf-admin-list-main">
               <strong>{c.name}</strong>
               <span>{[c.phone, c.taxId, c.address].filter(Boolean).join(" · ")}</span>

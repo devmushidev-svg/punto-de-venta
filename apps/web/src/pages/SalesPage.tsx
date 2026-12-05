@@ -285,8 +285,43 @@ export function SalesPage() {
               ref={searchRef}
               value={searchQ}
               onChange={(e) => setSearchQ(e.target.value)}
-              placeholder="Cliente, RTN o N° de factura…"
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || list.length === 0) return;
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  const curIdx = list.findIndex((s) => s.id === selectedSaleId);
+                  const nextIdx = curIdx < 0 ? 0 : Math.min(curIdx + 1, list.length - 1);
+                  const nextId = list[nextIdx]?.id;
+                  if (nextId) {
+                    setSelectedSaleId(nextId);
+                    const row = document.querySelector<HTMLElement>(`[data-sale-row-id="${nextId}"]`);
+                    row?.scrollIntoView({ block: "nearest" });
+                  }
+                  return;
+                }
+                if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  const curIdx = list.findIndex((s) => s.id === selectedSaleId);
+                  const prevIdx = curIdx <= 0 ? 0 : curIdx - 1;
+                  const prevId = list[prevIdx]?.id;
+                  if (prevId) {
+                    setSelectedSaleId(prevId);
+                    const row = document.querySelector<HTMLElement>(`[data-sale-row-id="${prevId}"]`);
+                    row?.scrollIntoView({ block: "nearest" });
+                  }
+                  return;
+                }
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  const targetId = selectedSaleId && list.some((s) => s.id === selectedSaleId)
+                    ? selectedSaleId
+                    : list[0]?.id;
+                  if (targetId) openSale(targetId);
+                }
+              }}
+              placeholder="Cliente, RTN o N° de factura… (↓ ↑ y Enter para abrir)"
               autoComplete="off"
+              autoFocus
             />
           </div>
           <label className="min-w-[150px] shrink-0 text-[11px] font-semibold text-pf-muted">
@@ -531,10 +566,11 @@ export function SalesPage() {
                   return (
                     <tr
                       key={s.id}
+                      data-sale-row-id={s.id}
                       aria-selected={selected}
-                      className={`pf-table-row cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] ${
+                      className={`pf-table-row cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[color:var(--pf-primary)] ${
                         selected
-                          ? "bg-pf-primary-soft shadow-[inset_2px_0_0_0_var(--pf-primary-mid)]"
+                          ? "bg-pf-primary-soft shadow-[inset_4px_0_0_0_var(--pf-primary)] ring-1 ring-inset ring-pf-primary/60"
                           : "hover:bg-pf-surface"
                       }`}
                       onClick={() => setSelectedSaleId(s.id)}
@@ -543,7 +579,36 @@ export function SalesPage() {
                       }}
                       tabIndex={0}
                       onKeyDown={(e) => {
+                        const idx = list.findIndex((item) => item.id === s.id);
+                        if (e.key === "ArrowDown") {
+                          e.preventDefault();
+                          const next = list[Math.min(idx + 1, list.length - 1)];
+                          if (next) {
+                            setSelectedSaleId(next.id);
+                            document.querySelector<HTMLElement>(`[data-sale-row-id="${next.id}"]`)?.focus();
+                          }
+                          return;
+                        }
+                        if (e.key === "ArrowUp") {
+                          e.preventDefault();
+                          if (idx <= 0) {
+                            searchRef.current?.focus();
+                            return;
+                          }
+                          const prev = list[idx - 1];
+                          if (prev) {
+                            setSelectedSaleId(prev.id);
+                            document.querySelector<HTMLElement>(`[data-sale-row-id="${prev.id}"]`)?.focus();
+                          }
+                          return;
+                        }
+                        if (e.key === "Escape") {
+                          e.preventDefault();
+                          searchRef.current?.focus();
+                          return;
+                        }
                         if (e.key === "Enter") {
+                          e.preventDefault();
                           openSale(s.id);
                         }
                       }}

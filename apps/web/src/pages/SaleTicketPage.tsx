@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useLocation, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { Button, Card } from "../components/ui";
@@ -61,6 +61,7 @@ function ticketDateTime(value: string): { date: string; time: string } {
 export function SaleTicketPage() {
   const { id } = useParams<{ id: string }>();
   const location = useLocation();
+  const navigate = useNavigate();
   const { token, organization } = useAuth();
   const sym = organization?.currencySymbol ?? "L";
   const [sale, setSale] = useState<Sale | null>(null);
@@ -145,6 +146,23 @@ export function SaleTicketPage() {
     if (getDesktop()) void desktopPrintUrl(location.pathname, "ticket").then((ok) => !ok && window.print());
     else window.print();
   }
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && t.closest("input, textarea, select")) return;
+      if (e.key === "F8" || e.key === "p" || e.key === "P") {
+        e.preventDefault();
+        printTicket();
+      } else if (e.key === "Escape" || e.key === "n" || e.key === "N") {
+        e.preventDefault();
+        navigate("/venta");
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [location.pathname, navigate]);
 
   const isEmbed = new URLSearchParams(location.search).get("embed") === "1";
   const navState = (location.state ?? null) as { cashReceived?: number; cashChange?: number } | null;

@@ -538,6 +538,11 @@ html {
   -webkit-tap-highlight-color: transparent;
 }
 
+:is(button, a, select, [tabindex]):focus-visible {
+  outline: 2.5px solid var(--pf-primary);
+  outline-offset: 2px;
+}
+
 body {
   font-family: var(--font-sans);
   color: var(--pf-text);
@@ -824,9 +829,10 @@ body {
   &:focus {
     outline: none;
     border-color: var(--pf-primary);
+    background-color: #fffaf4;
     box-shadow:
-      var(--pf-control-shadow),
-      0 0 0 3px var(--pf-focus-ring);
+      0 0 0 3px rgb(168 68 35 / 0.34),
+      inset 0 0 0 1px var(--pf-primary);
   }
 }
 

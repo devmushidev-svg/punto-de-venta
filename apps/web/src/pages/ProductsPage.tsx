@@ -88,6 +88,7 @@ export function ProductsPage() {
   const [expiresBefore, setExpiresBefore] = useState("");
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [list, setList] = useState<Product[]>([]);
+  const [selectedIdx, setSelectedIdx] = useState<number>(-1);
   const [page, setPage] = useState(1);
   const [pageSize] = useState(50);
   const [total, setTotal] = useState(0);
@@ -452,11 +453,39 @@ export function ProductsPage() {
             </label>
             <Input
               id="products-search"
-              placeholder="Nombre, SKU o código…"
+              placeholder="Nombre, SKU o código… (↓ ↑ y Enter para abrir)"
               title="Separe con coma para buscar cualquiera de los términos (ej. café, 200g)"
               value={q}
-              onChange={(e) => setQ(e.target.value)}
+              onChange={(e) => {
+                setQ(e.target.value);
+                setSelectedIdx(0);
+              }}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || list.length === 0) return;
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  const next = selectedIdx < 0 ? 0 : Math.min(selectedIdx + 1, list.length - 1);
+                  setSelectedIdx(next);
+                  document.querySelector<HTMLElement>(`[data-product-row-idx="${next}"]`)?.scrollIntoView({ block: "nearest" });
+                  return;
+                }
+                if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  const prev = selectedIdx <= 0 ? 0 : selectedIdx - 1;
+                  setSelectedIdx(prev);
+                  document.querySelector<HTMLElement>(`[data-product-row-idx="${prev}"]`)?.scrollIntoView({ block: "nearest" });
+                  return;
+                }
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  const chosen = list[selectedIdx >= 0 && selectedIdx < list.length ? selectedIdx : 0];
+                  if (!chosen) return;
+                  if (canEditProducts) openEdit(chosen);
+                  else setMovementsFor(chosen);
+                }
+              }}
               className="min-w-0"
+              autoFocus
             />
           </div>
           <label className="block min-w-0 text-xs font-semibold text-pf-text-secondary sm:min-w-[145px] sm:shrink-0">
@@ -739,10 +768,18 @@ export function ProductsPage() {
               </tr>
             </thead>
             <tbody className="pf-table-body">
-              {list.map((p) => (
+              {list.map((p, idx) => (
                 <tr
                   key={p.id}
-                  className="pf-table-row pf-table-row-hoverable"
+                  data-product-row-idx={idx}
+                  aria-selected={idx === selectedIdx}
+                  onClick={() => setSelectedIdx(idx)}
+                  onDoubleClick={() => (canEditProducts ? openEdit(p) : setMovementsFor(p))}
+                  className={`pf-table-row pf-table-row-hoverable cursor-pointer ${
+                    idx === selectedIdx
+                      ? "bg-pf-primary-soft shadow-[inset_4px_0_0_0_var(--pf-primary)] ring-1 ring-inset ring-pf-primary/60"
+                      : ""
+                  }`}
                 >
                   {admin ? (
                     <td className="p-2 w-10">

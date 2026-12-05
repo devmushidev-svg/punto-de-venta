@@ -3047,75 +3047,90 @@ export function NewSalePage() {
         <Modal
           open={customerSearchOpen}
           title="Buscar cliente"
-          onClose={() => setCustomerSearchOpen(false)}
+          onClose={() => {
+            setCustomerSearchOpen(false);
+            window.setTimeout(() => getQuickAddInput()?.focus({ preventScroll: true }), 40);
+          }}
           wide
           maxWidthClass="sm:max-w-2xl"
         >
-          <Field label="Código, nombre, teléfono o RTN">
-            <Input
-              value={customerSearchQ}
-              onChange={(e) => setCustomerSearchQ(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing) return;
-                const n = filteredPickCustomers.length;
-                if (e.key === "ArrowDown") {
-                  e.preventDefault();
-                  if (n === 0) return;
-                  setCustomerPickHighlight((h) => Math.min(h + 1, n - 1));
-                  return;
-                }
-                if (e.key === "ArrowUp") {
-                  e.preventDefault();
-                  setCustomerPickHighlight((h) => Math.max(h - 1, 0));
-                  return;
-                }
-                if (e.key === "Enter" && n > 0) {
-                  e.preventDefault();
-                  applyCustomer(filteredPickCustomers[customerPickHighlight]!);
-                  setCustomerSearchOpen(false);
-                }
-              }}
-              placeholder="Filtrar la lista…"
-              autoComplete="off"
-              autoFocus
-            />
-          </Field>
-          <ul className="mt-3 max-h-[min(400px,55vh)] divide-y divide-pf-border/70 overflow-y-auto rounded-lg border border-pf-border">
-            {filteredPickCustomers.map((c, idx) => (
-              <li key={c.id}>
-                <button
-                  type="button"
-                  data-customer-pick-index={idx}
-                  className={`flex w-full flex-col gap-0.5 px-3 py-2.5 text-left transition hover:bg-pf-primary-soft/40 ${
-                    idx === customerPickHighlight
-                      ? "bg-pf-primary-soft/50 ring-2 ring-inset ring-pf-primary"
-                      : ""
-                  }`}
-                  onClick={() => {
-                    setCustomerPickHighlight(idx);
-                    applyCustomer(c);
-                    setCustomerSearchOpen(false);
-                  }}
-                >
-                  <span className="font-medium text-pf-text">{c.name}</span>
-                  <span className="text-xs text-pf-muted">
-                    {[
-                      c.code && c.code !== "0" ? `Cód. ${c.code}` : null,
-                      c.phone,
-                      c.taxId,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ") || "—"}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          {filteredPickCustomers.length === 0 ? (
-            <p className="mt-3 text-center text-sm text-pf-muted">
-              Sin resultados
+          <div
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
+              const n = filteredPickCustomers.length;
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                if (n === 0) return;
+                setCustomerPickHighlight((h) => Math.min(h + 1, n - 1));
+                return;
+              }
+              if (e.key === "ArrowUp") {
+                e.preventDefault();
+                if (n === 0) return;
+                setCustomerPickHighlight((h) => Math.max(h - 1, 0));
+                return;
+              }
+              if (e.key === "Enter" && n > 0) {
+                e.preventDefault();
+                applyCustomer(filteredPickCustomers[customerPickHighlight]!);
+                setCustomerSearchOpen(false);
+                window.setTimeout(() => getQuickAddInput()?.focus({ preventScroll: true }), 40);
+              }
+            }}
+          >
+            <Field label="Código, nombre, teléfono o RTN">
+              <Input
+                value={customerSearchQ}
+                onChange={(e) => setCustomerSearchQ(e.target.value)}
+                placeholder="Escriba para filtrar… (↓ ↑ mover · Enter elegir · Esc cerrar)"
+                autoComplete="off"
+                autoFocus
+              />
+            </Field>
+            <ul className="mt-3 max-h-[min(400px,55vh)] divide-y divide-pf-border/70 overflow-y-auto rounded-lg border border-pf-border">
+              {filteredPickCustomers.map((c, idx) => (
+                <li key={c.id}>
+                  <button
+                    type="button"
+                    data-customer-pick-index={idx}
+                    className={`flex w-full flex-col gap-0.5 px-3 py-2.5 text-left transition hover:bg-pf-primary-soft/50 ${
+                      idx === customerPickHighlight
+                        ? "bg-pf-primary-soft shadow-[inset_4px_0_0_0_var(--pf-primary)] ring-2 ring-inset ring-pf-primary"
+                        : ""
+                    }`}
+                    onClick={() => {
+                      setCustomerPickHighlight(idx);
+                      applyCustomer(c);
+                      setCustomerSearchOpen(false);
+                      window.setTimeout(() => getQuickAddInput()?.focus({ preventScroll: true }), 40);
+                    }}
+                  >
+                    <span className="font-semibold text-pf-text">{c.name}</span>
+                    <span className="text-xs text-pf-text-tertiary">
+                      {[
+                        c.code && c.code !== "0" ? `Cód. ${c.code}` : null,
+                        c.phone,
+                        c.taxId,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ") || "—"}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {filteredPickCustomers.length === 0 ? (
+              <p className="mt-3 text-center text-sm text-pf-muted">
+                Sin resultados
+              </p>
+            ) : null}
+            <p className="mt-2.5 text-xs font-medium text-pf-text-tertiary">
+              Teclado: <kbd className="rounded border border-pf-control-border bg-pf-surface px-1.5 py-0.5 font-sans">↓</kbd>{" "}
+              <kbd className="rounded border border-pf-control-border bg-pf-surface px-1.5 py-0.5 font-sans">↑</kbd> mover ·{" "}
+              <kbd className="rounded border border-pf-control-border bg-pf-surface px-1.5 py-0.5 font-sans">Enter</kbd> elegir ·{" "}
+              <kbd className="rounded border border-pf-control-border bg-pf-surface px-1.5 py-0.5 font-sans">Esc</kbd> cerrar
             </p>
-          ) : null}
+          </div>
         </Modal>
 
         <Modal
@@ -3179,10 +3194,39 @@ export function NewSalePage() {
         <Modal
           open={productSearchOpen}
           title="Buscar producto"
-          onClose={() => setProductSearchOpen(false)}
+          onClose={() => {
+            setProductSearchOpen(false);
+            window.setTimeout(() => getQuickAddInput()?.focus({ preventScroll: true }), 40);
+          }}
           wide
           maxWidthClass="sm:max-w-5xl"
         >
+          <div
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
+              if (productSearchLoading || productSearchRows.length === 0) return;
+              if ((e.target as HTMLElement)?.tagName === "SELECT") return;
+              const n = productSearchRows.length;
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setProductSearchHighlight((h) => Math.min(h + 1, n - 1));
+                return;
+              }
+              if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setProductSearchHighlight((h) => Math.max(h - 1, 0));
+                return;
+              }
+              if (e.key === "Enter") {
+                e.preventDefault();
+                const p = productSearchRows[productSearchHighlight];
+                if (!p) return;
+                addProductToSale(p, { focusAfterAdd: posBehavior.barcodeFocusAfterAdd });
+                setProductSearchOpen(false);
+                window.setTimeout(() => getQuickAddInput()?.focus({ preventScroll: true }), 40);
+              }
+            }}
+          >
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-12 lg:items-end">
             <Field
               label="Buscar por nombre, código, código de barras o código rápido"
@@ -3191,30 +3235,7 @@ export function NewSalePage() {
               <Input
                 value={productSearchQ}
                 onChange={(e) => setProductSearchQ(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.nativeEvent.isComposing) return;
-                  if (productSearchLoading || productSearchRows.length === 0)
-                    return;
-                  const n = productSearchRows.length;
-                  if (e.key === "ArrowDown") {
-                    e.preventDefault();
-                    setProductSearchHighlight((h) => Math.min(h + 1, n - 1));
-                    return;
-                  }
-                  if (e.key === "ArrowUp") {
-                    e.preventDefault();
-                    setProductSearchHighlight((h) => Math.max(h - 1, 0));
-                    return;
-                  }
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    const p = productSearchRows[productSearchHighlight];
-                    if (!p) return;
-                    addProductToSale(p);
-                    setProductSearchOpen(false);
-                  }
-                }}
-                placeholder="Escriba para filtrar…"
+                placeholder="Escriba para filtrar… (↓ ↑ mover · Enter agregar)"
                 autoFocus
               />
             </Field>
@@ -3308,15 +3329,16 @@ export function NewSalePage() {
                         key={p.id}
                         data-product-search-row={idx}
                         tabIndex={-1}
-                        className={`pf-table-row cursor-pointer transition hover:bg-pf-primary-soft/40 ${outOfStock ? "bg-pf-danger-soft/20 opacity-70" : ""} ${
+                        className={`pf-table-row cursor-pointer transition hover:bg-pf-primary-soft/50 ${outOfStock ? "bg-pf-danger-soft/20 opacity-70" : ""} ${
                           isHi
-                            ? "bg-pf-primary-soft/50 ring-2 ring-inset ring-pf-primary"
+                            ? "bg-pf-primary-soft shadow-[inset_4px_0_0_0_var(--pf-primary)] ring-2 ring-inset ring-pf-primary"
                             : ""
                         }`}
                         onClick={() => {
                           setProductSearchHighlight(idx);
-                          addProductToSale(p);
+                          addProductToSale(p, { focusAfterAdd: posBehavior.barcodeFocusAfterAdd });
                           setProductSearchOpen(false);
+                          window.setTimeout(() => getQuickAddInput()?.focus({ preventScroll: true }), 40);
                         }}
                       >
                         <td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-pf-text-tertiary">
@@ -3364,6 +3386,13 @@ export function NewSalePage() {
                 )}
               </tbody>
             </table>
+          </div>
+          <p className="mt-2.5 text-xs font-medium text-pf-text-tertiary">
+            Teclado: <kbd className="rounded border border-pf-control-border bg-pf-surface px-1.5 py-0.5 font-sans">↓</kbd>{" "}
+            <kbd className="rounded border border-pf-control-border bg-pf-surface px-1.5 py-0.5 font-sans">↑</kbd> mover ·{" "}
+            <kbd className="rounded border border-pf-control-border bg-pf-surface px-1.5 py-0.5 font-sans">Enter</kbd> agregar a la venta ·{" "}
+            <kbd className="rounded border border-pf-control-border bg-pf-surface px-1.5 py-0.5 font-sans">Esc</kbd> cerrar
+          </p>
           </div>
         </Modal>
 
