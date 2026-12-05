@@ -147,6 +147,9 @@ export function SaleTicketPage() {
   }
 
   const isEmbed = new URLSearchParams(location.search).get("embed") === "1";
+  const navState = (location.state ?? null) as { cashReceived?: number; cashChange?: number } | null;
+  const cashReceived = typeof navState?.cashReceived === "number" ? navState.cashReceived : null;
+  const cashChange = typeof navState?.cashChange === "number" ? navState.cashChange : null;
   const lineGroups = sale?.lines.reduce((groups, line) => {
     const rate = Number(line.taxPercent) || 0;
     const gross = Number(line.lineTotal) || 0;
@@ -182,10 +185,15 @@ export function SaleTicketPage() {
   }
 
   return (
-    <div className="mx-auto max-w-md space-y-4 pf-safe-page print:max-w-none print:pb-0">
+    <div className="mx-auto max-w-2xl space-y-5 pf-safe-page print:max-w-none print:pb-0">
       {!isEmbed && (
-        <div className="flex flex-col gap-2 print:hidden sm:flex-row sm:flex-wrap">
-          <Button type="button" className="min-h-[48px] w-full shadow-md sm:min-h-11 sm:w-auto" onClick={printTicket}>
+        <div className="flex flex-col gap-2 print:hidden sm:flex-row sm:flex-wrap sm:items-center sm:justify-center">
+          <Link to="/venta" className="block w-full sm:w-auto">
+            <Button variant="primary" type="button" autoFocus className="min-h-[48px] w-full sm:min-h-11 sm:w-auto">
+              Nueva venta
+            </Button>
+          </Link>
+          <Button variant="secondary" type="button" className="min-h-[48px] w-full sm:min-h-11 sm:w-auto" onClick={printTicket}>
             Imprimir
           </Button>
           <Link to={`/ventas/${sale.id}/comprobante`} className="block w-full sm:w-auto">
@@ -196,11 +204,6 @@ export function SaleTicketPage() {
           <Link to="/ventas" className="block w-full sm:w-auto">
             <Button variant="secondary" type="button" className="min-h-[48px] w-full sm:min-h-11 sm:w-auto">
               Lista de ventas
-            </Button>
-          </Link>
-          <Link to="/venta" className="block w-full sm:w-auto">
-            <Button variant="ghost" type="button" className="min-h-[48px] w-full sm:min-h-11 sm:w-auto">
-              Nueva venta
             </Button>
           </Link>
         </div>
@@ -260,6 +263,18 @@ export function SaleTicketPage() {
           <div className="flex justify-between"><span>{sale.terms === "CREDITO" ? "ABONADO" : "PAGADO"}</span>
             <span>{formatMoney(sym, sale.paid)}</span>
           </div>
+          {cashReceived !== null ? (
+            <>
+              <div className="flex justify-between">
+                <span>RECIBIDO</span>
+                <span>{formatMoney(sym, cashReceived)}</span>
+              </div>
+              <div className="flex justify-between font-semibold">
+                <span>CAMBIO</span>
+                <span>{formatMoney(sym, cashChange ?? Math.max(0, cashReceived - sale.total))}</span>
+              </div>
+            </>
+          ) : null}
           {sale.total - sale.paid > 0 ? <div className="flex justify-between font-semibold"><span>SALDO</span><span>{formatMoney(sym, sale.total - sale.paid)}</span></div> : null}
         </div>
         {exemptLabels.length ? <div className="mt-4 space-y-0.5">DATOS DEL ADQUIRENTE EXONERADO{exemptLabels.map((label) => <p key={label}>{label}</p>)}</div> : null}

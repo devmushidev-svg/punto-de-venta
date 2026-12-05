@@ -48,6 +48,7 @@ import { normalizeVolumePricesPayload, resolveProductUnitPrice } from "./lib/vol
 import { authorizedLinePrice } from "./lib/salePricing.js";
 import { DECLARED_ROUTES } from "./lib/authorizationManifest.js";
 import { getProductMovements } from "./lib/productMovements.js";
+import { filterExactPosProductMatches } from "./lib/productLookup.js";
 import { buildSaleComprobantePdf } from "./lib/saleComprobantePdf.js";
 import {
   effectivePermissionList,
@@ -132,9 +133,12 @@ const productIncludeKit = {
 // `file:...` y `contains` ya se comporta como LIKE sin distinguir mayúsculas.
 // En Postgres sí agregamos `mode: insensitive` para conservar esa experiencia.
 type InsContains = { contains: string; mode?: "insensitive" };
+type InsEquals = { equals: string; mode?: "insensitive" };
 const isSqliteDatabase = (process.env.DATABASE_URL ?? "").trim().startsWith("file:");
 const insContains = (value: string): InsContains =>
   isSqliteDatabase ? { contains: value } : { contains: value, mode: "insensitive" };
+const insEquals = (value: string): InsEquals =>
+  isSqliteDatabase ? { equals: value } : { equals: value, mode: "insensitive" };
 
 type PageMeta = { page: number; pageSize: number; skip: number; take: number };
 
@@ -1068,6 +1072,23 @@ api.patch("/users/:id", requireAdmin, async (c) => {
 
 api.get("/products", async (c) => {
   const jwt = c.get("jwt");
+  const code = c.req.query("code")?.trim();
+  if (code) {
+    const candidates = await prisma.product.findMany({
+      where: {
+        organizationId: jwt.orgId,
+        active: true,
+        productType: { not: "INSUMO" },
+        OR: isSqliteDatabase
+          ? [{ sku: insContains(code) }, { barcode: insContains(code) }, { quickCode: insContains(code) }]
+          : [{ sku: insEquals(code) }, { barcode: insEquals(code) }, { quickCode: insEquals(code) }],
+      },
+      orderBy: { name: "asc" },
+      take: isSqliteDatabase ? 200 : 25,
+      include: { supplier: { select: { id: true, name: true } } },
+    });
+    return c.json(filterExactPosProductMatches(candidates, code));
+  }
   const q = c.req.query("q")?.trim();
   const stock = c.req.query("stock")?.trim();
   const supplierId = c.req.query("supplierId")?.trim();

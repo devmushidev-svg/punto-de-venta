@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   CalendarClock,
   CheckCircle2,
+  ChevronDown,
   Eraser,
   FileText,
   Pencil,
@@ -103,6 +104,8 @@ type SaveSaleOptions = {
   autoPrintTicket?: boolean;
   termsOverride?: string;
   paidOverride?: number;
+  cashReceived?: number;
+  cashChange?: number;
 };
 
 
@@ -358,6 +361,7 @@ export function NewSalePage() {
     [],
   );
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [headerDetailsOpen, setHeaderDetailsOpen] = useState(false);
   const [checkoutAmountReceived, setCheckoutAmountReceived] = useState("");
   const [checkoutOpts, setCheckoutOpts] = useState<SaveSaleOptions>({
     destination: "ticket",
@@ -1255,30 +1259,44 @@ export function NewSalePage() {
         setQuickAddCode("");
         return;
       }
-      const list = await apiFetch<Product[]>(
-        `/api/products?q=${encodeURIComponent(raw)}&touch=1&forPos=1&limit=120`,
+      const exactList = await apiFetch<Product[]>(
+        `/api/products?code=${encodeURIComponent(raw)}&forPos=1&limit=10`,
         { token },
       );
-      rememberProducts(list);
-      const exact = list.find(
+      rememberProducts(exactList);
+      let exact = exactList.find(
         (p) =>
           normProductLookup(p.sku) === key ||
           normProductLookup(p.barcode) === key ||
           normProductLookup(p.quickCode) === key,
       );
-      if (!exact || !exact.active || exact.productType === "INSUMO") {
-        if (list.length > 0) {
-          /* Si el texto coincide por nombre o parcialmente, continúa en el catálogo
-             para que el campo funcione como búsqueda, no solo como lector exacto. */
-          setQuickAddCode("");
-          setQuickAddErr("");
-          quickAddBusyRef.current = false;
-          setQuickAddBusy(false);
-          setProductSearchQ(raw);
-          setProductSearchOpen(true);
-          return;
+      if (!exact) {
+        const hasLetter = /[a-zA-ZáéíóúñÁÉÍÓÚÑ]/.test(raw);
+        if (hasLetter) {
+          const list = await apiFetch<Product[]>(
+            `/api/products?q=${encodeURIComponent(raw)}&touch=1&forPos=1&limit=120`,
+            { token },
+          );
+          rememberProducts(list);
+          exact = list.find(
+            (p) =>
+              normProductLookup(p.sku) === key ||
+              normProductLookup(p.barcode) === key ||
+              normProductLookup(p.quickCode) === key,
+          );
+          if (!exact && list.length > 0) {
+            setQuickAddCode("");
+            setQuickAddErr("");
+            quickAddBusyRef.current = false;
+            setQuickAddBusy(false);
+            setProductSearchQ(raw);
+            setProductSearchOpen(true);
+            return;
+          }
         }
-        setQuickAddErr("No encontramos productos con ese texto.");
+      }
+      if (!exact || !exact.active || exact.productType === "INSUMO") {
+        setQuickAddErr(`No hay ningún producto con el código «${raw}». Presione F4 para buscar por nombre.`);
         return;
       }
       if (!posBehavior.barcodeAddsLineDirectly) {
@@ -1548,7 +1566,12 @@ export function NewSalePage() {
           navigate(`/ventas/${sale.id}/comprobante`);
         } else if (!isCreditSaleTerm(saleTerms) && posBehavior.immediateSaleDocument === "ticket") {
           showToast("Factura guardada correctamente", "success");
-          navigate(`/ventas/${sale.id}/ticket${posBehavior.autoPrintImmediateSale ? "?print=1" : ""}`);
+          navigate(`/ventas/${sale.id}/ticket${posBehavior.autoPrintImmediateSale ? "?print=1" : ""}`, {
+            state:
+              typeof opts?.cashReceived === "number"
+                ? { cashReceived: opts.cashReceived, cashChange: opts.cashChange ?? 0 }
+                : undefined,
+          });
         } else {
           showToast("Factura guardada correctamente", "success");
         }
@@ -1658,9 +1681,14 @@ export function NewSalePage() {
         return;
       }
       setCheckoutOpts(opts);
-      setCheckoutAmountReceived(isCreditSaleTerm(terms) ? paid.trim() : "");
+      setCheckoutAmountReceived(
+        isCreditSaleTerm(terms) ? paid.trim() : totals.total.toFixed(2),
+      );
       setCheckoutOpen(true);
-      setTimeout(() => checkoutAmountInputRef.current?.focus(), 80);
+      setTimeout(() => {
+        checkoutAmountInputRef.current?.focus();
+        checkoutAmountInputRef.current?.select();
+      }, 80);
     },
     [
       token,
@@ -1674,6 +1702,7 @@ export function NewSalePage() {
       paid,
       isEditMode,
       saveSale,
+      totals.total,
     ],
   );
 
@@ -1690,7 +1719,11 @@ export function NewSalePage() {
       return;
     }
     setCheckoutOpen(false);
-    void saveSale(checkoutOpts);
+    void saveSale({
+      ...checkoutOpts,
+      cashReceived: terms === "TARJETA" ? undefined : received,
+      cashChange: terms === "TARJETA" ? undefined : Math.max(0, received - totals.total),
+    });
   }, [checkoutAmountReceived, checkoutOpts, saveSale, sym, terms, totals.total]);
 
   const confirmCreditCheckout = useCallback(() => {
@@ -1704,6 +1737,15 @@ export function NewSalePage() {
     setCheckoutOpen(false);
     void saveSale({ ...checkoutOpts, paidOverride: amount });
   }, [checkoutAmountReceived, checkoutOpts, saveSale, totals.total, validateInitialPayment]);
+
+  useEffect(() => {
+    if (loadingSale || cashRequiredBlocked || cashRequiredLoading || !token) return;
+    const t = window.setTimeout(() => {
+      const el = getQuickAddInput();
+      if (el && !el.disabled) el.focus({ preventScroll: true });
+    }, 60);
+    return () => window.clearTimeout(t);
+  }, [loadingSale, cashRequiredBlocked, cashRequiredLoading, token, getQuickAddInput]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -1835,7 +1877,7 @@ export function NewSalePage() {
                 aria-label="Caja para registrar la venta"
                 value={cashSessionId}
                 onChange={(e) => setCashSessionId(e.target.value)}
-                className="!h-7 !min-h-7 !px-1 !py-0 max-w-[9.5rem] border-0 bg-transparent text-xs shadow-none focus:ring-0"
+                className="!h-7 !min-h-7 !px-1 !py-0 max-w-[11rem] whitespace-nowrap border-0 bg-transparent text-xs shadow-none focus:ring-0"
               >
                 {cashSessions.map((session) => (
                   <option key={session.id} value={session.id}>
@@ -2042,8 +2084,59 @@ export function NewSalePage() {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-0">
         <div className="pf-sale-grid-shell">
           <div className="pf-sale-doc-header">
-            <div className="w-full min-w-0 rounded-lg border border-pf-border bg-white p-1.5 shadow-sm ring-1 ring-pf-border/70 sm:p-2">
-              <div className="grid grid-cols-1 gap-1 min-[900px]:grid-cols-2 xl:grid-cols-12 xl:items-start xl:gap-x-1.5 xl:gap-y-0.5">
+            <div className="w-full min-w-0 rounded-lg border border-pf-border bg-white p-2 shadow-sm">
+              {/* Barra compacta siempre visible: Cliente, Términos y acceso a Más datos */}
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCustomerSearchOpen(true)}
+                  className="inline-flex min-h-9 min-w-0 max-w-full flex-1 items-center gap-2 rounded-lg border border-pf-control-border bg-pf-surface-soft px-3 text-left text-sm font-semibold text-pf-text transition-colors hover:bg-pf-surface sm:max-w-xs"
+                  title="Cambiar cliente (F2)"
+                >
+                  <Users className="h-4 w-4 shrink-0 text-pf-primary-hover" strokeWidth={2} aria-hidden />
+                  <span className="truncate">{customerName.trim() || "Consumidor final"}</span>
+                  <span className="ml-auto hidden shrink-0 text-xs font-medium text-pf-muted sm:inline">F2</span>
+                </button>
+
+                <label className="flex items-center gap-1.5 text-xs font-semibold text-pf-text-secondary">
+                  <span className="hidden sm:inline">Términos</span>
+                  <Select
+                    aria-label="Términos de venta"
+                    value={terms}
+                    onChange={(e) => setTerms(e.target.value)}
+                    className="!h-9 !min-h-9 w-auto min-w-[7.5rem] py-1 text-sm font-semibold"
+                  >
+                    {allowedSaleTermOptions.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </Select>
+                </label>
+
+                <button
+                  type="button"
+                  onClick={() => setHeaderDetailsOpen((v) => !v)}
+                  aria-expanded={headerDetailsOpen}
+                  className={`ml-auto inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors ${
+                    headerDetailsOpen
+                      ? "border-pf-primary bg-pf-primary-soft text-pf-primary-hover"
+                      : "border-pf-control-border bg-pf-surface-elevated text-pf-text-secondary hover:bg-pf-surface"
+                  }`}
+                >
+                  <span>{headerDetailsOpen ? "Ocultar datos" : "Más datos"}</span>
+                  {!headerDetailsOpen && (priceTier > 1 || notes.trim() || customerTaxId.trim()) ? (
+                    <span className="h-2 w-2 rounded-full bg-pf-primary" aria-hidden />
+                  ) : null}
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 shrink-0 transition-transform ${headerDetailsOpen ? "rotate-180" : ""}`}
+                    strokeWidth={2}
+                    aria-hidden
+                  />
+                </button>
+              </div>
+
+              <div className={headerDetailsOpen ? "mt-2 border-t border-pf-border-soft pt-2 grid grid-cols-1 gap-1 min-[900px]:grid-cols-2 xl:grid-cols-12 xl:items-start xl:gap-x-1.5 xl:gap-y-0.5" : "hidden"}>
                 {/* Columna documento: Nº factura, términos, fecha */}
                 <div className="pf-sale-doc-key-fields flex min-w-0 flex-col gap-0.5 xl:col-span-2 xl:border-r xl:border-pf-border xl:pr-2">
                   <Field label="Nº factura" className="min-w-0" compact>
@@ -2417,7 +2510,7 @@ export function NewSalePage() {
                 Todavía no hay productos en la venta
               </p>
               <p className="mt-1 text-xs text-pf-text-tertiary">
-                Escanee un código arriba o abra el catálogo para empezar.
+                Escanee un código abajo o toque Catálogo para empezar.
               </p>
             </div>
           ) : (
@@ -2819,7 +2912,7 @@ export function NewSalePage() {
                       Todavía no hay productos en la venta
                     </p>
                     <p className="mt-1 text-xs text-pf-text-tertiary">
-                      Escanee un código arriba o abra el catálogo para empezar.
+                      Escanee un código abajo o presione F4 para abrir el catálogo.
                     </p>
                   </td>
                 </tr>
@@ -2829,13 +2922,12 @@ export function NewSalePage() {
         </div>
 
         <div className="sticky bottom-0 z-10 mt-2 border-t border-pf-border bg-pf-surface/95 px-3 py-2 shadow-[0_-3px_10px_rgba(15,23,42,0.06)] backdrop-blur-sm sm:px-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="flex shrink-0 items-center gap-1.5 text-xs font-semibold text-pf-text-secondary">
+            <div className="flex items-center gap-2">
+              <span className="hidden shrink-0 items-center gap-1.5 text-xs font-semibold text-pf-text-secondary sm:flex">
                 <Plus className="h-4 w-4 text-pf-primary-hover" strokeWidth={2.2} aria-hidden />
-                <span className="hidden sm:inline">{lines.length > 0 ? "Siguiente producto" : "Agregar producto"}</span>
-                <span className="sm:hidden">Agregar</span>
+                <span>{lines.length > 0 ? "Siguiente producto" : "Agregar producto"}</span>
               </span>
-              <label className="min-w-[12rem] flex-1 sm:max-w-xl">
+              <label className="min-w-0 flex-1 sm:max-w-xl">
                 <span className="sr-only">Agregar otro producto por código</span>
                 <Input
                   ref={bottomQuickAddInputRef}
@@ -2860,20 +2952,20 @@ export function NewSalePage() {
                       void submitQuickAddByCode();
                     }
                   }}
-                  placeholder="Código, barras o código rápido"
+                  placeholder="Código, barras o nombre…"
                   readOnly={quickAddBusy}
                   disabled={loadingSale || !token || cashRequiredBlocked || cashRequiredLoading}
                   autoComplete="off"
-                  className="min-h-9 min-w-0 font-mono text-sm read-only:bg-pf-surface-muted"
+                  className="min-h-10 min-w-0 font-mono text-sm read-only:bg-pf-surface-muted"
                   aria-label="Agregar otro producto por código"
                 />
               </label>
               <Button
                 type="button"
                 variant="secondary"
-                className="min-h-9 shrink-0 px-3"
+                className="min-h-10 shrink-0 px-3"
                 onClick={() => openProductSearchModal()}
-                title="Buscar productos en el catálogo"
+                title="Buscar productos en el catálogo (F4)"
               >
                 <Search className="h-4 w-4" strokeWidth={2} aria-hidden />
                 Catálogo
@@ -3393,38 +3485,71 @@ export function NewSalePage() {
 
                   {cardCheckout ? (
                     <p className="text-sm text-pf-text-secondary">Confirma cuando la terminal haya aprobado el importe.</p>
-                  ) : <div className="flex items-center justify-between gap-4 rounded-xl border-2 border-pf-primary/40 bg-white px-4 py-3">
-                    <label
-                      htmlFor="checkout-amount"
-                      className="text-sm font-semibold text-pf-text-tertiary"
-                    >
-                      {creditCheckout ? "Abono" : "Cantidad"}
-                    </label>
-                    <Input
-                      ref={checkoutAmountInputRef}
-                      id="checkout-amount"
-                      type="number"
-                      step="any"
-                      min={0}
-                      className="max-w-[180px] text-right text-xl font-semibold"
-                      value={checkoutAmountReceived}
-                      onChange={(e) => {
-                        setCheckoutAmountReceived(e.target.value);
-                        setErr("");
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          if (!busy) {
-                            if (creditCheckout) confirmCreditCheckout();
-                            else confirmCheckout();
-                          }
-                        }
-                      }}
-                      placeholder="0.00"
-                      autoComplete="off"
-                    />
-                  </div>}
+                  ) : (
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between gap-4 rounded-xl border-2 border-pf-primary/50 bg-white px-4 py-3">
+                        <label
+                          htmlFor="checkout-amount"
+                          className="text-sm font-semibold text-pf-text-secondary"
+                        >
+                          {creditCheckout ? "Abono inicial" : "¿Con cuánto paga?"}
+                        </label>
+                        <Input
+                          ref={checkoutAmountInputRef}
+                          id="checkout-amount"
+                          type="number"
+                          step="any"
+                          min={0}
+                          className="max-w-[180px] text-right text-xl font-semibold"
+                          value={checkoutAmountReceived}
+                          onChange={(e) => {
+                            setCheckoutAmountReceived(e.target.value);
+                            setErr("");
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              if (!busy) {
+                                if (creditCheckout) confirmCreditCheckout();
+                                else confirmCheckout();
+                              }
+                            }
+                          }}
+                          placeholder={total.toFixed(2)}
+                          autoComplete="off"
+                        />
+                      </div>
+                      {!creditCheckout ? (
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCheckoutAmountReceived(total.toFixed(2));
+                              setErr("");
+                              checkoutAmountInputRef.current?.focus();
+                            }}
+                            className="min-h-10 rounded-lg border border-pf-control-border bg-pf-surface-elevated px-2.5 text-sm font-semibold text-pf-text hover:bg-pf-surface"
+                          >
+                            Exacto
+                          </button>
+                          {[100, 200, 500].filter((b) => b >= total || b === 500).slice(0, 3).map((bill) => (
+                            <button
+                              key={bill}
+                              type="button"
+                              onClick={() => {
+                                setCheckoutAmountReceived(String(bill));
+                                setErr("");
+                                checkoutAmountInputRef.current?.focus();
+                              }}
+                              className="min-h-10 rounded-lg border border-pf-control-border bg-pf-surface-elevated px-2.5 text-sm font-semibold tabular-nums text-pf-text hover:bg-pf-surface"
+                            >
+                              {formatMoney(sym, bill)}
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
 
                   {!creditCheckout && !cardCheckout && (
                     <div
