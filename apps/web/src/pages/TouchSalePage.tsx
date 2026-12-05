@@ -687,11 +687,11 @@ export function TouchSalePage() {
   );
 
   const cartPanel = (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <button
         type="button"
         onClick={() => setSaleInfoOpen(true)}
-        className="flex w-full items-center gap-3 rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated px-3 py-2.5 text-left transition-colors hover:bg-pf-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)]"
+        className="flex w-full items-center gap-3 rounded-xl border border-pf-border bg-pf-surface/50 px-3.5 py-2.5 text-left transition-colors hover:border-pf-border-strong hover:bg-pf-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)]"
       >
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold text-pf-text">
@@ -704,14 +704,37 @@ export function TouchSalePage() {
         <span className="shrink-0 text-xs font-semibold text-pf-primary-hover">Cambiar</span>
       </button>
 
-      <div className="divide-y divide-pf-border overflow-y-auto rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated text-sm lg:max-h-[calc(100dvh-27rem)]">
+      {user?.role === "admin" && cashSessions.length > 0 && (
+        <div className="space-y-1.5">
+          <label className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">
+            Caja de registro
+          </label>
+          <Select
+            value={cashSessionId}
+            onChange={(e) => setCashSessionId(e.target.value)}
+            className="!h-9 !min-h-9 w-full text-xs"
+          >
+            {cashSessions.map((session) => (
+              <option key={session.id} value={session.id}>
+                {session.user.displayName} (@{session.user.username})
+              </option>
+            ))}
+          </Select>
+        </div>
+      )}
+
+      <div className="divide-y divide-[var(--pf-border-soft)] overflow-y-auto rounded-xl border border-pf-border bg-pf-surface/35 text-sm lg:max-h-[calc(100dvh-29rem)]">
         {lines.length === 0 ? (
-          <p className="px-4 py-10 text-center text-sm text-pf-muted">
-            Toque un producto para agregarlo.
-          </p>
+          <div className="flex flex-col items-center justify-center gap-2 px-4 py-10 text-center">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-pf-surface text-pf-muted">
+              <ShoppingCart className="h-5 w-5" strokeWidth={1.75} aria-hidden />
+            </span>
+            <p className="text-sm font-medium text-pf-text-secondary">Carrito vacío</p>
+            <p className="text-xs text-pf-muted">Toque cualquier producto para agregarlo.</p>
+          </div>
         ) : (
           lines.map((l, i) => (
-            <div key={l.productId} className="px-3 py-2.5">
+            <div key={l.productId} className="bg-pf-surface-elevated px-3 py-2.5">
               <div className="flex items-baseline justify-between gap-2">
                 <p className="min-w-0 flex-1 truncate text-sm font-semibold text-pf-text">{l.product.name}</p>
                 <p className="shrink-0 text-sm font-semibold tabular-nums text-pf-text">
@@ -723,16 +746,16 @@ export function TouchSalePage() {
                   type="button"
                   onClick={() => updateLineQty(i, -1)}
                   aria-label={`Quitar uno de ${l.product.name}`}
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-pf-border text-pf-text-tertiary transition-colors hover:bg-pf-surface touch-manipulation focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)]"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-pf-border bg-pf-surface-elevated text-pf-text-tertiary transition-colors hover:bg-pf-surface touch-manipulation focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)]"
                 >
                   <Minus className="h-4 w-4" strokeWidth={2.5} aria-hidden />
                 </button>
-                <span className="w-10 shrink-0 text-center text-sm font-semibold tabular-nums text-pf-text">{l.qty}</span>
+                <span className="w-9 shrink-0 text-center text-sm font-semibold tabular-nums text-pf-text">{l.qty}</span>
                 <button
                   type="button"
                   onClick={() => updateLineQty(i, 1)}
                   aria-label={`Agregar uno de ${l.product.name}`}
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-pf-border text-pf-text-tertiary transition-colors hover:bg-pf-surface touch-manipulation focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)]"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-pf-border bg-pf-surface-elevated text-pf-text-tertiary transition-colors hover:bg-pf-surface touch-manipulation focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)]"
                 >
                   <Plus className="h-4 w-4" strokeWidth={2.5} aria-hidden />
                 </button>
@@ -743,7 +766,7 @@ export function TouchSalePage() {
                   type="button"
                   onClick={() => removeLine(i)}
                   aria-label={`Quitar ${l.product.name} de la venta`}
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-pf-danger transition-colors hover:bg-pf-danger-soft touch-manipulation focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)]"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-pf-danger transition-colors hover:bg-pf-danger-soft touch-manipulation focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)]"
                 >
                   <Trash2 className="h-4 w-4" strokeWidth={2} aria-hidden />
                 </button>
@@ -753,38 +776,25 @@ export function TouchSalePage() {
         )}
       </div>
 
-      <div className="rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated p-4">
+      <div className="space-y-1.5 border-t border-[var(--pf-border-soft)] pt-3">
         <div className="flex justify-between text-sm text-pf-text-tertiary">
           <span>Subtotal</span>
-          <span className="tabular-nums">{formatMoney(sym, totals.subtotal)}</span>
+          <span className="tabular-nums text-pf-text-secondary">{formatMoney(sym, totals.subtotal)}</span>
         </div>
-        <div className="mt-1 flex justify-between text-sm text-pf-text-tertiary">
-          <span>Impuesto</span>
-          <span className="tabular-nums">{formatMoney(sym, totals.tax)}</span>
+        <div className="flex justify-between text-sm text-pf-text-tertiary">
+          <span>Impuesto (ISV)</span>
+          <span className="tabular-nums text-pf-text-secondary">{formatMoney(sym, totals.tax)}</span>
         </div>
-        <div className="mt-3 flex items-baseline justify-between border-t border-pf-border pt-3">
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] font-semibold text-pf-muted">Total</span>
-            {lines.length > 0 ? (
-              <button
-                type="button"
-                onClick={clearLines}
-                className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-semibold text-pf-text-tertiary transition hover:bg-pf-danger-soft hover:text-pf-danger"
-                title="Vaciar carrito"
-              >
-                <Eraser className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
-                Vaciar
-              </button>
-            ) : null}
-          </div>
-          <span className="text-3xl font-semibold tabular-nums tracking-tight text-pf-text">
+        <div className="mt-2.5 flex items-baseline justify-between border-t border-dashed border-pf-border-strong pt-3">
+          <span className="text-base font-bold text-pf-text">Total</span>
+          <span className="text-3xl font-bold tabular-nums tracking-tight text-pf-text">
             {formatMoney(sym, totals.total)}
           </span>
         </div>
       </div>
 
       {err && (
-        <p className="rounded-[var(--radius-pf)] border border-pf-danger-soft bg-pf-danger-soft px-3 py-2 text-sm font-medium text-pf-danger">
+        <p className="rounded-xl border border-pf-danger-soft bg-pf-danger-soft px-3 py-2 text-sm font-medium text-pf-danger">
           {err}
         </p>
       )}
@@ -792,7 +802,7 @@ export function TouchSalePage() {
       <div className="space-y-2">
         <Button
           type="button"
-          className="min-h-14 w-full text-base font-bold"
+          className="min-h-12 w-full rounded-xl text-base font-bold"
           onClick={() => openCheckout("print")}
           disabled={busy || !hasBillableLines}
         >
@@ -802,7 +812,7 @@ export function TouchSalePage() {
         <Button
           type="button"
           variant="secondary"
-          className="min-h-11 w-full text-sm"
+          className="min-h-10 w-full rounded-xl text-sm"
           onClick={() => openCheckout("save")}
           disabled={busy || !hasBillableLines}
         >
@@ -858,21 +868,13 @@ export function TouchSalePage() {
 
       {cashRequiredLoading || cashRequiredBlocked ? null : (
       <>
-      {user?.role === "admin" && cashSessions.length > 0 && (
-        <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-pf-border bg-white px-3 py-2 text-sm">
-          <span className="font-semibold text-pf-text">Registrar en caja:</span>
-          <Select value={cashSessionId} onChange={(e) => setCashSessionId(e.target.value)} className="min-w-[14rem]">
-            {cashSessions.map((session) => <option key={session.id} value={session.id}>{session.user.displayName} (@{session.user.username})</option>)}
-          </Select>
-        </div>
-      )}
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_23rem]">
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_395px]">
         {/* Catalogo de productos */}
-        <div className="min-w-0 space-y-3">
-          <div className="flex items-center gap-2">
+        <div className="min-w-0 space-y-4">
+          <div className="flex items-center gap-2.5">
             <div className="relative min-w-0 flex-1">
               <Search
-                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-pf-muted"
+                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-pf-muted"
                 strokeWidth={2}
                 aria-hidden
               />
@@ -882,49 +884,49 @@ export function TouchSalePage() {
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Buscar producto por nombre, SKU o código…"
                 aria-label="Buscar producto"
-                className="!h-12 !pl-9 text-base"
+                className="!h-11 !rounded-xl !pl-10 text-sm bg-pf-surface-elevated"
               />
             </div>
             <Link to="/venta" className="shrink-0">
-              <Button variant="secondary" type="button" className="min-h-12" title="Cambiar a venta estándar">
+              <Button variant="secondary" type="button" className="min-h-11 rounded-xl" title="Cambiar a venta estándar">
                 <Monitor className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-                <span className="hidden xl:inline">Venta estándar</span>
-                <span className="sr-only xl:hidden">Venta estándar</span>
+                <span className="hidden sm:inline">Venta estándar</span>
+                <span className="sr-only sm:hidden">Venta estándar</span>
               </Button>
             </Link>
           </div>
 
           {favorites.length > 0 && (
-            <div>
-              <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-pf-text-tertiary">
-                <Star className="h-3 w-3 text-pf-warning" fill="currentColor" strokeWidth={0} />
+            <div className="space-y-2">
+              <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">
+                <Star className="h-3.5 w-3.5 text-pf-warning" fill="currentColor" strokeWidth={0} />
                 Favoritos
               </p>
-              <div className="flex gap-2.5 overflow-x-auto pb-2 [-webkit-overflow-scrolling:touch]">
+              <div className="flex gap-2.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [-webkit-overflow-scrolling:touch]">
                 {favorites.map((p) => {
                   const outOfStock = posBehavior.showStockWhileSelling && tracksStock(p) && p.stock <= 0;
                   const cartQty = qtyByProductId.get(p.id) ?? 0;
                   return (
-                    <div key={p.id} className="relative min-w-[150px] shrink-0">
+                    <div key={p.id} className="relative w-[176px] shrink-0">
                       <button
                         type="button"
                         onClick={() => addProduct(p)}
-                        className={`min-h-[92px] w-full rounded-[var(--radius-pf)] border p-3 pr-11 text-left transition-colors touch-manipulation focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] ${
+                        className={`flex min-h-[84px] w-full flex-col justify-between rounded-xl border p-3 pr-10 text-left transition-all touch-manipulation focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] ${
                           outOfStock
-                            ? "border-pf-danger-soft bg-pf-danger-soft"
+                            ? "border-pf-danger-soft bg-pf-danger-soft/50"
                             : cartQty > 0
-                              ? "border-[color:var(--pf-primary-mid)] bg-pf-primary-soft shadow-[inset_0_0_0_1px_var(--pf-primary-mid)]"
-                              : "border-[color:var(--pf-primary-mid)] bg-pf-primary-soft hover:bg-pf-surface-elevated"
+                              ? "border-pf-primary bg-pf-primary-soft/60 shadow-[inset_0_0_0_1px_var(--pf-primary)]"
+                              : "border-pf-border bg-pf-surface-elevated shadow-[var(--pf-shadow-warm-sm)] hover:border-pf-border-strong hover:bg-pf-surface/50"
                         }`}
                       >
-                        <span className="block line-clamp-2 text-sm font-semibold text-pf-text">{p.name}</span>
-                        <span className="mt-1 block text-xs font-semibold tabular-nums text-pf-text">
+                        <span className="block line-clamp-2 text-sm font-semibold leading-snug text-pf-text">{p.name}</span>
+                        <span className="mt-1.5 block text-sm font-bold tabular-nums text-pf-primary-hover">
                           {formatMoney(sym, resolveProductUnitPrice(p, 1, priceTier))}
                         </span>
                       </button>
                       {cartQty > 0 ? (
                         <>
-                          <span className="absolute right-2 top-2 flex min-h-7 min-w-7 items-center justify-center rounded-full bg-pf-primary px-2 text-xs font-semibold tabular-nums text-[color:var(--pf-primary-foreground)] shadow-sm">
+                          <span className="absolute right-2 top-2 flex min-h-6 min-w-6 items-center justify-center rounded-full bg-pf-primary px-1.5 text-xs font-semibold tabular-nums text-[color:var(--pf-primary-foreground)] shadow-sm">
                             {cartQty}
                           </span>
                           <button
@@ -932,9 +934,9 @@ export function TouchSalePage() {
                             onClick={() => removeOneProduct(p.id)}
                             aria-label={`Quitar uno de ${p.name}`}
                             title="Quitar uno"
-                            className="absolute bottom-2 right-2 flex h-9 w-9 items-center justify-center rounded-lg border border-pf-border bg-pf-surface-elevated text-pf-danger shadow-sm transition-colors hover:bg-pf-danger-soft touch-manipulation focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)]"
+                            className="absolute bottom-2 right-2 flex h-8 w-8 items-center justify-center rounded-lg border border-pf-border bg-pf-surface-elevated text-pf-danger shadow-sm transition-colors hover:bg-pf-danger-soft touch-manipulation focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)]"
                           >
-                            <Minus className="h-4 w-4" strokeWidth={2.5} aria-hidden />
+                            <Minus className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden />
                           </button>
                         </>
                       ) : null}
@@ -945,7 +947,7 @@ export function TouchSalePage() {
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-3 xl:grid-cols-4">
             {filtered.map((p) => {
               const outOfStock = posBehavior.showStockWhileSelling && tracksStock(p) && p.stock <= 0;
               const isFav = favIds.includes(p.id);
@@ -955,27 +957,27 @@ export function TouchSalePage() {
                   <button
                     type="button"
                     onClick={() => addProduct(p)}
-                    className={`flex min-h-[116px] w-full flex-col rounded-[var(--radius-pf)] border p-3 pr-11 text-left transition-colors touch-manipulation focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] ${
+                    className={`flex min-h-[112px] w-full flex-col rounded-xl border p-3.5 pr-10 text-left transition-all touch-manipulation focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] ${
                       outOfStock
-                        ? "border-pf-danger-soft bg-pf-danger-soft"
+                        ? "border-pf-danger-soft bg-pf-danger-soft/50"
                         : cartQty > 0
-                          ? "border-[color:var(--pf-primary-mid)] bg-pf-primary-soft shadow-[inset_0_0_0_1px_var(--pf-primary-mid)]"
-                          : "border-pf-border bg-pf-surface-elevated hover:border-[color:var(--pf-primary-mid)] hover:bg-pf-surface"
+                          ? "border-pf-primary bg-pf-primary-soft/60 shadow-[inset_0_0_0_1px_var(--pf-primary)]"
+                          : "border-pf-border bg-pf-surface-elevated shadow-[var(--pf-shadow-warm-sm)] hover:border-pf-border-strong hover:bg-pf-surface/50"
                     }`}
                   >
                     <span className="line-clamp-2 text-sm font-semibold leading-snug text-pf-text">{p.name}</span>
                     {p.productType === "SERVICIO" ? null : p.productType === "KIT" ? (
-                      <span className="mt-0.5 text-[11px] font-medium text-pf-info">Combo</span>
+                      <span className="mt-1 text-[11px] font-medium text-pf-info">Combo</span>
                     ) : posBehavior.showStockWhileSelling ? (
-                      <span className={`mt-0.5 text-[11px] font-medium ${p.stock <= 5 ? "text-pf-warning" : "text-pf-muted"}`}>
+                      <span className={`mt-1 text-[11px] font-medium ${p.stock <= 5 ? "text-pf-warning" : "text-pf-muted"}`}>
                         {outOfStock ? "Sin existencia" : `Stock ${p.stock}`}
                       </span>
                     ) : null}
-                    <span className="mt-auto block pt-2 text-base font-semibold tabular-nums text-pf-text">
+                    <span className="mt-auto block pt-2.5 text-base font-bold tabular-nums text-pf-text">
                       {formatMoney(sym, resolveProductUnitPrice(p, 1, priceTier))}
                     </span>
                     {cartQty > 0 ? (
-                      <span className="mt-1 inline-flex w-fit items-center rounded-full bg-pf-primary px-2 py-0.5 text-xs font-semibold tabular-nums text-[color:var(--pf-primary-foreground)]">
+                      <span className="mt-1 inline-flex w-fit items-center rounded-full bg-pf-primary px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[color:var(--pf-primary-foreground)]">
                         En carrito: {cartQty}
                       </span>
                     ) : null}
@@ -986,9 +988,9 @@ export function TouchSalePage() {
                       onClick={() => removeOneProduct(p.id)}
                       aria-label={`Quitar uno de ${p.name}`}
                       title="Quitar uno"
-                      className="absolute bottom-2 right-2 flex h-9 w-9 items-center justify-center rounded-lg border border-pf-border bg-pf-surface-elevated text-pf-danger shadow-sm transition-colors hover:bg-pf-danger-soft touch-manipulation focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)]"
+                      className="absolute bottom-2.5 right-2.5 flex h-8 w-8 items-center justify-center rounded-lg border border-pf-border bg-pf-surface-elevated text-pf-danger shadow-sm transition-colors hover:bg-pf-danger-soft touch-manipulation focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)]"
                     >
-                      <Minus className="h-4 w-4" strokeWidth={2.5} aria-hidden />
+                      <Minus className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden />
                     </button>
                   ) : null}
                   <button
@@ -997,7 +999,7 @@ export function TouchSalePage() {
                     aria-pressed={isFav}
                     aria-label={isFav ? `Quitar ${p.name} de favoritos` : `Marcar ${p.name} como favorito`}
                     title={isFav ? "Quitar de favoritos" : "Marcar como favorito"}
-                    className={`absolute right-1 top-1 flex h-8 w-8 items-center justify-center rounded-lg transition-colors touch-manipulation focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] ${
+                    className={`absolute right-1.5 top-1.5 flex h-8 w-8 items-center justify-center rounded-lg transition-colors touch-manipulation focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] ${
                       isFav ? "text-pf-warning" : "text-pf-border-strong hover:text-pf-muted"
                     }`}
                   >
@@ -1008,22 +1010,39 @@ export function TouchSalePage() {
             })}
           </div>
           {filtered.length === 0 && (
-            <p className="py-12 text-center text-sm text-pf-muted">No se encontraron productos</p>
+            <div className="rounded-2xl border border-pf-border bg-pf-surface-elevated py-12 text-center text-sm text-pf-muted">
+              No se encontraron productos
+            </div>
           )}
         </div>
 
         {/* Desktop cart sidebar */}
         <aside id="touch-sale-cart" className="hidden h-fit lg:sticky lg:top-[7rem] lg:block" aria-label="Carrito">
-          <p className="mb-3 flex items-center gap-2 text-sm font-semibold text-pf-text">
-            <ShoppingCart className="h-4 w-4 text-pf-text-tertiary" strokeWidth={2} aria-hidden />
-            Carrito
-            {cartLineCount > 0 ? (
-              <span className="rounded-full bg-pf-primary-soft px-2 py-0.5 text-xs font-semibold tabular-nums text-[color:var(--pf-sale-tab-ink)]">
-                {cartLineCount}
-              </span>
-            ) : null}
-          </p>
-          {cartPanel}
+          <div className="rounded-2xl border border-pf-border bg-pf-surface-elevated p-4 sm:p-5 shadow-[var(--pf-shadow-warm-sm)]">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <p className="flex items-center gap-2 text-sm font-semibold text-pf-text">
+                <ShoppingCart className="h-4 w-4 text-pf-primary-hover" strokeWidth={2} aria-hidden />
+                Carrito
+                {cartLineCount > 0 ? (
+                  <span className="rounded-full bg-pf-primary-soft px-2 py-0.5 text-xs font-semibold tabular-nums text-[color:var(--pf-sale-tab-ink)]">
+                    {cartLineCount}
+                  </span>
+                ) : null}
+              </p>
+              {lines.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={clearLines}
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-pf-text-tertiary transition hover:bg-pf-danger-soft hover:text-pf-danger"
+                  title="Vaciar carrito"
+                >
+                  <Eraser className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
+                  Vaciar
+                </button>
+              ) : null}
+            </div>
+            {cartPanel}
+          </div>
         </aside>
       </div>
 

@@ -204,59 +204,71 @@ export function AccountsReceivablePage() {
   }
 
   return (
-    <div className="mx-auto max-w-[72rem] space-y-4 pf-safe-page">
-      {/* Lo que la pantalla responde de un vistazo: cuanto le deben y cuanto esta atrasado. */}
-      <section className="flex flex-wrap items-end gap-x-10 gap-y-4 border-b border-pf-border pb-4">
+    <div className="mx-auto max-w-[76rem] space-y-5 pf-safe-page">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-[11px] font-semibold text-pf-muted">Le deben</p>
-          <p className="mt-1 text-3xl font-semibold tabular-nums tracking-tight text-pf-text">
-            {formatMoney(sym, totals.owed)}
-          </p>
-          <p className="mt-0.5 text-xs text-pf-text-tertiary">
-            {rows.length} {rows.length === 1 ? "factura pendiente" : "facturas pendientes"}
+          <h1 className="text-2xl font-bold tracking-tight text-pf-text">Cuentas por cobrar</h1>
+          <p className="mt-1 text-sm text-pf-text-tertiary">
+            Seguimiento de facturas a crédito y registro de abonos de clientes, ordenadas por vencimiento.
           </p>
         </div>
-        <div>
-          <p className="text-[11px] font-semibold text-pf-muted">Vencido</p>
+        {hasPermission(user, PERMISSION_KEYS.ACCOUNTS_PAYABLE) ? (
+          <Link to="/cxp" className="shrink-0">
+            <Button type="button" variant="secondary" className="min-h-10">
+              Cuentas por pagar →
+            </Button>
+          </Link>
+        ) : null}
+      </div>
+
+      {/* Lo que la pantalla responde de un vistazo: cuanto le deben y cuanto esta atrasado. */}
+      <section className="grid gap-3 sm:grid-cols-3">
+        <Card className="rounded-2xl p-5">
+          <p className="text-xs font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">Le deben</p>
+          <p className="mt-2 text-3xl font-bold tabular-nums tracking-tight text-pf-text">
+            {formatMoney(sym, totals.owed)}
+          </p>
+          <p className="mt-1 text-xs text-pf-muted">Saldo total por recuperar</p>
+        </Card>
+        <Card className="rounded-2xl p-5">
+          <p className="text-xs font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">Facturas pendientes</p>
+          <p className="mt-2 text-3xl font-bold tabular-nums tracking-tight text-pf-text">{rows.length}</p>
+          <p className="mt-1 text-xs text-pf-muted">
+            {rows.length === 1 ? "Documento con saldo" : "Documentos con saldo"}
+          </p>
+        </Card>
+        <Card className={`rounded-2xl p-5 ${totals.overdue > 0 ? "border-pf-danger-soft bg-pf-danger-soft/30" : ""}`}>
+          <p className="text-xs font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">Monto vencido</p>
           <p
-            className={`mt-1 text-2xl font-semibold tabular-nums tracking-tight ${
-              totals.overdue > 0 ? "text-pf-danger" : "text-pf-text-tertiary"
+            className={`mt-2 text-3xl font-bold tabular-nums tracking-tight ${
+              totals.overdue > 0 ? "text-pf-danger" : "text-pf-text"
             }`}
           >
             {formatMoney(sym, totals.overdue)}
           </p>
-          <p className="mt-0.5 text-xs text-pf-text-tertiary">
+          <p className="mt-1 text-xs text-pf-muted">
             {totals.overdueCount === 0
-              ? "Nada atrasado"
+              ? "Ninguna factura atrasada"
               : `${totals.overdueCount} ${totals.overdueCount === 1 ? "factura atrasada" : "facturas atrasadas"}`}
           </p>
-        </div>
-        {hasPermission(user, PERMISSION_KEYS.ACCOUNTS_PAYABLE) ? (
-          <Link
-            to="/cxp"
-            className="ml-auto self-center text-sm font-semibold text-pf-primary-hover underline-offset-2 hover:underline"
-          >
-            Ver cuentas por pagar
-          </Link>
-        ) : null}
+        </Card>
       </section>
 
-      <Card className="space-y-3 p-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="relative min-w-[200px] flex-1">
-            <Search
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-pf-muted"
-              strokeWidth={2}
-              aria-hidden
-            />
-            <Input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Buscar cliente o N° de factura…"
-              aria-label="Buscar cliente o factura"
-              className="!pl-9"
-            />
-          </div>
+      <Card className="rounded-2xl p-3 sm:p-4">
+        <div className="relative">
+          <Search
+            className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-pf-muted"
+            strokeWidth={2}
+            aria-hidden
+          />
+          <Input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Buscar cliente o N° de factura…"
+            aria-label="Buscar cliente o factura"
+            className="!pl-10"
+            autoFocus
+          />
         </div>
       </Card>
 
@@ -285,7 +297,7 @@ export function AccountsReceivablePage() {
         </Card>
       ) : null}
 
-      <Card className="overflow-hidden p-0">
+      <Card className="overflow-hidden rounded-2xl p-0">
         {loading ? (
           <p className="p-8 text-center text-sm text-pf-muted">Cargando…</p>
         ) : sorted.length === 0 ? (
@@ -389,7 +401,7 @@ export function AccountsReceivablePage() {
                       <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-pf-text-tertiary">
                         {r.invoiceNumber ?? r.saleId.slice(0, 8)}
                       </td>
-                      <td className="max-w-0 truncate px-4 py-3 font-medium text-pf-text">
+                      <td className="min-w-[200px] px-4 py-3 font-medium text-pf-text">
                         {r.customer?.name ?? "Sin cliente"}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3">

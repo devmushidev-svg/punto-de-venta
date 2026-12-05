@@ -1,9 +1,8 @@
-import { ClipboardCheck, History, Plus, RefreshCw } from "lucide-react";
+import { ClipboardCheck, History, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { PageHero } from "../components/PageHero";
 import { apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
-import { Button, Card, Field, Input, Select, Textarea } from "../components/ui";
+import { Button, Card, Field, Input, Select } from "../components/ui";
 import type { Product, StockAdjustmentRow } from "../types";
 
 type DraftLine = { productId: string; product: Product; qtyDelta: string };
@@ -117,32 +116,98 @@ export function InventoryAuditPage() {
   }
 
   return (
-    <div className="space-y-4 pf-safe-page">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <PageHero title={"Auditoría de inventario"} constrained>
-          <p className="mt-1.5 text-sm font-medium text-pf-text-secondary max-w-xl">
-            Registre ajustes con motivo (conteo, merma, corrección). Cada línea suma o resta existencia del producto. El historial por producto incluye
-            ventas, compras, traslados y estos ajustes.
+    <div className="mx-auto max-w-[82rem] space-y-5 pf-safe-page">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-pf-text">Auditoría de inventario</h1>
+          <p className="mt-1 text-sm text-pf-text-tertiary">
+            Registre ajustes con motivo (conteo físico, merma o corrección). Cada línea suma o resta existencia del producto.
           </p>
-        </PageHero>
+        </div>
         <Button
           type="button"
           variant="secondary"
-          className="min-h-[48px] w-full shrink-0 shadow-md sm:w-auto sm:min-h-[44px]"
+          className="min-h-10 shrink-0"
           onClick={() => void load()}
         >
-          <RefreshCw className="h-5 w-5 shrink-0 sm:h-4 sm:w-4" strokeWidth={2} aria-hidden />
+          <RefreshCw className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
           Actualizar
         </Button>
       </div>
 
-      <Card className="space-y-4 p-4 shadow-lg md:p-5">
-        <div className="flex items-center gap-2 text-pf-text">
-          <ClipboardCheck className="h-5 w-5 shrink-0 text-pf-warning/80" strokeWidth={2} aria-hidden />
-          <h2 className="text-lg font-semibold text-pf-text">Nuevo ajuste</h2>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Motivo">
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_390px]">
+        <Card className="overflow-hidden rounded-2xl p-0">
+          <div className="flex items-center justify-between gap-2 border-b border-pf-border bg-pf-surface/50 px-5 py-3.5">
+            <div className="flex items-center gap-2">
+              <History className="h-4 w-4 shrink-0 text-pf-muted" strokeWidth={2} aria-hidden />
+              <h2 className="text-sm font-semibold text-pf-text">Ajustes recientes</h2>
+            </div>
+            <span className="text-xs text-pf-muted">{list.length} registros</span>
+          </div>
+          {loading ? (
+            <p className="p-8 text-center text-sm font-medium text-pf-muted">Cargando…</p>
+          ) : list.length === 0 ? (
+            <div className="px-5 py-14 text-center">
+              <p className="text-sm font-medium text-pf-text">Aún no hay ajustes registrados</p>
+              <p className="mt-1 text-sm text-pf-text-tertiary">
+                Use el formulario a la derecha para registrar diferencias de conteo, mermas o daños.
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[600px] text-sm">
+                <thead className="sticky top-0 z-10">
+                  <tr className="border-b border-pf-border bg-pf-surface/60 text-left text-[11px] font-semibold text-pf-muted">
+                    <th className="px-4 py-2.5">Número</th>
+                    <th className="px-4 py-2.5">Fecha</th>
+                    <th className="px-4 py-2.5">Motivo</th>
+                    <th className="px-4 py-2.5">Usuario</th>
+                    <th className="px-4 py-2.5">Líneas</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {list.map((a) => (
+                    <tr key={a.id} className="border-b border-pf-border last:border-0 align-top transition hover:bg-pf-surface/50">
+                      <td className="px-4 py-3 font-mono text-xs text-pf-text-tertiary">{a.adjustmentNumber ?? "—"}</td>
+                      <td className="px-4 py-3 text-xs whitespace-nowrap text-pf-text-secondary">
+                        {new Date(a.createdAt).toLocaleString("es-HN", {
+                          dateStyle: "short",
+                          timeStyle: "short",
+                        })}
+                      </td>
+                      <td className="px-4 py-3 text-xs">
+                        <span className="font-semibold text-pf-text">{a.reason}</span>
+                        {a.notes ? <span className="mt-0.5 block text-pf-muted">{a.notes}</span> : null}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-pf-muted">{a.user.displayName}</td>
+                      <td className="px-4 py-3 text-xs">
+                        <ul className="space-y-1">
+                          {a.lines.map((ln) => (
+                            <li key={ln.id} className="text-pf-text-secondary">
+                              <span className={`font-semibold tabular-nums ${ln.qtyDelta > 0 ? "text-pf-success" : "text-pf-danger"}`}>
+                                {ln.qtyDelta > 0 ? "+" : ""}
+                                {ln.qtyDelta}
+                              </span>{" "}
+                              <span className="font-mono text-[11px] text-pf-muted">{ln.product.sku}</span> — {ln.product.name}
+                            </li>
+                          ))}
+                        </ul>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+
+        <Card className="h-fit space-y-4 rounded-2xl p-5 lg:sticky lg:top-[7rem]">
+          <div className="flex items-center gap-2 text-pf-text">
+            <ClipboardCheck className="h-4 w-4 shrink-0 text-pf-primary-hover" strokeWidth={2} aria-hidden />
+            <h2 className="text-base font-semibold text-pf-text">Nuevo ajuste</h2>
+          </div>
+
+          <Field label="Motivo" compact>
             <Select value={reason} onChange={(e) => setReason(e.target.value)}>
               {REASONS.map((r) => (
                 <option key={r.value} value={r.value}>
@@ -151,140 +216,100 @@ export function InventoryAuditPage() {
               ))}
             </Select>
           </Field>
-        </div>
-        <Field label="Notas (opcional)">
-          <Textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Detalle adicional…" />
-        </Field>
-        <Field label="Buscar producto">
-          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Nombre o SKU" />
-        </Field>
-        {hits.length > 0 ? (
-          <ul className="max-h-48 divide-y divide-pf-border/90 overflow-y-auto rounded-2xl border border-white/60 bg-white/80 text-sm shadow-inner">
-            {hits.map((p) => (
-              <li key={p.id}>
-                <button
-                  type="button"
-                  className="flex min-h-[52px] w-full touch-manipulation items-center justify-between gap-2 px-4 py-3 text-left transition hover:bg-pf-surface"
-                  onClick={() => addProduct(p)}
-                >
-                  <span className="font-medium truncate">{p.name}</span>
-                  <span className="shrink-0 text-xs text-pf-muted">Stock {p.stock}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        {lines.length > 0 ? (
-          <div className="overflow-x-auto rounded-2xl border border-white/60 bg-white/85 shadow-inner">
-            <table className="w-full min-w-[480px] text-sm">
-              <thead>
-                <tr className="bg-pf-surface text-left text-xs font-semibold text-pf-text-secondary">
-                  <th className="p-2">Producto</th>
-                  <th className="p-2 w-36">Cambio (+/−)</th>
-                  <th className="p-2 w-12" />
-                </tr>
-              </thead>
-              <tbody>
-                {lines.map((l, i) => (
-                  <tr key={l.productId} className="border-t border-pf-border/90 transition hover:bg-pf-warning-soft/25">
-                    <td className="p-2">
-                      <span className="font-semibold text-pf-text">{l.product.name}</span>
-                      <span className="block font-mono text-xs text-pf-muted">{l.product.sku}</span>
-                    </td>
-                    <td className="p-2">
-                      <Input
-                        type="number"
-                        step="any"
-                        className="min-h-11 py-2 sm:min-h-9 sm:py-1"
-                        value={l.qtyDelta}
-                        onChange={(e) =>
-                          setLines((prev) => {
-                            const next = [...prev];
-                            next[i] = { ...next[i], qtyDelta: e.target.value };
-                            return next;
-                          })
-                        }
-                        placeholder="ej. -2 o 5"
-                      />
-                    </td>
-                    <td className="p-2">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        className="min-h-11 touch-manipulation text-xs font-semibold text-pf-danger sm:min-h-9"
-                        onClick={() => removeLine(i)}
-                      >
-                        Quitar
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p className="text-xs font-medium text-pf-muted">Agregue productos y el cambio de existencia (positivo suma, negativo resta).</p>
-        )}
-        {err ? (
-          <p className="rounded-xl border border-pf-danger-soft bg-pf-danger-soft/80 px-3 py-2 text-sm font-medium text-pf-danger">{err}</p>
-        ) : null}
-        <Button type="button" className="min-h-[52px] w-full text-base shadow-lg sm:w-auto" disabled={busy || lines.length === 0} onClick={() => void submit()}>
-          <Plus className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-          {busy ? "Guardando…" : "Registrar ajuste"}
-        </Button>
-      </Card>
 
-      <Card className="overflow-x-auto p-0 shadow-lg">
-        <div className="flex items-center gap-2 border-b border-pf-border/80 bg-pf-surface px-4 py-3">
-          <History className="h-5 w-5 shrink-0 text-pf-muted" strokeWidth={2} aria-hidden />
-          <h2 className="text-lg font-semibold text-pf-text">Ajustes recientes</h2>
-        </div>
-        {loading ? (
-          <p className="p-6 text-center font-medium text-pf-muted">Cargando…</p>
-        ) : list.length === 0 ? (
-          <p className="p-6 text-center font-medium text-pf-muted">Aún no hay ajustes registrados.</p>
-        ) : (
-          <table className="w-full min-w-[640px] text-sm">
-            <thead className="sticky top-0 z-10">
-              <tr className="border-b border-pf-border/80 bg-pf-surface text-left text-xs font-semibold text-pf-text-secondary shadow-sm backdrop-blur-md">
-                <th className="p-2">Número</th>
-                <th className="p-2">Fecha</th>
-                <th className="p-2">Motivo</th>
-                <th className="p-2">Usuario</th>
-                <th className="p-2">Líneas</th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.map((a) => (
-                <tr key={a.id} className="border-b border-pf-border/90 align-top transition hover:bg-pf-surface/50">
-                  <td className="p-2 font-mono text-xs">{a.adjustmentNumber ?? "—"}</td>
-                  <td className="p-2 text-xs whitespace-nowrap">
-                    {new Date(a.createdAt).toLocaleString("es-HN", {
-                      dateStyle: "short",
-                      timeStyle: "short",
-                    })}
-                  </td>
-                  <td className="p-2 text-xs">
-                    <span className="font-medium">{a.reason}</span>
-                    {a.notes ? <span className="block text-pf-muted mt-0.5">{a.notes}</span> : null}
-                  </td>
-                  <td className="p-2 text-xs text-pf-muted">{a.user.displayName}</td>
-                  <td className="p-2 text-xs">
-                    <ul className="space-y-1">
-                      {a.lines.map((ln) => (
-                        <li key={ln.id}>
-                          {ln.product.sku} {ln.qtyDelta > 0 ? "+" : ""}
-                          {ln.qtyDelta} — {ln.product.name}
-                        </li>
-                      ))}
-                    </ul>
-                  </td>
-                </tr>
+          <Field label="Notas (opcional)" compact>
+            <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Detalle adicional…" />
+          </Field>
+
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold text-pf-text-secondary">Buscar producto</label>
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-pf-muted"
+                strokeWidth={2}
+                aria-hidden
+              />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Nombre o SKU…"
+                className="!pl-9"
+              />
+            </div>
+          </div>
+
+          {hits.length > 0 ? (
+            <ul className="max-h-44 divide-y divide-pf-border overflow-y-auto rounded-xl border border-pf-border bg-pf-surface-elevated text-sm">
+              {hits.map((p) => (
+                <li key={p.id}>
+                  <button
+                    type="button"
+                    className="flex min-h-10 w-full touch-manipulation items-center justify-between gap-2 px-3 py-2 text-left transition hover:bg-pf-surface"
+                    onClick={() => addProduct(p)}
+                  >
+                    <span className="truncate font-medium text-pf-text">{p.name}</span>
+                    <span className="shrink-0 text-xs tabular-nums text-pf-muted">Stock {p.stock}</span>
+                  </button>
+                </li>
               ))}
-            </tbody>
-          </table>
-        )}
-      </Card>
+            </ul>
+          ) : null}
+
+          {lines.length > 0 ? (
+            <div className="divide-y divide-[var(--pf-border-soft)] rounded-xl border border-pf-border bg-pf-surface/35">
+              {lines.map((l, i) => (
+                <div key={l.productId} className="flex items-center gap-2 px-3 py-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-pf-text">{l.product.name}</p>
+                    <p className="font-mono text-[11px] text-pf-muted">Stock actual: {l.product.stock}</p>
+                  </div>
+                  <Input
+                    type="number"
+                    step="any"
+                    aria-label={`Cambio para ${l.product.name}`}
+                    className="!h-9 !min-h-9 w-24 text-right tabular-nums"
+                    value={l.qtyDelta}
+                    onChange={(e) =>
+                      setLines((prev) => {
+                        const next = [...prev];
+                        next[i] = { ...next[i], qtyDelta: e.target.value };
+                        return next;
+                      })
+                    }
+                    placeholder="-2 o +5"
+                  />
+                  <button
+                    type="button"
+                    aria-label={`Quitar ${l.product.name}`}
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-pf-danger transition hover:bg-pf-danger-soft"
+                    onClick={() => removeLine(i)}
+                  >
+                    <Trash2 className="h-4 w-4" strokeWidth={2} aria-hidden />
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="rounded-xl border border-dashed border-pf-border px-3 py-4 text-center text-xs text-pf-muted">
+              Agregue productos e indique el cambio (+ suma, − resta).
+            </p>
+          )}
+
+          {err ? (
+            <p className="rounded-xl border border-pf-danger-soft bg-pf-danger-soft px-3 py-2 text-sm font-medium text-pf-danger">{err}</p>
+          ) : null}
+
+          <Button
+            type="button"
+            className="min-h-11 w-full rounded-xl font-semibold"
+            disabled={busy || lines.length === 0}
+            onClick={() => void submit()}
+          >
+            <Plus className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+            {busy ? "Guardando…" : "Registrar ajuste"}
+          </Button>
+        </Card>
+      </div>
     </div>
   );
 }

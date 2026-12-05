@@ -454,10 +454,49 @@ export function ProductsPage() {
   );
 
   return (
-    <div className="flex min-h-0 flex-col space-y-3 pf-safe-page sm:space-y-4">
-      <Card className="space-y-3 p-3">
-        <div className="grid grid-cols-2 items-end gap-2 sm:flex sm:flex-wrap">
-          <div className="col-span-2 min-w-0 sm:min-w-[200px] sm:flex-1">
+    <div className="flex min-h-0 flex-col space-y-4 pf-safe-page">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-pf-text">Productos</h1>
+          <p className="mt-1 text-sm text-pf-text-tertiary">
+            {total} {total === 1 ? "artículo" : "artículos"} en catálogo · Use ↑ ↓ y Enter para abrir rápido
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {admin ? (
+            <Button
+              type="button"
+              variant="secondary"
+              className="min-h-10 shrink-0"
+              onClick={() => void openLabelsPreview()}
+            >
+              <Printer className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+              Etiquetas{labelSelectedCount ? ` (${labelSelectedCount})` : ""}
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            variant="secondary"
+            className="!hidden min-h-10 shrink-0 sm:!inline-flex 2xl:!hidden"
+            aria-pressed={showExtraCols}
+            onClick={() => setShowExtraCols((v) => !v)}
+            title="Mostrar u ocultar Ubicación, Vencimiento, Tipo y Granel"
+          >
+            <Columns3 className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+            {showExtraCols ? "Menos columnas" : "Más columnas"}
+          </Button>
+          {canEditProducts ? (
+            <Button type="button" onClick={openNew} title="Nuevo producto (Alt+N)" className="min-h-10 shrink-0">
+              <PackagePlus className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+              Nuevo producto
+            </Button>
+          ) : null}
+        </div>
+      </div>
+
+      <Card className="space-y-2.5 rounded-2xl p-3 sm:p-4">
+        <div className="grid grid-cols-2 items-end gap-2.5 lg:flex lg:flex-nowrap">
+          <div className="col-span-2 min-w-0 lg:min-w-[210px] lg:flex-1">
             <label
               htmlFor="products-search"
               className="mb-1 block text-xs font-semibold text-pf-text-secondary"
@@ -501,7 +540,7 @@ export function ProductsPage() {
               autoFocus
             />
           </div>
-          <label className="block min-w-0 text-xs font-semibold text-pf-text-secondary sm:min-w-[145px] sm:shrink-0">
+          <label className="block min-w-0 text-xs font-semibold text-pf-text-secondary lg:w-[140px] lg:shrink-0">
             Existencia
             <Select
               className="mt-1 min-h-10"
@@ -514,7 +553,7 @@ export function ProductsPage() {
               <option value="low">Bajo mínimo</option>
             </Select>
           </label>
-          <label className="block min-w-0 text-xs font-semibold text-pf-text-secondary sm:min-w-[145px] sm:shrink-0">
+          <label className="block min-w-0 text-xs font-semibold text-pf-text-secondary lg:w-[155px] lg:shrink-0">
             Proveedor
             <Select className="mt-1 min-h-10" value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
               <option value="">Todos</option>
@@ -525,90 +564,66 @@ export function ProductsPage() {
               ))}
             </Select>
           </label>
-          <label className="flex min-w-0 flex-col text-xs font-semibold text-pf-text-secondary sm:shrink-0">
+          <label className="flex min-w-0 flex-col text-xs font-semibold text-pf-text-secondary lg:w-[138px] lg:shrink-0">
             Vence desde
             <Input
               type="date"
               value={expiresAfter}
               onChange={(e) => setExpiresAfter(e.target.value)}
-              className="mt-1 min-h-10 w-full sm:w-[144px]"
+              className="mt-1 min-h-10 w-full"
             />
           </label>
-          <label className="flex min-w-0 flex-col text-xs font-semibold text-pf-text-secondary sm:shrink-0">
+          <label className="flex min-w-0 flex-col text-xs font-semibold text-pf-text-secondary lg:w-[138px] lg:shrink-0">
             Vence hasta
             <Input
               type="date"
               value={expiresBefore}
               onChange={(e) => setExpiresBefore(e.target.value)}
-              className="mt-1 min-h-10 w-full sm:w-[144px]"
+              className="mt-1 min-h-10 w-full"
             />
           </label>
 
-          <Button
-            type="button"
-            variant="secondary"
-            className="min-h-10 w-full justify-self-stretch sm:w-auto sm:shrink-0"
-            title="Recargar la lista"
-            aria-label="Recargar la lista"
-            onClick={() => load()}
-          >
-            <RefreshCw className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-          </Button>
-          {hasFilters ? (
-            <Button type="button" variant="ghost" className="min-h-10 w-full justify-self-stretch sm:w-auto sm:shrink-0" onClick={clearFilters}>
-              <FilterX className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-              Limpiar
-            </Button>
-          ) : null}
-          {admin ? (
+          <div className="col-span-2 flex items-center gap-2 lg:col-span-1 lg:shrink-0">
             <Button
               type="button"
               variant="secondary"
-              className="min-h-10 w-full justify-self-stretch sm:w-auto sm:shrink-0"
-              onClick={() => void openLabelsPreview()}
+              className="min-h-10 shrink-0"
+              title="Recargar la lista"
+              aria-label="Recargar la lista"
+              onClick={() => load()}
             >
-              <Printer className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-              Etiquetas{labelSelectedCount ? ` (${labelSelectedCount})` : ""}
+              <RefreshCw className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
             </Button>
-          ) : null}
-          <Button
-            type="button"
-            variant="secondary"
-            className="!hidden min-h-10 shrink-0 sm:!inline-flex 2xl:!hidden"
-            aria-pressed={showExtraCols}
-            onClick={() => setShowExtraCols((v) => !v)}
-            title="Mostrar u ocultar Ubicación, Vencimiento, Tipo y Granel"
-          >
-            <Columns3 className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-            {showExtraCols ? "Menos columnas" : "Más columnas"}
-          </Button>
-          {canEditProducts ? (
-            <Button type="button" onClick={openNew} title="Nuevo producto (Alt+N)" className="min-h-10 w-full justify-self-stretch sm:w-auto sm:shrink-0">
-              <PackagePlus className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-              Nuevo producto
-            </Button>
-          ) : null}
+            {hasFilters ? (
+              <Button type="button" variant="ghost" className="min-h-10 shrink-0" onClick={clearFilters}>
+                <FilterX className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                Limpiar
+              </Button>
+            ) : null}
+          </div>
         </div>
 
-        {/* Ayudas de seleccion: solo pesan cuando se van a imprimir etiquetas. */}
-        {admin ? (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-            <button
-              type="button"
-              className="min-h-8 font-semibold text-pf-primary-hover hover:underline underline-offset-2"
-              onClick={() =>
-                setLabelPick((m) => ({
-                  ...m,
-                  ...Object.fromEntries(list.map((p) => [p.id, true])),
-                }))
-              }
-            >
-              Marcar los visibles
-            </button>
-            {labelSelectedCount ? (
+        {admin && (labelSelectedCount > 0 || labelsErr) ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--pf-border-soft)] pt-2 text-xs">
+            <div className="flex items-center gap-3">
+              <span className="font-semibold text-pf-text">
+                {labelSelectedCount} {labelSelectedCount === 1 ? "producto marcado" : "productos marcados"} para etiquetas
+              </span>
               <button
                 type="button"
-                className="min-h-8 font-semibold text-pf-text-tertiary hover:underline underline-offset-2"
+                className="font-semibold text-pf-primary-hover hover:underline underline-offset-2"
+                onClick={() =>
+                  setLabelPick((m) => ({
+                    ...m,
+                    ...Object.fromEntries(list.map((p) => [p.id, true])),
+                  }))
+                }
+              >
+                Marcar todos los visibles
+              </button>
+              <button
+                type="button"
+                className="font-semibold text-pf-text-tertiary hover:underline underline-offset-2"
                 onClick={() => {
                   setLabelPick((m) => {
                     const n = { ...m };
@@ -620,11 +635,10 @@ export function ProductsPage() {
               >
                 Quitar marcas
               </button>
-            ) : null}
+            </div>
+            {labelsErr ? <p className="font-medium text-pf-danger">{labelsErr}</p> : null}
           </div>
         ) : null}
-
-        {labelsErr ? <p className="text-xs font-medium text-pf-danger">{labelsErr}</p> : null}
       </Card>
 
       <Card className="pf-table-shell min-h-0 flex-1 overflow-hidden p-0">

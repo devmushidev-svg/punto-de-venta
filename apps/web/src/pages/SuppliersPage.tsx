@@ -30,6 +30,19 @@ export function SuppliersPage() {
     load();
   }, [token]);
 
+  useEffect(() => {
+    if (!admin) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "n" || e.key === "N")) {
+        e.preventDefault();
+        setErr("");
+        setOpen(true);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [admin]);
+
   const filteredList = list.filter((s) => {
     const q = query.trim().toLocaleLowerCase();
     return (
@@ -67,16 +80,20 @@ export function SuppliersPage() {
     <div className="pf-admin-page space-y-5 pf-safe-page">
       <div className="pf-admin-heading">
         <div>
-          {!admin && (
-            <p className="text-xs font-medium text-pf-warning">
-              Solo un administrador puede registrar proveedores.
-            </p>
-          )}
+          <h1>Proveedores</h1>
+          <p>
+            Directorio de proveedores para compras, pedidos y cuentas por pagar.
+            {!admin ? " Solo un administrador puede registrar nuevos proveedores." : ""}
+          </p>
         </div>
         {admin ? (
           <Button
             type="button"
-            onClick={() => setOpen(true)}
+            onClick={() => {
+              setErr("");
+              setOpen(true);
+            }}
+            title="Nuevo proveedor (Alt+N)"
             className="min-h-11 w-full shrink-0 sm:w-auto"
           >
             <Warehouse
@@ -105,6 +122,7 @@ export function SuppliersPage() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Nombre, teléfono, correo o RTN"
+              autoFocus
             />
           </label>
         </div>

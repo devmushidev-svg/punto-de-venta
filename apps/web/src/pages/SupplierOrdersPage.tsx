@@ -230,39 +230,48 @@ export function SupplierOrdersPage() {
   }
 
   return (
-    <div className="mx-auto max-w-[76rem] space-y-4 pf-safe-page">
-      <section className="flex flex-wrap items-end gap-x-10 gap-y-4 border-b border-pf-border pb-4">
+    <div className="mx-auto max-w-[78rem] space-y-5 pf-safe-page">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-[11px] font-semibold text-pf-muted">Esperando mercancía</p>
-          <p className="mt-1 text-3xl font-semibold tabular-nums tracking-tight text-pf-text">{summary.open}</p>
-          <p className="mt-0.5 text-xs text-pf-text-tertiary">
-            {summary.open === 0 ? "Ningún pedido abierto" : summary.open === 1 ? "pedido sin recibir" : "pedidos sin recibir"}
-          </p>
-        </div>
-        <div>
-          <p className="text-[11px] font-semibold text-pf-muted">Atrasados</p>
-          <p
-            className={`mt-1 text-2xl font-semibold tabular-nums tracking-tight ${
-              summary.late > 0 ? "text-pf-danger" : "text-pf-text-tertiary"
-            }`}
-          >
-            {summary.late}
-          </p>
-          <p className="mt-0.5 text-xs text-pf-text-tertiary">
-            {summary.late === 0 ? "Nadie se pasó de fecha" : "pasaron la fecha acordada"}
+          <h1 className="text-2xl font-bold tracking-tight text-pf-text">Pedidos a proveedor</h1>
+          <p className="mt-1 text-sm text-pf-text-tertiary">
+            Control de órdenes enviadas a proveedores y entregas pendientes antes de ingresar la compra.
           </p>
         </div>
         {hasPermission(user, PERMISSION_KEYS.PURCHASES_RECORD) ? (
-          <Link to="/compras" className="ml-auto self-center">
+          <Link to="/compras" className="shrink-0">
             <Button variant="secondary" type="button" className="min-h-10">
               <Truck className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
               Registrar la compra
             </Button>
           </Link>
         ) : null}
+      </div>
+
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <Card className="rounded-2xl p-5">
+          <p className="text-xs font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">Esperando mercancía</p>
+          <p className="mt-2 text-3xl font-bold tabular-nums tracking-tight text-pf-text">{summary.open}</p>
+          <p className="mt-1 text-xs text-pf-muted">
+            {summary.open === 0 ? "Ningún pedido abierto" : summary.open === 1 ? "Pedido sin recibir" : "Pedidos sin recibir"}
+          </p>
+        </Card>
+        <Card className={`rounded-2xl p-5 ${summary.late > 0 ? "border-pf-danger-soft bg-pf-danger-soft/30" : ""}`}>
+          <p className="text-xs font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">Atrasados</p>
+          <p
+            className={`mt-2 text-3xl font-bold tabular-nums tracking-tight ${
+              summary.late > 0 ? "text-pf-danger" : "text-pf-text"
+            }`}
+          >
+            {summary.late}
+          </p>
+          <p className="mt-1 text-xs text-pf-muted">
+            {summary.late === 0 ? "Ninguno pasó la fecha acordada" : "Pasaron la fecha acordada"}
+          </p>
+        </Card>
       </section>
 
-      <Card className="overflow-hidden p-0">
+      <Card className="overflow-hidden rounded-2xl p-0">
         {loading ? (
           <p className="p-8 text-center text-sm text-pf-muted">Cargando…</p>
         ) : sorted.length === 0 ? (
@@ -302,10 +311,12 @@ export function SupplierOrdersPage() {
                         {o.orderNumber ?? o.id.slice(0, 8)}
                         <span className="mt-0.5 block font-sans text-xs text-pf-muted">{formatDate(o.createdAt)}</span>
                       </td>
-                      <td className="max-w-0 truncate px-4 py-3 font-medium text-pf-text">
+                      <td className="min-w-[170px] max-w-[240px] truncate px-4 py-3 font-medium text-pf-text" title={o.supplier?.name ?? "Sin proveedor"}>
                         {o.supplier?.name ?? "Sin proveedor"}
                       </td>
-                      <td className="max-w-0 truncate px-4 py-3 text-pf-text-tertiary">{content}</td>
+                      <td className="min-w-[200px] max-w-[300px] truncate px-4 py-3 text-pf-text-tertiary" title={content}>
+                        {content}
+                      </td>
                       <td className="whitespace-nowrap px-4 py-3">
                         <span
                           className={`inline-flex items-center gap-1.5 font-medium ${
@@ -351,10 +362,10 @@ export function SupplierOrdersPage() {
         )}
       </Card>
 
-      <Card className="space-y-3 p-4">
-        <h2 className="text-sm font-semibold text-pf-text">Nuevo pedido</h2>
+      <Card className="space-y-4 rounded-2xl p-5">
+        <h2 className="text-base font-semibold text-pf-text">Nuevo pedido</h2>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-3">
           <Field label="Proveedor">
             <Select value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
               <option value="">Sin proveedor</option>
@@ -365,18 +376,17 @@ export function SupplierOrdersPage() {
               ))}
             </Select>
           </Field>
-          <Field label="¿Para cuándo lo espera?">
+          <Field label="Entrega esperada">
             <Input type="date" value={expectedDate} onChange={(e) => setExpectedDate(e.target.value)} />
+          </Field>
+          <Field label="Notas (opcional)">
+            <Input value={orderNotes} onChange={(e) => setOrderNotes(e.target.value)} placeholder="Ej. entregar por la mañana" />
           </Field>
         </div>
 
-        <Field label="Notas (opcional)">
-          <Input value={orderNotes} onChange={(e) => setOrderNotes(e.target.value)} placeholder="Ej. entregar por la mañana" />
-        </Field>
-
         <div className="relative">
           <Search
-            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-pf-muted"
+            className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-pf-muted"
             strokeWidth={2}
             aria-hidden
           />
@@ -385,7 +395,7 @@ export function SupplierOrdersPage() {
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar producto por nombre o SKU…"
             aria-label="Buscar producto para agregar al pedido"
-            className="!pl-9"
+            className="!h-11 !rounded-xl !pl-10"
           />
         </div>
 

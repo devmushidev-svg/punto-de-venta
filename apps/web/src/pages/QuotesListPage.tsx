@@ -179,20 +179,16 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
   const convertRow = convertId ? list.find((x) => x.id === convertId) ?? null : null;
 
   return (
-    <div className="mx-auto max-w-[72rem] space-y-4 pf-safe-page">
+    <div className="mx-auto max-w-[76rem] space-y-5 pf-safe-page">
       {variant === "full" ? <VentasSectionNav /> : null}
 
-      {/* Lo pendiente es lo unico accionable: cuantas esperan y cuanto valen. */}
-      <section className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3 border-b border-pf-border pb-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-[11px] font-semibold text-pf-muted">Pendientes de convertir</p>
-          <p className="mt-1 text-3xl font-semibold tabular-nums tracking-tight text-pf-text">
-            {formatMoney(sym, pendingValue)}
-          </p>
-          <p className="mt-0.5 text-xs text-pf-text-tertiary">
-            {pending.length === 0
-              ? `Ninguna ${noun} esperando`
-              : `${pending.length} ${pending.length === 1 ? noun : isPreventas ? "PreVentas" : "cotizaciones"} sin cobrar`}
+          <h1 className="text-2xl font-bold tracking-tight text-pf-text">
+            {isPreventas ? "PreVentas" : "Cotizaciones"}
+          </h1>
+          <p className="mt-1 text-sm text-pf-text-tertiary">
+            Presupuestos guardados sin descontar inventario, listos para editar o convertir en venta.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -213,18 +209,44 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
             </Button>
           </Link>
         </div>
+      </div>
+
+      {/* Lo pendiente es lo unico accionable: cuantas esperan y cuanto valen. */}
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <Card className="rounded-2xl p-5">
+          <p className="text-xs font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">
+            Pendientes de convertir
+          </p>
+          <p className="mt-2 text-3xl font-bold tabular-nums tracking-tight text-pf-text">
+            {formatMoney(sym, pendingValue)}
+          </p>
+          <p className="mt-1 text-xs text-pf-muted">
+            {pending.length === 0
+              ? `Ninguna ${noun} esperando`
+              : `${pending.length} ${pending.length === 1 ? noun : isPreventas ? "PreVentas" : "cotizaciones"} sin cobrar`}
+          </p>
+        </Card>
+        <Card className="rounded-2xl p-5">
+          <p className="text-xs font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">
+            Total en historial
+          </p>
+          <p className="mt-2 text-3xl font-bold tabular-nums tracking-tight text-pf-text">{list.length}</p>
+          <p className="mt-1 text-xs text-pf-muted">
+            {list.length - pending.length} {list.length - pending.length === 1 ? "convertida o cerrada" : "convertidas o cerradas"}
+          </p>
+        </Card>
       </section>
 
       {err && convertId == null ? (
-        <p className="rounded-[var(--radius-pf)] border border-pf-danger-soft bg-pf-danger-soft px-3 py-2 text-sm font-medium text-pf-danger">
+        <p className="rounded-xl border border-pf-danger-soft bg-pf-danger-soft px-3 py-2 text-sm font-medium text-pf-danger">
           {err}
         </p>
       ) : null}
 
-      <Card className="p-3">
+      <Card className="rounded-2xl p-3 sm:p-4">
         <div className="relative">
           <Search
-            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-pf-muted"
+            className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-pf-muted"
             strokeWidth={2}
             aria-hidden
           />
@@ -233,12 +255,13 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
             onChange={(e) => setQ(e.target.value)}
             placeholder="Buscar por cliente, número, producto o referencia…"
             aria-label={`Buscar ${noun}`}
-            className="!pl-9"
+            className="!pl-10"
+            autoFocus
           />
         </div>
       </Card>
 
-      <Card className="overflow-hidden p-0">
+      <Card className="overflow-hidden rounded-2xl p-0">
         {loading ? (
           <p className="p-8 text-center text-sm text-pf-muted">Cargando…</p>
         ) : filtered.length === 0 ? (
@@ -285,13 +308,15 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
                       <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-pf-text-tertiary">
                         {row.quoteNumber ?? row.id.slice(0, 8)}
                       </td>
-                      <td className="max-w-0 px-4 py-3">
-                        <span className="block truncate font-medium text-pf-text">
+                      <td className="min-w-[170px] max-w-[240px] px-4 py-3">
+                        <span className="block truncate font-medium text-pf-text" title={row.customer?.name ?? "Sin cliente"}>
                           {row.customer?.name ?? "Sin cliente"}
                         </span>
                         {ref ? <span className="block truncate text-xs text-pf-text-tertiary">{ref}</span> : null}
                       </td>
-                      <td className="max-w-0 truncate px-4 py-3 text-pf-text-tertiary">{contentSummary(row.lines)}</td>
+                      <td className="min-w-[200px] max-w-[300px] truncate px-4 py-3 text-pf-text-tertiary" title={contentSummary(row.lines)}>
+                        {contentSummary(row.lines)}
+                      </td>
                       <td className="whitespace-nowrap px-4 py-3">
                         <span className="block text-pf-text-secondary">{ageLabel(row.createdAt)}</span>
                         <span className="block text-xs text-pf-muted">{formatDate(row.createdAt)}</span>

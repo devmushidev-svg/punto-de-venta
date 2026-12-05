@@ -1,11 +1,24 @@
+import { CreditCard, DatabaseBackup, FileText, Keyboard, Printer, ShieldCheck, Smartphone, Wallet } from "lucide-react";
 import type { ReactNode } from "react";
-import { PageHero } from "../components/PageHero";
 import { Card } from "../components/ui";
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({
+  icon,
+  title,
+  children,
+}: {
+  icon: ReactNode;
+  title: string;
+  children: ReactNode;
+}) {
   return (
-    <Card className="pf-glass-card-panel space-y-2 p-4">
-      <h2 className="text-base font-semibold text-pf-text">{title}</h2>
+    <Card className="space-y-2.5 rounded-2xl p-5">
+      <div className="flex items-center gap-2.5">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-pf-primary-soft text-pf-primary-hover">
+          {icon}
+        </span>
+        <h2 className="text-base font-semibold text-pf-text">{title}</h2>
+      </div>
       <div className="space-y-2 text-sm leading-relaxed text-pf-text-secondary">{children}</div>
     </Card>
   );
@@ -14,111 +27,90 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 /** Contenido alineado con `docs/FAQ-INTERNO.md` (mantener ambos coherentes). */
 export function HelpPage() {
   return (
-    <div className="mx-auto max-w-3xl space-y-4 pf-safe-page">
-      <PageHero title="Ayuda / FAQ">
-        <p className="pf-page-lead">
-          Respuestas breves para operación y soporte. No sustituye documentación comercial de terceros ni textos legales. La misma información sin
-          iniciar sesión: <code className="rounded-lg bg-white/80 px-1.5 py-0.5 text-xs font-mono shadow-sm">/ayuda-publica</code> (enlace en la pantalla
-          de login).
+    <div className="mx-auto max-w-5xl space-y-5 pf-safe-page">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight text-pf-text">Ayuda y preguntas frecuentes</h1>
+        <p className="mt-1 text-sm text-pf-text-tertiary">
+          Guía rápida de operación diaria, atajos de teclado, caja e impresión. También disponible sin iniciar sesión en{" "}
+          <code className="rounded-md bg-pf-surface-elevated px-1.5 py-0.5 font-mono text-xs text-pf-text">/ayuda-publica</code>.
         </p>
-      </PageHero>
+      </div>
 
-      <Section title="Modo de operación (PreVenta / POS)">
-        <p>
-          En <strong>Configuración → Apariencia → Flujo de ventas</strong> puede elegir cómo se ordena la cinta <strong>Facturación</strong>:
-        </p>
-        <ul className="list-disc pl-5 space-y-1">
-          <li>
-            <strong>Mixto</strong>: orden estándar (nueva venta y cotizaciones en sus bloques habituales).
-          </li>
-          <li>
-            <strong>Énfasis en PreVentas</strong>: el bloque <strong>Cotizaciones / PreVentas</strong> aparece justo después de <strong>Nueva venta</strong> para
-            priorizar pedidos y preventas.
-          </li>
-          <li>
-            <strong>Énfasis en caja</strong>: cotizaciones quedan al final de la cinta (siguen accesibles, pero el flujo principal favorece venta en caja).
-          </li>
-        </ul>
-        <p className="text-xs text-pf-text-tertiary">
-          Equivale a la clave <code className="rounded bg-pf-surface px-1 text-[11px]">salesWorkflow</code> en el JSON general del API.
-        </p>
-      </Section>
+      <div className="grid gap-4 md:grid-cols-2">
+        <Section icon={<Keyboard className="h-4 w-4" strokeWidth={2} aria-hidden />} title="Atajos rápidos en caja">
+          <p>El punto de venta está optimizado para trabajar sin despegar las manos del teclado:</p>
+          <ul className="list-disc space-y-1 pl-5">
+            <li>
+              <strong>F8</strong>: Cobrar e imprimir (acción principal) · <strong>F5</strong>: Guardar sin imprimir.
+            </li>
+            <li>
+              <strong>F2</strong>: Cambiar cliente · <strong>F6</strong>: Crear nuevo cliente · <strong>F3</strong>: Nuevo producto · <strong>F4</strong>: Buscar producto.
+            </li>
+            <li>
+              En formularios y ventanas: presione <strong>Enter</strong> para avanzar al siguiente campo y <strong>Ctrl+Enter</strong> para guardar.
+            </li>
+          </ul>
+        </Section>
 
-      <Section title="Impresión térmica (80 mm)">
-        <p>
-          Abra el ticket desde la <strong>lista de ventas</strong> (enlace en cada fila) o desde el comprobante carta. La ruta es{" "}
-          <code className="rounded bg-pf-surface px-1 text-xs">/ventas/…/ticket</code>.
-        </p>
-        <p>
-          El texto del ticket se configura en <strong>Configuración → Factura y ticket</strong> (JSON <code className="text-xs">invoice.ticket</code>
-          : pie, cabecera, desglose ISV, etc.).
-        </p>
-        <p>
-          Use <strong>Imprimir</strong> en el navegador y elija la impresora térmica. Debe estar instalada en Windows (u otro SO) como
-          impresora del equipo; el servidor no instala drivers.
-        </p>
-      </Section>
+        <Section icon={<CreditCard className="h-4 w-4" strokeWidth={2} aria-hidden />} title="Formas de pago y pestañas">
+          <p>
+            Puede cobrar con <strong>Contado</strong>, <strong>Tarjeta</strong>, <strong>Transferencia</strong>, <strong>Crédito</strong> o elegir{" "}
+            <strong>Efectivo</strong>, <strong>Depósito</strong> y <strong>Cheque</strong> desde el selector <em>Otro método…</em>.
+          </p>
+          <p>
+            Cada pantalla o venta que abra permanece como una pestaña en la barra superior para cambiar de módulo sin perder su trabajo.
+          </p>
+        </Section>
 
-      <Section title="Comprobante carta y PDF">
-        <p>
-          Vista HTML: <code className="rounded bg-pf-surface px-1 text-xs">/ventas/…/comprobante</code>. Use{" "}
-          <strong>Imprimir / PDF (navegador)</strong> y “Guardar como PDF” si lo prefiere desde el navegador.
-        </p>
-        <p>
-          <strong>Descargar PDF (servidor)</strong> en esa misma pantalla llama a la API y baja un PDF generado en el servidor (misma lógica de
-          título, SKU e ISV que la configuración de factura). Si configuró un logo en <strong>Empresa</strong> (URL HTTPS o imagen en data URL PNG/JPEG),
-          el PDF del servidor intenta mostrarlo en el encabezado cuando el servidor puede obtener la imagen.
-        </p>
-      </Section>
+        <Section icon={<Printer className="h-4 w-4" strokeWidth={2} aria-hidden />} title="Impresión térmica (80 mm)">
+          <p>
+            Al cobrar con <strong>F8</strong> se imprime el ticket automáticamente. También puede reimprimir cualquier venta desde{" "}
+            <strong>Ventas</strong> seleccionando la fila y pulsando <strong>Imprimir</strong>.
+          </p>
+          <p>
+            Los textos de encabezado, pie de ticket y desglose de impuesto se ajustan en <strong>Configuración → Factura y ticket</strong>. La impresora térmica debe estar instalada en Windows.
+          </p>
+        </Section>
 
-      <Section title="Copia de seguridad (backup)">
-        <p>
-          Solo <strong>administrador</strong>: en <strong>Configuración</strong> puede descargar un archivo <strong>JSON</strong> con los datos de la
-          organización.
-        </p>
-        <p>
-          <strong>Restaurar</strong> no está automatizado en la aplicación: guarde copias en un lugar seguro y siga el procedimiento interno de su
-          equipo si necesita recuperación.
-        </p>
-      </Section>
+        <Section icon={<FileText className="h-4 w-4" strokeWidth={2} aria-hidden />} title="Comprobante carta y PDF">
+          <p>
+            Desde <strong>Ventas → Comprobante</strong> o el botón <strong>Factura carta</strong> en la venta puede abrir la versión en tamaño carta para imprimir o guardar como PDF.
+          </p>
+          <p>
+            Si configuró el logotipo de su negocio en <strong>Empresa</strong>, aparecerá automáticamente en el encabezado del PDF.
+          </p>
+        </Section>
 
-      <Section title="Permisos y sesión (PERM_STALE)">
-        <p>
-          Si un administrador cambia el <strong>rol</strong> o la <strong>matriz de permisos</strong> de un usuario, el token anterior deja de ser
-          válido: puede ver un cierre de sesión con código <strong>PERM_STALE</strong>. Debe <strong>iniciar sesión de nuevo</strong>.
-        </p>
-        <p>Lo que el menú no muestra debe responder con error 403 en la API si alguien llama la ruta directamente.</p>
-      </Section>
+        <Section icon={<Wallet className="h-4 w-4" strokeWidth={2} aria-hidden />} title="Caja y arqueo de turno">
+          <p>
+            Antes de cobrar ventas, registrar compras de contado o recibir abonos, abra su turno en <strong>Caja</strong>.
+          </p>
+          <p>
+            El cierre muestra desglose por efectivo, tarjeta, transferencia, depósito, cheque, créditos y gastos del turno. Los abonos de CxC de facturas de días anteriores se controlan aparte en el arqueo.
+          </p>
+        </Section>
 
-      <Section title="PWA / “instalar app”">
-        <p>
-          En producción con <strong>HTTPS</strong> y manifest/service worker, el navegador puede ofrecer instalar la app. En desarrollo local suele
-          bastar un favorito o acceso directo al URL. Depende del navegador (Chrome, Edge, etc.).
-        </p>
-      </Section>
+        <Section icon={<ShieldCheck className="h-4 w-4" strokeWidth={2} aria-hidden />} title="Permisos y cierre de sesión">
+          <p>
+            Si un administrador modifica el <strong>rol</strong> o los <strong>permisos</strong> de un usuario mientras trabaja, el sistema cerrará la sesión de forma segura para aplicar los cambios.
+          </p>
+          <p>Solo necesita iniciar sesión nuevamente para continuar con los permisos actualizados.</p>
+        </Section>
 
-      <Section title="Desarrollo y base de datos (equipo técnico)">
-        <ul className="list-disc pl-5 space-y-1">
-          <li>
-            Esquema: <code className="text-xs">npm run db:push -w apps/api</code>
-          </li>
-          <li>
-            Datos demo: <code className="text-xs">npm run db:seed -w apps/api</code>
-          </li>
-          <li>
-            Compilar: <code className="text-xs">npm run verify</code> en la raíz del repositorio
-          </li>
-        </ul>
-      </Section>
+        <Section icon={<DatabaseBackup className="h-4 w-4" strokeWidth={2} aria-hidden />} title="Copia de seguridad (backup)">
+          <p>
+            Los administradores pueden descargar una copia completa en formato <strong>JSON</strong> desde <strong>Configuración</strong>.
+          </p>
+          <p>Guarde sus respaldos periódicamente en una unidad externa o nube segura.</p>
+        </Section>
 
-      <Section title="Caja y “efectivo sugerido”">
-        <p>
-          El diario usa ventas con <strong>fecha dentro de la sesión</strong> y gastos del mismo usuario en ese intervalo. La referencia de efectivo
-          suma el abonado solo en facturas a crédito <strong>emitidas en ese turno</strong>. Un abono en CxC a una factura de otro día{" "}
-          <strong>no</strong> entra al cálculo; si cobró en efectivo, ajústelo al arqueo. Ver detalle en la pantalla <strong>Caja</strong> (
-          <code className="text-xs">/caja</code>).
-        </p>
-      </Section>
+        <Section icon={<Smartphone className="h-4 w-4" strokeWidth={2} aria-hidden />} title="Instalación como aplicación (PWA)">
+          <p>
+            Cuando el sistema corre sobre <strong>HTTPS</strong>, Chrome o Edge permiten instalar MultiPOS como aplicación de escritorio o tableta desde la barra de direcciones.
+          </p>
+          <p>En instalaciones locales basta con crear un acceso directo o fijar la pestaña en el navegador.</p>
+        </Section>
+      </div>
     </div>
   );
 }

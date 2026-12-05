@@ -1,6 +1,5 @@
 import { FileDown, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { PageHero } from "../components/PageHero";
 import { Navigate } from "react-router-dom";
 import { apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
@@ -277,162 +276,234 @@ export function ReportsPage() {
   });
 
   return (
-    <div className="space-y-4 pf-safe-page">
-      <div className="space-y-4">
-        <PageHero title={"Reportes"}>
-          <p className="pf-page-lead max-w-2xl">
+    <div className="space-y-5 pf-safe-page">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-pf-text">Reportes</h1>
+          <p className="mt-1 text-sm text-pf-text-tertiary">
             Resumen de ventas, existencias y productos más vendidos
-            {canExpensesTab || canPayrollTab ? ", junto con gastos y planillas" : ""}. Filtre por fechas y exporte a CSV para Excel cuando lo necesite.
+            {canExpensesTab || canPayrollTab ? ", junto con gastos y planillas" : ""}. Filtre por fechas y exporte a CSV cuando lo necesite.
           </p>
-        </PageHero>
-        <nav
-          className="pf-card-surface flex flex-wrap gap-2 p-2"
-          aria-label="Tipo de reporte"
-        >
-          {visibleTabs.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id)}
-              className={`min-h-[44px] touch-manipulation rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors sm:min-h-0 sm:py-2 ${
-                tab === t.id
-                  ? "bg-pf-primary text-[color:var(--pf-primary-foreground)]"
-                  : "text-pf-text-soft hover:bg-[color:var(--pf-surface-overlay)] hover:text-pf-text"
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </nav>
+        </div>
       </div>
 
-      {(tab === "ventas" || tab === "vendedores" || tab === "top" || tab === "gastos") && (
-        <Card className="flex flex-wrap items-end gap-3 p-3">
-          <label className="flex min-w-[144px] flex-1 flex-col text-xs font-semibold text-pf-text-secondary sm:flex-none">
-            Desde
-            <Input type="date" className="mt-1 min-h-11 sm:min-h-10" value={from} onChange={(e) => setFrom(e.target.value)} />
-          </label>
-          <label className="flex min-w-[144px] flex-1 flex-col text-xs font-semibold text-pf-text-secondary sm:flex-none">
-            Hasta
-            <Input type="date" className="mt-1 min-h-11 sm:min-h-10" value={to} onChange={(e) => setTo(e.target.value)} />
-          </label>
-          <Button
-            type="button"
-            variant="secondary"
-            className="min-h-11 w-full shadow-sm sm:w-auto sm:min-h-10"
-            onClick={() => {
-              if (tab === "ventas") loadSales();
-              if (tab === "top") loadTop();
-              if (tab === "vendedores") loadSellers();
-              if (tab === "gastos") loadExpenses();
-            }}
+      <Card className="space-y-3 rounded-2xl p-3 sm:p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <nav
+            className="flex flex-wrap gap-1.5 rounded-xl bg-pf-surface p-1"
+            aria-label="Tipo de reporte"
           >
-            <RefreshCw className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-            Actualizar
-          </Button>
-        </Card>
-      )}
+            {visibleTabs.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                className={`min-h-9 whitespace-nowrap touch-manipulation rounded-lg px-3.5 py-1.5 text-sm font-semibold transition-all ${
+                  tab === t.id
+                    ? "bg-pf-surface-elevated text-pf-primary-hover shadow-[var(--pf-shadow-warm-sm)]"
+                    : "text-pf-text-secondary hover:text-pf-text"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </nav>
 
-      {tab === "inventario" ? (
-        <Card className="flex flex-wrap items-stretch justify-end gap-2 p-3 sm:items-center">
-          <Button type="button" variant="secondary" className="min-h-11 flex-1 sm:flex-none sm:min-h-10" onClick={() => loadInv()}>
-            <RefreshCw className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-            Actualizar inventario
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            className="min-h-11 flex-1 sm:flex-none sm:min-h-10"
-            onClick={exportInventoryCsv}
-            disabled={!inventory?.products.length}
-          >
-            <FileDown className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-            CSV inventario (todos)
-          </Button>
-        </Card>
-      ) : null}
+          {tab === "inventario" || tab === "planillas" ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                className="min-h-9 shrink-0"
+                onClick={() => {
+                  if (tab === "inventario") loadInv();
+                  if (tab === "planillas") loadPayroll();
+                }}
+              >
+                <RefreshCw className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                Actualizar
+              </Button>
+              {tab === "inventario" ? (
+                <Button type="button" variant="secondary" className="min-h-9 shrink-0" onClick={exportInventoryCsv} disabled={!inventory?.products.length}>
+                  <FileDown className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                  CSV inventario
+                </Button>
+              ) : null}
+              {tab === "planillas" && canPayrollTab ? (
+                <Button type="button" variant="secondary" className="min-h-9 shrink-0" onClick={exportPayrollCsv} disabled={payrollRows.length === 0}>
+                  <FileDown className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                  CSV resumen
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
 
-      {tab === "planillas" && canPayrollTab ? (
-        <Card className="flex flex-wrap items-stretch justify-end gap-2 p-3 sm:items-center">
-          <Button type="button" variant="secondary" className="min-h-11 flex-1 sm:flex-none sm:min-h-10" onClick={() => loadPayroll()}>
-            <RefreshCw className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-            Actualizar planillas
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            className="min-h-11 flex-1 sm:flex-none sm:min-h-10"
-            onClick={exportPayrollCsv}
-            disabled={payrollRows.length === 0}
-          >
-            <FileDown className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-            CSV resumen
-          </Button>
-        </Card>
-      ) : null}
+        {(tab === "ventas" || tab === "vendedores" || tab === "top" || tab === "gastos") && (
+          <div className="flex flex-wrap items-end justify-between gap-3 border-t border-[var(--pf-border-soft)] pt-3">
+            <div className="flex flex-wrap items-end gap-2.5">
+              <label className="flex min-w-[144px] flex-1 flex-col text-[11px] font-semibold uppercase tracking-[0.04em] text-pf-text-tertiary sm:flex-none">
+                Desde
+                <Input
+                  type="date"
+                  className="mt-1 !h-9 !min-h-9 text-sm"
+                  value={from}
+                  onChange={(e) => setFrom(e.target.value)}
+                />
+              </label>
+              <label className="flex min-w-[144px] flex-1 flex-col text-[11px] font-semibold uppercase tracking-[0.04em] text-pf-text-tertiary sm:flex-none">
+                Hasta
+                <Input
+                  type="date"
+                  className="mt-1 !h-9 !min-h-9 text-sm"
+                  value={to}
+                  onChange={(e) => setTo(e.target.value)}
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                className="min-h-9 shrink-0"
+                onClick={() => {
+                  if (tab === "ventas") loadSales();
+                  if (tab === "top") loadTop();
+                  if (tab === "vendedores") loadSellers();
+                  if (tab === "gastos") loadExpenses();
+                }}
+              >
+                <RefreshCw className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                Actualizar
+              </Button>
+              {tab === "ventas" && (
+                <Button type="button" variant="secondary" className="min-h-9 shrink-0" onClick={exportSalesCsv} disabled={!salesSum}>
+                  <FileDown className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                  Exportar CSV
+                </Button>
+              )}
+              {tab === "vendedores" && (
+                <Button type="button" variant="secondary" className="min-h-9 shrink-0" onClick={exportSellersCsv} disabled={sellerRows.length === 0}>
+                  <FileDown className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                  Exportar CSV
+                </Button>
+              )}
+              {tab === "top" && (
+                <Button type="button" variant="secondary" className="min-h-9 shrink-0" onClick={exportTopCsv} disabled={topRows.length === 0}>
+                  <FileDown className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                  Exportar CSV
+                </Button>
+              )}
+              {tab === "gastos" && canExpensesTab && (
+                <Button type="button" variant="secondary" className="min-h-9 shrink-0" onClick={exportExpensesCsv} disabled={!expensesSum?.byCategory.length}>
+                  <FileDown className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                  CSV por categoría
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+      </Card>
 
       {loading ? (
-        <p className="pf-card-surface px-4 py-4 text-center font-medium text-pf-muted">
+        <p className="pf-card-surface rounded-2xl px-4 py-6 text-center text-sm font-medium text-pf-muted">
           Cargando…
         </p>
       ) : null}
 
       {tab === "ventas" && salesSum ? (
-        <Card className="max-w-md space-y-3 p-5">
-          <p className="text-sm font-medium text-pf-text-soft">Resumen en el rango seleccionado (todas las ventas)</p>
-          <div className="space-y-2 text-sm">
-            <div className="flex justify-between">
-              <span className="text-pf-text-soft">Tickets / ventas</span>
-              <strong className="tabular-nums text-pf-text">{salesSum.count}</strong>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-pf-text-soft">Subtotal</span>
-              <span className="tabular-nums">{formatMoney(sym, salesSum.subtotal)}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-pf-text-soft">Impuesto</span>
-              <span className="tabular-nums">{formatMoney(sym, salesSum.tax)}</span>
-            </div>
-            <div className="flex justify-between border-t border-[var(--pf-border-soft)] pt-2 text-lg font-semibold text-pf-text">
-              <span>Total</span>
-              <span className="tabular-nums">{formatMoney(sym, salesSum.total)}</span>
-            </div>
+        <div className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Card className="rounded-2xl p-5">
+              <p className="text-xs font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">
+                Tickets / ventas
+              </p>
+              <p className="mt-2 text-3xl font-bold tabular-nums tracking-tight text-pf-text">
+                {salesSum.count}
+              </p>
+              <p className="mt-1 text-xs text-pf-muted">Documentos emitidos en el rango</p>
+            </Card>
+            <Card className="rounded-2xl p-5">
+              <p className="text-xs font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">
+                Subtotal gravado
+              </p>
+              <p className="mt-2 text-3xl font-bold tabular-nums tracking-tight text-pf-text">
+                {formatMoney(sym, salesSum.subtotal)}
+              </p>
+              <p className="mt-1 text-xs text-pf-muted">Base antes de impuestos</p>
+            </Card>
+            <Card className="rounded-2xl p-5">
+              <p className="text-xs font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">
+                Impuesto (ISV)
+              </p>
+              <p className="mt-2 text-3xl font-bold tabular-nums tracking-tight text-pf-text">
+                {formatMoney(sym, salesSum.tax)}
+              </p>
+              <p className="mt-1 text-xs text-pf-muted">Total de impuestos recaudados</p>
+            </Card>
+            <Card className="rounded-2xl border-pf-primary/25 bg-pf-primary-soft/35 p-5">
+              <p className="text-xs font-semibold uppercase tracking-[0.06em] text-pf-primary-hover">
+                Total vendido
+              </p>
+              <p className="mt-2 text-3xl font-bold tabular-nums tracking-tight text-pf-text">
+                {formatMoney(sym, salesSum.total)}
+              </p>
+              <p className="mt-1 text-xs text-pf-text-secondary">
+                Ticket promedio: {formatMoney(sym, salesSum.count ? salesSum.total / salesSum.count : 0)}
+              </p>
+            </Card>
           </div>
-          <Button type="button" variant="secondary" className="min-h-[48px] w-full shadow-md" onClick={exportSalesCsv}>
-            <FileDown className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-            Descargar CSV (resumen)
-          </Button>
-        </Card>
+          <Card className="rounded-2xl px-5 py-3.5 text-sm text-pf-text-secondary">
+            Mostrando todas las ventas activas
+            {from || to ? ` entre ${from || "el inicio"} y ${to || "hoy"}` : " del historial completo"}.
+          </Card>
+        </div>
       ) : null}
 
       {tab === "inventario" && inventory ? (
         <div className="space-y-4">
-          <Card className="p-4">
-            <p className="text-sm font-semibold text-pf-text-soft">Valor inventario a costo</p>
-            <p className="text-2xl font-semibold tabular-nums text-pf-text">{formatMoney(sym, inventory.stockValueAtCost)}</p>
-            <p className="mt-2 text-sm font-semibold text-pf-warning">
-              Artículos bajo mínimo: {inventory.lowStock.length}
-            </p>
-          </Card>
-          <Card className="pf-table-shell overflow-x-auto p-0">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <Card className="rounded-2xl p-5">
+              <p className="text-xs font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">
+                Valor inventario a costo
+              </p>
+              <p className="mt-2 text-3xl font-bold tabular-nums tracking-tight text-pf-text">
+                {formatMoney(sym, inventory.stockValueAtCost)}
+              </p>
+              <p className="mt-1 text-xs text-pf-muted">{inventory.products.length} productos activos</p>
+            </Card>
+            <Card className="rounded-2xl p-5">
+              <p className="text-xs font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">
+                Artículos bajo mínimo
+              </p>
+              <p className={`mt-2 text-3xl font-bold tabular-nums tracking-tight ${inventory.lowStock.length > 0 ? "text-pf-warning" : "text-pf-success"}`}>
+                {inventory.lowStock.length}
+              </p>
+              <p className="mt-1 text-xs text-pf-muted">
+                {inventory.lowStock.length > 0 ? "Requieren reposición pronta" : "Todo el stock sobre el mínimo"}
+              </p>
+            </Card>
+          </div>
+          <Card className="pf-table-shell overflow-x-auto rounded-2xl p-0">
             <table className="w-full min-w-[640px] text-sm">
               <thead className="sticky top-0 z-10">
                 <tr className="pf-table-thead text-left text-xs">
-                  <th className="p-2">SKU</th>
-                  <th className="p-2">Nombre</th>
-                  <th className="p-2 text-right">Stock</th>
-                  <th className="p-2 text-right">Costo</th>
-                  <th className="p-2 text-right">Precio</th>
+                  <th className="px-4 py-3">SKU</th>
+                  <th className="px-4 py-3">Nombre</th>
+                  <th className="px-4 py-3 text-right">Stock</th>
+                  <th className="px-4 py-3 text-right">Costo</th>
+                  <th className="px-4 py-3 text-right">Precio</th>
                 </tr>
               </thead>
               <tbody className="pf-table-body">
                 {inventory.products.slice(0, 200).map((p) => (
                   <tr key={p.id} className="pf-table-row pf-table-row-hoverable">
-                    <td className="p-2 font-mono text-xs">{p.sku}</td>
-                    <td className="p-2">{p.name}</td>
-                    <td className="p-2 text-right">{p.stock}</td>
-                    <td className="p-2 text-right">{formatMoney(sym, p.cost)}</td>
-                    <td className="p-2 text-right">{formatMoney(sym, p.price)}</td>
+                    <td className="px-4 py-2.5 font-mono text-xs text-pf-muted">{p.sku}</td>
+                    <td className="px-4 py-2.5 font-medium text-pf-text">{p.name}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums">{p.stock}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums">{formatMoney(sym, p.cost)}</td>
+                    <td className="px-4 py-2.5 text-right font-semibold tabular-nums">{formatMoney(sym, p.price)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -442,151 +513,138 @@ export function ReportsPage() {
       ) : null}
 
       {tab === "vendedores" ? (
-        <Card className="pf-table-shell overflow-x-auto p-0">
-          <div className="flex items-center justify-between gap-3 border-b border-[var(--pf-border-soft)] bg-[color:var(--pf-surface-overlay)] p-3">
-            <p className="text-xs text-pf-muted">Ventas registradas por cada vendedor en el rango. Sirve para comisiones.</p>
-            <Button type="button" variant="secondary" className="min-h-11 shrink-0 shadow-sm sm:min-h-10" onClick={exportSellersCsv} disabled={sellerRows.length === 0}>
-              <FileDown className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-              Exportar CSV
-            </Button>
+        <Card className="pf-table-shell overflow-x-auto rounded-2xl p-0">
+          <div className="border-b border-[var(--pf-border-soft)] bg-pf-surface/50 px-4 py-2.5">
+            <p className="text-xs text-pf-muted">Ventas registradas por cada vendedor en el rango seleccionado. Útil para cálculo de comisiones.</p>
           </div>
           <table className="w-full min-w-[420px] text-sm">
             <thead className="sticky top-0 z-10">
               <tr className="pf-table-thead text-left text-xs">
-                <th className="p-2">Vendedor</th>
-                <th className="p-2 text-right">Ventas</th>
-                <th className="p-2 text-right">Total vendido</th>
-                <th className="p-2 text-right">Promedio por venta</th>
+                <th className="px-4 py-3">Vendedor</th>
+                <th className="px-4 py-3 text-right">Ventas</th>
+                <th className="px-4 py-3 text-right">Total vendido</th>
+                <th className="px-4 py-3 text-right">Promedio por venta</th>
               </tr>
             </thead>
             <tbody className="pf-table-body">
               {sellerRows.map((r) => (
                 <tr key={r.seller} className="pf-table-row pf-table-row-hoverable">
-                  <td className={`p-2 ${r.seller === "Sin vendedor" ? "text-pf-muted" : "font-medium"}`}>{r.seller}</td>
-                  <td className="p-2 text-right tabular-nums">{r.count}</td>
-                  <td className="p-2 text-right font-medium tabular-nums">{formatMoney(sym, r.total)}</td>
-                  <td className="p-2 text-right tabular-nums">{formatMoney(sym, r.count ? r.total / r.count : 0)}</td>
+                  <td className={`px-4 py-2.5 ${r.seller === "Sin vendedor" ? "text-pf-muted" : "font-medium text-pf-text"}`}>{r.seller}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums">{r.count}</td>
+                  <td className="px-4 py-2.5 text-right font-semibold tabular-nums">{formatMoney(sym, r.total)}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums">{formatMoney(sym, r.count ? r.total / r.count : 0)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-          {!loading && sellerRows.length === 0 ? <p className="p-6 text-center font-medium text-pf-muted">Sin ventas en el rango</p> : null}
+          {!loading && sellerRows.length === 0 ? <p className="p-8 text-center text-sm font-medium text-pf-muted">Sin ventas en el rango</p> : null}
         </Card>
       ) : null}
 
       {tab === "top" ? (
-        <Card className="pf-table-shell overflow-x-auto p-0">
-          <div className="flex justify-end border-b border-[var(--pf-border-soft)] bg-[color:var(--pf-surface-overlay)] p-3">
-            <Button
-              type="button"
-              variant="secondary"
-              className="min-h-11 w-full shadow-sm sm:w-auto sm:min-h-10"
-              onClick={exportTopCsv}
-              disabled={topRows.length === 0}
-            >
-              <FileDown className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-              Exportar CSV
-            </Button>
-          </div>
+        <Card className="pf-table-shell overflow-x-auto rounded-2xl p-0">
           <table className="w-full min-w-[520px] text-sm">
             <thead className="sticky top-0 z-10">
               <tr className="pf-table-thead text-left text-xs">
-                <th className="p-2">SKU</th>
-                <th className="p-2">Producto</th>
-                <th className="p-2 text-right">Cant. vendida</th>
-                <th className="p-2 text-right">Importe líneas</th>
+                <th className="px-4 py-3">SKU</th>
+                <th className="px-4 py-3">Producto</th>
+                <th className="px-4 py-3 text-right">Cant. vendida</th>
+                <th className="px-4 py-3 text-right">Importe líneas</th>
               </tr>
             </thead>
             <tbody className="pf-table-body">
               {topRows.map((r) => (
                 <tr key={r.productId} className="pf-table-row pf-table-row-hoverable">
-                  <td className="p-2 font-mono text-xs">{r.sku}</td>
-                  <td className="p-2">{r.name}</td>
-                  <td className="p-2 text-right">{r.qty}</td>
-                  <td className="p-2 text-right font-medium">{formatMoney(sym, r.lineTotal)}</td>
+                  <td className="px-4 py-2.5 font-mono text-xs text-pf-muted">{r.sku}</td>
+                  <td className="px-4 py-2.5 font-medium text-pf-text">{r.name}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums">{r.qty}</td>
+                  <td className="px-4 py-2.5 text-right font-semibold tabular-nums">{formatMoney(sym, r.lineTotal)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
           {!loading && topRows.length === 0 ? (
-            <p className="p-6 text-center font-medium text-pf-muted">Sin datos en el rango</p>
+            <p className="p-8 text-center text-sm font-medium text-pf-muted">Sin datos en el rango</p>
           ) : null}
         </Card>
       ) : null}
 
       {tab === "gastos" && canExpensesTab && expensesSum ? (
         <div className="space-y-4">
-          <Card className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-sm font-semibold text-pf-text-soft">Total gastos registrados (rango)</p>
-              <p className="text-2xl font-semibold tabular-nums text-pf-text">{formatMoney(sym, expensesSum.total)}</p>
-              <p className="mt-1 text-xs font-medium text-pf-muted">{expensesSum.count} movimientos</p>
-            </div>
-            <Button
-              type="button"
-              variant="secondary"
-              className="min-h-11 w-full shadow-md sm:w-auto sm:min-h-10"
-              onClick={exportExpensesCsv}
-              disabled={expensesSum.byCategory.length === 0}
-            >
-              <FileDown className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-              CSV por categoría
-            </Button>
-          </Card>
-          <Card className="pf-table-shell overflow-x-auto p-0">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <Card className="rounded-2xl p-5">
+              <p className="text-xs font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">
+                Total gastos (rango)
+              </p>
+              <p className="mt-2 text-3xl font-bold tabular-nums tracking-tight text-pf-text">
+                {formatMoney(sym, expensesSum.total)}
+              </p>
+              <p className="mt-1 text-xs text-pf-muted">Suma de todos los movimientos</p>
+            </Card>
+            <Card className="rounded-2xl p-5">
+              <p className="text-xs font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">
+                Movimientos registrados
+              </p>
+              <p className="mt-2 text-3xl font-bold tabular-nums tracking-tight text-pf-text">
+                {expensesSum.count}
+              </p>
+              <p className="mt-1 text-xs text-pf-muted">{expensesSum.byCategory.length} categorías con actividad</p>
+            </Card>
+          </div>
+          <Card className="pf-table-shell overflow-x-auto rounded-2xl p-0">
             <table className="w-full min-w-[480px] text-sm">
               <thead className="sticky top-0 z-10">
                 <tr className="pf-table-thead text-left text-xs">
-                  <th className="p-2">Categoría</th>
-                  <th className="p-2 text-right">Registros</th>
-                  <th className="p-2 text-right">Total</th>
+                  <th className="px-4 py-3">Categoría</th>
+                  <th className="px-4 py-3 text-right">Registros</th>
+                  <th className="px-4 py-3 text-right">Total</th>
                 </tr>
               </thead>
               <tbody className="pf-table-body">
                 {expensesSum.byCategory.map((r) => (
                   <tr key={r.category} className="pf-table-row pf-table-row-hoverable">
-                    <td className="p-2 font-medium">{r.category}</td>
-                    <td className="p-2 text-right">{r.count}</td>
-                    <td className="p-2 text-right">{formatMoney(sym, r.total)}</td>
+                    <td className="px-4 py-2.5 font-medium text-pf-text">{r.category}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums">{r.count}</td>
+                    <td className="px-4 py-2.5 text-right font-semibold tabular-nums">{formatMoney(sym, r.total)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
             {!loading && expensesSum.byCategory.length === 0 ? (
-              <p className="p-6 text-center font-medium text-pf-muted">Sin gastos en el rango</p>
+              <p className="p-8 text-center text-sm font-medium text-pf-muted">Sin gastos en el rango</p>
             ) : null}
           </Card>
         </div>
       ) : null}
 
       {tab === "planillas" && canPayrollTab ? (
-        <Card className="pf-table-shell overflow-x-auto p-0">
+        <Card className="pf-table-shell overflow-x-auto rounded-2xl p-0">
           <table className="w-full min-w-[720px] text-sm">
             <thead className="sticky top-0 z-10">
               <tr className="pf-table-thead text-left text-xs">
-                <th className="p-2">Periodo</th>
-                <th className="p-2">Estado</th>
-                <th className="p-2 text-right">Empleados</th>
-                <th className="p-2 text-right">Bruto</th>
-                <th className="p-2 text-right">Deducciones</th>
-                <th className="p-2 text-right">Neto</th>
+                <th className="px-4 py-3">Periodo</th>
+                <th className="px-4 py-3">Estado</th>
+                <th className="px-4 py-3 text-right">Empleados</th>
+                <th className="px-4 py-3 text-right">Bruto</th>
+                <th className="px-4 py-3 text-right">Deducciones</th>
+                <th className="px-4 py-3 text-right">Neto</th>
               </tr>
             </thead>
             <tbody className="pf-table-body">
               {payrollRows.map((p) => (
                 <tr key={p.id} className="pf-table-row pf-table-row-hoverable">
-                  <td className="p-2 capitalize">{monthLabel(p.year, p.month)}</td>
-                  <td className="p-2">{p.status}</td>
-                  <td className="p-2 text-right">{p.lineCount}</td>
-                  <td className="p-2 text-right">{formatMoney(sym, p.totalGross)}</td>
-                  <td className="p-2 text-right">{formatMoney(sym, p.totalDeductions)}</td>
-                  <td className="p-2 text-right font-medium">{formatMoney(sym, p.totalNet)}</td>
+                  <td className="px-4 py-2.5 capitalize font-medium text-pf-text">{monthLabel(p.year, p.month)}</td>
+                  <td className="px-4 py-2.5">{p.status}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums">{p.lineCount}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums">{formatMoney(sym, p.totalGross)}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums">{formatMoney(sym, p.totalDeductions)}</td>
+                  <td className="px-4 py-2.5 text-right font-semibold tabular-nums">{formatMoney(sym, p.totalNet)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
           {!loading && payrollRows.length === 0 ? (
-            <p className="p-6 text-center font-medium text-pf-muted">Sin planillas registradas</p>
+            <p className="p-8 text-center text-sm font-medium text-pf-muted">Sin planillas registradas</p>
           ) : null}
         </Card>
       ) : null}

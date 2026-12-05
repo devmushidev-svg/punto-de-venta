@@ -21,7 +21,7 @@
   font-weight: 750;
   color: var(--pf-text);
 }
-.pf-admin-heading p {
+:where(.pf-admin-heading p) {
   margin-top: 6px;
   max-width: 62ch;
   color: var(--pf-text-tertiary);
