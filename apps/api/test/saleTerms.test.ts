@@ -3,6 +3,8 @@ import {
   normalizeSaleTerms,
   isCreditSaleTerm,
   isImmediateSaleTerm,
+  isNonCashImmediateSaleTerm,
+  resolveAllowedSaleTerms,
   resolveSalePaid,
   saleDueDate,
 } from "../src/lib/saleTerms.js";
@@ -44,20 +46,61 @@ describe("isCreditSaleTerm", () => {
     expect(isCreditSaleTerm("7 dias")).toBe(true);
   });
 
-  it("no marca contado/tarjeta/efectivo como crédito", () => {
+  it("no marca contado/tarjeta/transferencia/efectivo/depósito/cheque como crédito", () => {
     expect(isCreditSaleTerm("CONTADO")).toBe(false);
     expect(isCreditSaleTerm("TARJETA")).toBe(false);
+    expect(isCreditSaleTerm("TRANSFERENCIA")).toBe(false);
     expect(isCreditSaleTerm("EFECTIVO")).toBe(false);
+    expect(isCreditSaleTerm("DEPOSITO")).toBe(false);
+    expect(isCreditSaleTerm("depósito")).toBe(false);
+    expect(isCreditSaleTerm("CHEQUE")).toBe(false);
   });
 });
 
 describe("isImmediateSaleTerm", () => {
-  it("solo contado, tarjeta y efectivo son inmediatos", () => {
+  it("contado, tarjeta, transferencia, efectivo, depósito y cheque son inmediatos", () => {
     expect(isImmediateSaleTerm("CONTADO")).toBe(true);
     expect(isImmediateSaleTerm("TARJETA")).toBe(true);
+    expect(isImmediateSaleTerm("TRANSFERENCIA")).toBe(true);
     expect(isImmediateSaleTerm("EFECTIVO")).toBe(true);
+    expect(isImmediateSaleTerm("DEPOSITO")).toBe(true);
+    expect(isImmediateSaleTerm("depósito")).toBe(true);
+    expect(isImmediateSaleTerm("CHEQUE")).toBe(true);
     expect(isImmediateSaleTerm("CREDITO")).toBe(false);
     expect(isImmediateSaleTerm("30 DIAS")).toBe(false);
+  });
+});
+
+describe("isNonCashImmediateSaleTerm", () => {
+  it("identifica pagos inmediatos que no entran en billetes al cajón", () => {
+    expect(isNonCashImmediateSaleTerm("TARJETA")).toBe(true);
+    expect(isNonCashImmediateSaleTerm("TRANSFERENCIA")).toBe(true);
+    expect(isNonCashImmediateSaleTerm("DEPOSITO")).toBe(true);
+    expect(isNonCashImmediateSaleTerm("CHEQUE")).toBe(true);
+    expect(isNonCashImmediateSaleTerm("CONTADO")).toBe(false);
+    expect(isNonCashImmediateSaleTerm("EFECTIVO")).toBe(false);
+    expect(isNonCashImmediateSaleTerm("CREDITO")).toBe(false);
+  });
+});
+
+describe("resolveAllowedSaleTerms", () => {
+  it("agrega transferencia, depósito y cheque a configuraciones legacy sin versión v2", () => {
+    const terms = resolveAllowedSaleTerms({
+      allowedSaleTerms: ["CONTADO", "TARJETA", "EFECTIVO", "CREDITO"],
+    });
+    expect(terms).toContain("TRANSFERENCIA");
+    expect(terms).toContain("DEPOSITO");
+    expect(terms).toContain("CHEQUE");
+  });
+
+  it("respeta exclusiones explícitas cuando allowedSaleTermsV2 es true", () => {
+    const terms = resolveAllowedSaleTerms({
+      allowedSaleTerms: ["CONTADO", "TARJETA", "TRANSFERENCIA"],
+      allowedSaleTermsV2: true,
+    });
+    expect(terms).toContain("TRANSFERENCIA");
+    expect(terms).not.toContain("CHEQUE");
+    expect(terms).not.toContain("DEPOSITO");
   });
 });
 

@@ -41,6 +41,8 @@ type Diary = {
   saleCount: number;
   contadoTotal: number;
   tarjetaTotal: number;
+  transferenciaTotal?: number;
+  otrosNoEfectivoTotal?: number;
   efectivoVentasTotal: number;
   creditoTotal: number;
   creditoCobrado: number;
@@ -343,8 +345,13 @@ function CurrentCash({
               </small>
             </div>
             <div>
-              <span>Cobros con tarjeta</span>
-              <strong>{formatMoney(sym, diary.tarjetaTotal)}</strong>
+              <span>Tarjeta y transferencia</span>
+              <strong>
+                {formatMoney(
+                  sym,
+                  diary.tarjetaTotal + (diary.transferenciaTotal ?? 0) + (diary.otrosNoEfectivoTotal ?? 0),
+                )}
+              </strong>
               <small>No son efectivo en el cajón</small>
             </div>
           </section>
@@ -839,6 +846,16 @@ function CashHistory({
                   <dt>Con tarjeta</dt>
                   <dd>{formatMoney(sym, diary.tarjetaTotal)}</dd>
                 </div>
+                <div>
+                  <dt>Por transferencia</dt>
+                  <dd>{formatMoney(sym, diary.transferenciaTotal ?? 0)}</dd>
+                </div>
+                {(diary.otrosNoEfectivoTotal ?? 0) > 0 ? (
+                  <div>
+                    <dt>Depósito / cheque</dt>
+                    <dd>{formatMoney(sym, diary.otrosNoEfectivoTotal ?? 0)}</dd>
+                  </div>
+                ) : null}
                 <div>
                   <dt>Crédito facturado</dt>
                   <dd>{formatMoney(sym, diary.creditoTotal)}</dd>

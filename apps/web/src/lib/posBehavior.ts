@@ -5,6 +5,7 @@ export type PosBehavior = {
   barcodeAddsLineDirectly: boolean;
   barcodeFocusAfterAdd: "quickAdd" | "qty";
   allowedSaleTerms: string[];
+  allowedSaleTermsV2?: boolean;
   immediateSaleDocument: "none" | "ticket" | "comprobante";
   showStockWhileSelling: boolean;
   roundTotals: boolean;
@@ -45,11 +46,15 @@ export function parsePosBehavior(v: unknown): PosBehavior {
         .filter((term): term is string => typeof term === "string")
         .filter((term) => SALE_TERMS_VALUES.includes(term as (typeof SALE_TERMS_VALUES)[number]))
     : [...SALE_TERMS_VALUES];
+  const mergedSaleTerms =
+    o.allowedSaleTermsV2 === true
+      ? configuredSaleTerms
+      : [...configuredSaleTerms, "TRANSFERENCIA", "DEPOSITO", "CHEQUE"];
   const immediateSaleDocument =
     o.immediateSaleDocument === "none" || o.immediateSaleDocument === "ticket" || o.immediateSaleDocument === "comprobante"
       ? o.immediateSaleDocument
       : "none";
-  const allowedSaleTerms = [...new Set(["CONTADO", ...configuredSaleTerms])];
+  const allowedSaleTerms = [...new Set(["CONTADO", ...mergedSaleTerms])];
   const defaultTaxPercent = typeof o.defaultTaxPercent === "number" && Number.isFinite(o.defaultTaxPercent)
     ? Math.min(100, Math.max(0, o.defaultTaxPercent))
     : 15;
@@ -58,6 +63,7 @@ export function parsePosBehavior(v: unknown): PosBehavior {
     barcodeAddsLineDirectly: o.barcodeAddsLineDirectly !== false,
     barcodeFocusAfterAdd: o.barcodeFocusAfterAdd === "qty" ? "qty" : "quickAdd",
     allowedSaleTerms,
+    allowedSaleTermsV2: o.allowedSaleTermsV2 === true,
     immediateSaleDocument,
     showStockWhileSelling: o.showStockWhileSelling !== false,
     roundTotals: o.roundTotals === true,

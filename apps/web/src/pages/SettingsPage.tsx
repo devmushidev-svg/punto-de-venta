@@ -599,6 +599,7 @@ export function SettingsPage() {
                             setPosBehavior({
                               ...posBehavior,
                               allowedSaleTerms: next.length > 0 ? next : [option.value],
+                              allowedSaleTermsV2: true,
                             });
                           }}
                           disabled={option.value === "CONTADO"}

@@ -139,7 +139,7 @@ export function Field({
   return (
     <label className={`block ${compact ? "space-y-0.5" : "space-y-1.5"} ${className}`}>
       <span
-        className={`font-semibold text-pf-text-secondary ${compact ? "text-xs leading-tight" : "text-sm"}`}
+        className={`block font-semibold text-pf-text-secondary ${compact ? "text-xs leading-tight" : "text-sm"}`}
       >
         {label}
       </span>

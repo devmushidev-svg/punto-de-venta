@@ -29,12 +29,13 @@ import {
 } from "./lib/loginRateLimit.js";
 import type { JwtPayload } from "./lib/auth.js";
 import {
+  IMMEDIATE_SALE_TERMS,
   isCreditSaleTerm,
   isImmediateSaleTerm,
   normalizeSaleTerms,
+  resolveAllowedSaleTerms,
   resolveSalePaid,
   saleDueDate,
-  SALE_TERMS_VALUES,
 } from "./lib/saleTerms.js";
 import {
   assertKitSaleStock,
@@ -1875,11 +1876,7 @@ api.post("/sales", async (c) => {
   if (posBeh?.requireSeller === true && !sellerName) {
     return c.json({ error: "Elija el vendedor que atendió la venta.", code: "SELLER_REQUIRED" }, 400);
   }
-  const configuredSaleTerms =
-    Array.isArray(posBeh?.allowedSaleTerms) && posBeh.allowedSaleTerms.length > 0
-      ? posBeh.allowedSaleTerms.map((term) => normalizeSaleTerms(String(term))).filter((term) => (SALE_TERMS_VALUES as readonly string[]).includes(term))
-      : [...SALE_TERMS_VALUES];
-  const allowedSaleTerms = [...new Set(["CONTADO", ...configuredSaleTerms])];
+  const allowedSaleTerms = resolveAllowedSaleTerms(posBeh);
   const creditRequiresCustomer = posBeh?.creditRequiresCustomer !== false;
   const creditRequiresInitialPayment = posBeh?.creditRequiresInitialPayment === true;
   if (!allowedSaleTerms.includes(terms)) {
@@ -2165,7 +2162,7 @@ api.get("/sales", async (c) => {
   /** Nombre exacto del vendedor, o "__none__" para las ventas sin vendedor. */
   const seller = c.req.query("seller")?.trim();
 
-  const immediateTerms = ["CONTADO", "TARJETA", "EFECTIVO"] as const;
+  const immediateTerms = IMMEDIATE_SALE_TERMS;
 
   const where: Prisma.SaleWhereInput = { organizationId: jwt.orgId };
 
@@ -2314,13 +2311,7 @@ api.patch("/sales/:id", requireAdmin, async (c) => {
   const stPosPatch = await prisma.organizationSettings.findUnique({ where: { organizationId: jwt.orgId } });
   const genPosPatch = JSON.parse(stPosPatch?.generalJson || "{}") as Record<string, unknown>;
   const posBehPatch = genPosPatch.posBehavior as Record<string, unknown> | undefined;
-  const configuredSaleTermsPatch =
-    Array.isArray(posBehPatch?.allowedSaleTerms) && posBehPatch.allowedSaleTerms.length > 0
-      ? posBehPatch.allowedSaleTerms
-          .map((term) => normalizeSaleTerms(String(term)))
-          .filter((term) => (SALE_TERMS_VALUES as readonly string[]).includes(term))
-      : [...SALE_TERMS_VALUES];
-  const allowedSaleTermsPatch = [...new Set(["CONTADO", ...configuredSaleTermsPatch])];
+  const allowedSaleTermsPatch = resolveAllowedSaleTerms(posBehPatch);
   const requireAdminPasswordForSaleChanges = posBehPatch?.requireAdminPasswordForSaleChanges !== false;
   if (requireAdminPasswordForSaleChanges) {
     const admins = await prisma.user.findMany({ where: { organizationId: jwt.orgId, role: "admin", active: true }, select: { passwordHash: true } });
@@ -2861,6 +2852,8 @@ const emptyCashDiary = () => ({
   saleCount: 0,
   contadoTotal: 0,
   tarjetaTotal: 0,
+  transferenciaTotal: 0,
+  otrosNoEfectivoTotal: 0,
   efectivoVentasTotal: 0,
   creditoTotal: 0,
   creditoCobrado: 0,
@@ -2922,6 +2915,8 @@ async function buildCashDiaryForSession(
 
   let contadoTotal = 0;
   let tarjetaTotal = 0;
+  let transferenciaTotal = 0;
+  let otrosNoEfectivoTotal = 0;
   let efectivoVentasTotal = 0;
   let creditoTotal = 0;
   let creditoCobrado = 0;
@@ -2946,6 +2941,8 @@ async function buildCashDiaryForSession(
       contadoTotal += s.total;
       const t = normalizeSaleTerms(s.terms);
       if (t === "TARJETA") tarjetaTotal += s.total;
+      else if (t === "TRANSFERENCIA") transferenciaTotal += s.total;
+      else if (t === "DEPOSITO" || t === "CHEQUE") otrosNoEfectivoTotal += s.total;
       else efectivoVentasTotal += s.total;
     } else if (isCreditSaleTerm(s.terms)) {
       creditoTotal += s.total;
@@ -2998,6 +2995,8 @@ async function buildCashDiaryForSession(
     saleCount: sales.length,
     contadoTotal,
     tarjetaTotal,
+    transferenciaTotal,
+    otrosNoEfectivoTotal,
     efectivoVentasTotal,
     creditoTotal,
     creditoCobrado,
