@@ -399,7 +399,7 @@ export function NewSalePage() {
   } | null>(null);
   const pendingLineScrollRef = useRef<number | null>(null);
   const pendingQuickAddFocusRef = useRef(false);
-  const saleTermsRef = useRef<HTMLButtonElement | null>(null);
+  const saleTermsRef = useRef<HTMLSelectElement | null>(null);
   const saleCustomerRef = useRef<HTMLInputElement | null>(null);
   const saleAddressRef = useRef<HTMLInputElement | null>(null);
   const salePhoneRef = useRef<HTMLInputElement | null>(null);
@@ -2708,128 +2708,35 @@ export function NewSalePage() {
               </button>
             </div>
 
-            {/* Condición / forma de pago: bloque único 2×2 + desplegable compacto para otros métodos */}
-            <div>
-              {(() => {
-                const primaryValues = ["CONTADO", "TARJETA", "TRANSFERENCIA"] as const;
-                const primaryOpts = primaryValues
-                  .map((val) => allowedSaleTermOptions.find((o) => o.value === val))
-                  .filter((o): o is (typeof allowedSaleTermOptions)[number] => Boolean(o));
-                const creditOpts = allowedSaleTermOptions.filter((o) => isCreditSaleTerm(o.value));
-                const extraOpts = allowedSaleTermOptions.filter(
-                  (o) =>
-                    !isCreditSaleTerm(o.value) &&
-                    !(primaryValues as readonly string[]).includes(o.value),
-                );
-                const inCredit = isCreditSaleTerm(terms);
-                const activeExtra = extraOpts.find((o) => o.value === terms);
-                const primaryCount = primaryOpts.length + (creditOpts.length > 0 ? 1 : 0);
-                const primaryGridClass =
-                  primaryCount >= 4
-                    ? "grid-cols-2"
-                    : primaryCount === 3
-                      ? "grid-cols-3"
-                      : primaryCount === 2
-                        ? "grid-cols-2"
-                        : "grid-cols-1";
-                return (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold uppercase tracking-wide text-pf-text-tertiary">
-                        Forma de pago
-                      </span>
-                      {extraOpts.length > 0 ? (
-                        <select
-                          aria-label="Otros métodos de pago"
-                          value={activeExtra?.value ?? ""}
-                          onChange={(e) => {
-                            if (e.target.value) {
-                              setTerms(e.target.value);
-                              setErr("");
-                            }
-                          }}
-                          className={`h-7 cursor-pointer rounded-md border px-2 text-xs font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] ${
-                            activeExtra
-                              ? "border-pf-primary/50 bg-pf-primary-soft/65 text-pf-primary-hover"
-                              : "border-pf-border bg-pf-surface-soft text-pf-text-secondary hover:border-pf-border-strong hover:text-pf-text"
-                          }`}
-                        >
-                          <option value="">Otro método…</option>
-                          {extraOpts.map((opt) => (
-                            <option key={opt.value} value={opt.value}>
-                              {opt.label}
-                            </option>
-                          ))}
-                        </select>
-                      ) : null}
-                    </div>
+            {/* Condición / forma de pago: un solo menú desplegable con todas las opciones */}
+            <div className="space-y-2">
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-pf-text-tertiary">
+                  Forma de pago
+                </span>
+                <Select
+                  ref={saleTermsRef}
+                  aria-label="Forma de pago"
+                  value={terms}
+                  onChange={(e) => {
+                    setTerms(e.target.value);
+                    setErr("");
+                  }}
+                  className="!min-h-11 text-sm font-semibold"
+                >
+                  {allowedSaleTermOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </Select>
+              </label>
 
-                    <div className={`grid ${primaryGridClass} gap-1 rounded-xl border border-pf-border bg-pf-surface p-1`}>
-                      {primaryOpts.map((opt, idx) => {
-                        const active = !inCredit && terms === opt.value;
-                        return (
-                          <button
-                            key={opt.value}
-                            ref={idx === 0 ? saleTermsRef : undefined}
-                            type="button"
-                            onClick={() => {
-                              setTerms(opt.value);
-                              setErr("");
-                            }}
-                            aria-pressed={active}
-                            className={`min-h-9 rounded-lg px-2.5 text-xs font-bold transition ${
-                              active
-                                ? "bg-white text-pf-primary-hover shadow-xs ring-1 ring-pf-primary/30"
-                                : "text-pf-text-secondary hover:text-pf-text"
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        );
-                      })}
-                      {creditOpts.length > 0 ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setTerms(inCredit ? terms : creditOpts[0].value);
-                            setErr("");
-                          }}
-                          aria-pressed={inCredit}
-                          className={`min-h-9 rounded-lg px-2.5 text-xs font-bold transition ${
-                            inCredit
-                              ? "bg-white text-pf-primary-hover shadow-xs ring-1 ring-pf-primary/30"
-                              : "text-pf-text-secondary hover:text-pf-text"
-                          }`}
-                        >
-                          Crédito
-                        </button>
-                      ) : null}
-                    </div>
-
-                    {inCredit ? (
-                      <div className="space-y-1.5">
-                        {creditOpts.length > 1 ? (
-                          <Select
-                            aria-label="Plazo del crédito"
-                            value={terms}
-                            onChange={(e) => setTerms(e.target.value)}
-                            className="!min-h-10 text-sm font-semibold"
-                          >
-                            {creditOpts.map((o) => (
-                              <option key={o.value} value={o.value}>
-                                {o.label}
-                              </option>
-                            ))}
-                          </Select>
-                        ) : null}
-                        <p className="rounded-lg border border-pf-warning/30 bg-pf-warning-soft px-3 py-2 text-xs font-medium text-pf-text-secondary">
-                          Requiere cliente registrado. El abono inicial se pide al cobrar.
-                        </p>
-                      </div>
-                    ) : null}
-                  </div>
-                );
-              })()}
+              {isCreditSaleTerm(terms) ? (
+                <p className="rounded-lg border border-pf-warning/30 bg-pf-warning-soft px-3 py-2 text-xs font-medium text-pf-text-secondary">
+                  Requiere cliente registrado. El abono inicial se pide al cobrar.
+                </p>
+              ) : null}
             </div>
 
             {/* Selector de caja (solo admin con sesiones abiertas) */}
