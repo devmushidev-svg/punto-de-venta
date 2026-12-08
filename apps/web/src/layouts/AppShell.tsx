@@ -219,35 +219,12 @@ function resolveTabDescriptor(
   search: string,
   existingTabs: WorkspaceTab[],
 ): WorkspaceTab | null {
-  if (/^\/ventas\/[^/]+\/comprobante$/.test(pathname)) return null;
-  if (pathname === "/venta") {
-    const fullPath = `${pathname}${search}`;
-    const existing = existingTabs.find((t) => t.key === fullPath);
-    if (existing) return existing;
-    const saleCount = existingTabs.filter((t) => isNewSaleTabPath(t.path)).length;
-    return { key: fullPath, path: fullPath, label: `Venta ${saleCount + 1}` };
-  }
-  if (/^\/ventas\/[^/]+\/editar$/.test(pathname)) {
-    return { key: pathname, path: pathname, label: "Editar venta" };
-  }
-  if (/^\/ventas\/[^/]+\/ticket$/.test(pathname)) {
-    return { key: pathname, path: pathname, label: "Ticket" };
-  }
-  const extra = EXTRA_TITLES.find((e) => e.match.test(pathname));
-  if (extra) {
-    return { key: pathname, path: `${pathname}${search}`, label: extra.title };
-  }
-  const exact = ALL_ITEMS.find((i) => i.to === pathname);
-  if (exact) {
-    return { key: exact.to, path: exact.to, label: exact.label };
-  }
-  const prefix = ALL_ITEMS.filter((i) => i.to !== "/" && pathname.startsWith(`${i.to}/`)).sort(
-    (a, b) => b.to.length - a.to.length,
-  )[0];
-  if (prefix) {
-    return { key: prefix.to, path: pathname, label: prefix.label };
-  }
-  return null;
+  if (pathname !== "/venta") return null;
+  const fullPath = `${pathname}${search}`;
+  const existing = existingTabs.find((t) => t.key === fullPath);
+  if (existing) return existing;
+  const saleCount = existingTabs.filter((t) => isNewSaleTabPath(t.path)).length;
+  return { key: fullPath, path: fullPath, label: `Venta ${saleCount + 1}` };
 }
 
 function readWorkspaceTabs(key: string): WorkspaceTab[] {
@@ -263,7 +240,8 @@ function readWorkspaceTabs(key: string): WorkspaceTab[] {
           typeof t === "object" &&
           typeof (t as WorkspaceTab).key === "string" &&
           typeof (t as WorkspaceTab).path === "string" &&
-          typeof (t as WorkspaceTab).label === "string",
+          typeof (t as WorkspaceTab).label === "string" &&
+          isNewSaleTabPath((t as WorkspaceTab).path),
       )
       .slice(-MAX_WORKSPACE_TABS);
   } catch {
@@ -976,12 +954,12 @@ export function AppShell({ children }: { children?: ReactNode }) {
               </div>
             </div>
 
-            {/* Franja universal de pestañas abiertas (funciona igual para TODOS los módulos y Más) */}
-            {!hideChromeForPrint && workspaceTabs.length > 0 ? (
+            {/* Franja de pestañas: solo aparece cuando hay 2+ ventas abiertas en paralelo */}
+            {!hideChromeForPrint && location.pathname === "/venta" && workspaceTabs.length > 1 ? (
               <div className="border-t border-pf-border bg-[#ece5db]/85 print:hidden">
                 <div
                   role="tablist"
-                  aria-label="Pestañas abiertas"
+                  aria-label="Ventas simultáneas"
                   className="mx-auto flex max-w-[90rem] items-end gap-1 overflow-x-auto px-3 pt-1.5 [scrollbar-width:none] md:px-5"
                 >
                   {workspaceTabs.map((tab, index) => (
@@ -989,7 +967,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
                       key={tab.key}
                       tab={tab}
                       active={tab.key === activeTabKey}
-                      canClose={workspaceTabs.length > 1 || tab.key !== "/"}
+                      canClose={workspaceTabs.length > 1}
                       onOpen={() => navigate(tab.path)}
                       onClose={() => closeWorkspaceTab(tab, index)}
                     />
@@ -997,8 +975,8 @@ export function AppShell({ children }: { children?: ReactNode }) {
                   <button
                     type="button"
                     onClick={createAnotherSale}
-                    title="Abrir otra pestaña de venta"
-                    aria-label="Abrir otra pestaña de venta"
+                    title="Abrir otra venta simultánea"
+                    aria-label="Abrir otra venta simultánea"
                     className="mb-1 ml-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-pf-text-tertiary transition-colors hover:bg-white/75 hover:text-pf-text"
                   >
                     <Plus className="h-3.5 w-3.5" strokeWidth={2.2} aria-hidden />
