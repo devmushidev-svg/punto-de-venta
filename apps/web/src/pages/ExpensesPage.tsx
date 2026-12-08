@@ -498,34 +498,41 @@ export function ExpensesPage() {
                 )}
               </Field>
 
-              <div className="grid grid-cols-2 gap-2.5">
-                <Field label={`Monto (${sym})`} compact>
-                  <Input
-                    inputMode="decimal"
-                    type="number"
-                    step="any"
-                    min={0}
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                    placeholder="0.00"
-                    className="!min-h-10 text-right text-sm font-bold tabular-nums"
-                  />
-                </Field>
-                <Field label="Fecha" compact>
-                  <Input
-                    type="date"
-                    value={expenseDate}
-                    onChange={(e) => setExpenseDate(e.target.value)}
-                    className="!min-h-10 text-sm"
-                  />
-                </Field>
-              </div>
+              <Field label={`Monto (${sym}) *`} compact>
+                <Input
+                  autoFocus
+                  inputMode="decimal"
+                  type="number"
+                  step="any"
+                  min={0}
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) {
+                      e.preventDefault();
+                      document.getElementById("expense-notes-input")?.focus();
+                    }
+                  }}
+                  placeholder="0.00"
+                  className="!min-h-10 text-right text-base font-bold tabular-nums"
+                />
+              </Field>
 
               <Field label="Notas (opcional)" compact>
                 <Input
+                  id="expense-notes-input"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Ej. Pago de luz o flete"
+                  className="!min-h-10 text-sm"
+                />
+              </Field>
+
+              <Field label="Fecha" compact>
+                <Input
+                  type="date"
+                  value={expenseDate}
+                  onChange={(e) => setExpenseDate(e.target.value)}
                   className="!min-h-10 text-sm"
                 />
               </Field>

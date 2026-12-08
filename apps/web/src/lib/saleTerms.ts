@@ -42,6 +42,12 @@ export function isNonCashImmediateSaleTerm(terms: string): boolean {
   return (IMMEDIATE_NON_CASH_TERMS as readonly string[]).includes(t);
 }
 
+export function saleTermsLabel(terms: string): string {
+  const norm = normalizeTerm(terms);
+  const hit = SALE_TERMS_OPTIONS.find((o) => normalizeTerm(o.value) === norm);
+  return hit ? hit.label : terms || "—";
+}
+
 export function nonCashCheckoutCopy(terms: string): {
   title: string;
   hint: string;

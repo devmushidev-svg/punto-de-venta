@@ -1,6 +1,5 @@
-import { Save } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
-import { PageHero } from "../components/PageHero";
+import { Save, Trash2, Upload } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch, apiUrl } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { Button, Card, Field, Input, Select, Textarea } from "../components/ui";
@@ -116,6 +115,7 @@ function mergeOrg(o: OrganizationFull): OrganizationFull {
 export function CompanyInfoPage() {
   const { token, user, refreshMe } = useAuth();
   const admin = user?.role === "admin";
+  const logoFileInputRef = useRef<HTMLInputElement>(null);
   const [org, setOrg] = useState<OrganizationFull | null>(null);
   const [form, setForm] = useState<OrganizationFull>(empty);
   const [loading, setLoading] = useState(true);
@@ -253,108 +253,136 @@ export function CompanyInfoPage() {
   const ro = !admin;
 
   return (
-    <div className="max-w-5xl space-y-6 pf-safe-page">
-      <PageHero title={"Información de la empresa"}>
-        <p className="pf-page-lead">
-          Datos fiscales, contacto, logo y moneda; se usan en tickets y documentos.
-        </p>
-        {!admin ? (
-          <p className="mt-3 rounded-2xl border border-pf-warning-soft bg-pf-warning-soft px-3 py-2.5 text-sm font-medium text-pf-warning shadow-sm">
-            Solo los administradores pueden editar.
+    <div className="mx-auto max-w-6xl space-y-5 pf-safe-page">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-pf-text">Información de la empresa</h1>
+          <p className="mt-1 text-sm text-pf-text-tertiary">
+            Datos fiscales, contacto, logotipo y moneda utilizados en tickets, facturas y comprobantes PDF.
           </p>
+        </div>
+        {admin ? (
+          <Button type="button" className="min-h-10 shrink-0" onClick={save} disabled={saving}>
+            <Save className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+            {saving ? "Guardando…" : "Guardar cambios"}
+          </Button>
         ) : null}
-      </PageHero>
+      </div>
 
-      <Card className="p-5 shadow-lg md:p-6">
-        <div className="grid gap-8 lg:grid-cols-2 lg:gap-10">
-          <div className="space-y-8">
-            <section>
-              <h2 className="text-sm font-semibold text-pf-muted mb-3">Datos generales</h2>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="Nombre de la empresa" className="sm:col-span-2">
-                  <Input
-                    value={form.name}
-                    disabled={ro}
-                    onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                  />
-                </Field>
-                <Field label="Eslogan" className="sm:col-span-2">
-                  <Input
-                    value={form.slogan ?? ""}
-                    disabled={ro}
-                    onChange={(e) => setForm((f) => ({ ...f, slogan: e.target.value }))}
-                  />
-                </Field>
-                {/* Datos fiscales aparte: antes "Número" junto a "Teléfono" se confundía con el celular. */}
-                <div className="sm:col-span-2 rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface p-3">
-                  <p className="mb-2 text-xs font-semibold text-pf-text-secondary">Datos fiscales (salen en las facturas)</p>
-                  <div className="grid gap-3 sm:grid-cols-[96px_1fr]">
-                    <Field label="Tipo">
-                      <Select
-                        value={form.taxIdType ?? "RTN"}
-                        disabled={ro}
-                        onChange={(e) => setForm((f) => ({ ...f, taxIdType: e.target.value }))}
-                      >
-                        {TAX_ID_TYPES.map((t) => (
-                          <option key={t} value={t}>
-                            {t}
-                          </option>
-                        ))}
-                      </Select>
-                    </Field>
-                    <Field label={(form.taxIdType ?? "RTN") === "RTN" ? "RTN de la empresa" : `Número de ${form.taxIdType === "Otro" ? "registro" : form.taxIdType}`}>
-                      <Input
-                        value={form.taxId ?? ""}
-                        disabled={ro}
-                        inputMode={(form.taxIdType ?? "RTN") === "RTN" ? "numeric" : undefined}
-                        onChange={(e) => setForm((f) => ({ ...f, taxId: e.target.value }))}
-                        placeholder={(form.taxIdType ?? "RTN") === "RTN" ? "Ej. 08011990123456" : ""}
-                      />
-                    </Field>
-                    {(form.taxIdType ?? "RTN") === "RTN" ? (
-                      <p className="text-xs text-pf-muted sm:col-start-2 -mt-2">14 dígitos, sin guiones. No es el teléfono.</p>
-                    ) : null}
-                  </div>
+      {!admin ? (
+        <p className="rounded-2xl border border-pf-warning-soft bg-pf-warning-soft px-4 py-3 text-sm font-medium text-pf-warning">
+          Solo los administradores pueden editar la información de la empresa.
+        </p>
+      ) : null}
+
+      {err ? (
+        <p className="rounded-2xl border border-pf-danger-soft bg-pf-danger-soft px-4 py-3 text-sm font-medium text-pf-danger">{err}</p>
+      ) : null}
+      {msg ? (
+        <p className="rounded-2xl border border-pf-success-soft bg-pf-success-soft px-4 py-3 text-sm font-medium text-pf-success">{msg}</p>
+      ) : null}
+
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+        <div className="space-y-5">
+          <Card className="space-y-4 rounded-2xl p-5">
+            <h2 className="text-base font-semibold text-pf-text">Datos generales y fiscales</h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Nombre de la empresa" className="sm:col-span-2">
+                <Input
+                  value={form.name}
+                  disabled={ro}
+                  onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+                />
+              </Field>
+              <Field label="Eslogan" className="sm:col-span-2">
+                <Input
+                  value={form.slogan ?? ""}
+                  disabled={ro}
+                  onChange={(e) => setForm((f) => ({ ...f, slogan: e.target.value }))}
+                  placeholder="Opcional"
+                />
+              </Field>
+              <div className="sm:col-span-2 rounded-xl border border-pf-border bg-pf-surface/55 p-3.5">
+                <p className="mb-2.5 text-xs font-semibold text-pf-text-secondary">Datos fiscales (aparecen en facturas y tickets)</p>
+                <div className="grid gap-3 sm:grid-cols-[104px_1fr]">
+                  <Field label="Tipo" compact>
+                    <Select
+                      value={form.taxIdType ?? "RTN"}
+                      disabled={ro}
+                      onChange={(e) => setForm((f) => ({ ...f, taxIdType: e.target.value }))}
+                    >
+                      {TAX_ID_TYPES.map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field
+                    compact
+                    label={(form.taxIdType ?? "RTN") === "RTN" ? "RTN de la empresa" : `Número de ${form.taxIdType === "Otro" ? "registro" : form.taxIdType}`}
+                  >
+                    <Input
+                      value={form.taxId ?? ""}
+                      disabled={ro}
+                      inputMode={(form.taxIdType ?? "RTN") === "RTN" ? "numeric" : undefined}
+                      onChange={(e) => setForm((f) => ({ ...f, taxId: e.target.value }))}
+                      placeholder={(form.taxIdType ?? "RTN") === "RTN" ? "Ej. 08011990123456" : ""}
+                    />
+                  </Field>
                 </div>
-                <p className="sm:col-span-2 -mb-1 mt-1 text-xs font-semibold text-pf-text-secondary">Contacto</p>
-                <Field label="Teléfono o celular">
-                  <Input
-                    type="tel"
-                    value={form.phone ?? ""}
-                    disabled={ro}
-                    onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
-                    placeholder="Ej. 9999-9999"
-                  />
-                </Field>
-                <Field label="Correo electrónico">
-                  <Input
-                    type="email"
-                    value={form.email ?? ""}
-                    disabled={ro}
-                    onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
-                  />
-                </Field>
-                <Field label="Sitio web" className="sm:col-span-2">
-                  <Input
-                    value={form.website ?? ""}
-                    disabled={ro}
-                    onChange={(e) => setForm((f) => ({ ...f, website: e.target.value }))}
-                  />
-                </Field>
+                {(form.taxIdType ?? "RTN") === "RTN" ? (
+                  <p className="mt-2 text-xs text-pf-muted">14 dígitos sin guiones (distinto al teléfono).</p>
+                ) : null}
               </div>
-            </section>
+            </div>
+          </Card>
 
-            <section>
-              <h2 className="text-sm font-semibold text-pf-muted mb-3">Dirección fiscal</h2>
-              <Field label="Dirección">
+          <Card className="space-y-4 rounded-2xl p-5">
+            <h2 className="text-base font-semibold text-pf-text">Contacto y dirección fiscal</h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Teléfono o celular">
+                <Input
+                  type="tel"
+                  value={form.phone ?? ""}
+                  disabled={ro}
+                  onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
+                  placeholder="Ej. 9999-9999"
+                />
+              </Field>
+              <Field label="Correo electrónico">
+                <Input
+                  type="email"
+                  value={form.email ?? ""}
+                  disabled={ro}
+                  onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
+                />
+              </Field>
+              <Field label="Sitio web">
+                <Input
+                  value={form.website ?? ""}
+                  disabled={ro}
+                  onChange={(e) => setForm((f) => ({ ...f, website: e.target.value }))}
+                  placeholder="https://…"
+                />
+              </Field>
+              <Field label="Correo de recuperación">
+                <Input
+                  type="email"
+                  value={form.recoveryEmail ?? ""}
+                  disabled={ro}
+                  onChange={(e) => setForm((f) => ({ ...f, recoveryEmail: e.target.value }))}
+                />
+              </Field>
+              <Field label="Dirección" className="sm:col-span-2">
                 <Textarea
                   value={form.address ?? ""}
                   disabled={ro}
                   onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))}
-                  rows={3}
+                  rows={2}
                 />
               </Field>
-              <div className="grid gap-3 sm:grid-cols-3 mt-3">
+              <div className="grid gap-3 sm:col-span-2 sm:grid-cols-3">
                 <Field label="Ciudad">
                   <Input
                     value={form.city ?? ""}
@@ -377,141 +405,149 @@ export function CompanyInfoPage() {
                   />
                 </Field>
               </div>
-            </section>
+            </div>
+          </Card>
+        </div>
 
-            <section>
-              <h2 className="text-sm font-semibold text-pf-muted mb-3">Correo de recuperación</h2>
-              <Field label="Correo para recuperación de acceso">
-                <Input
-                  type="email"
-                  value={form.recoveryEmail ?? ""}
-                  disabled={ro}
-                  onChange={(e) => setForm((f) => ({ ...f, recoveryEmail: e.target.value }))}
-                />
-              </Field>
-            </section>
-          </div>
-
-          <div className="space-y-8">
-            <section>
-              <h2 className="text-sm font-semibold text-pf-muted mb-3">Logo</h2>
-              <p className="text-xs text-pf-muted mb-2">
-                PNG, JPEG o WebP. Se ajusta de tamaño solo; queda mejor con fondo transparente. Sale en el comprobante y en el PDF.
-              </p>
+        <div className="space-y-5">
+          <Card className="space-y-4 rounded-2xl p-5">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold text-pf-text">Logotipo</h2>
+                <p className="mt-0.5 text-xs text-pf-text-tertiary">
+                  PNG, JPEG o WebP. Aparece en comprobantes y PDF.
+                </p>
+              </div>
               {admin ? (
-                <Field label="Subir imagen" className="mb-3">
-                  <Input
+                <>
+                  <input
+                    ref={logoFileInputRef}
                     type="file"
                     accept="image/png,image/jpeg,image/webp"
                     disabled={logoUploading}
-                    className="text-sm"
-                    onChange={(e) => void uploadLogoFile(e.target.files?.[0] ?? null)}
+                    className="hidden"
+                    onChange={(e) => {
+                      void uploadLogoFile(e.target.files?.[0] ?? null);
+                      e.target.value = "";
+                    }}
                   />
-                </Field>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="min-h-9 shrink-0 text-xs"
+                    disabled={logoUploading}
+                    onClick={() => logoFileInputRef.current?.click()}
+                  >
+                    <Upload className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
+                    {logoUploading ? "Subiendo…" : "Subir imagen"}
+                  </Button>
+                </>
               ) : null}
-              {/* Un logo subido se guarda incrustado (data:image…): no tiene sentido mostrar ese texto. */}
-              {form.logoUrl?.startsWith("data:") ? null : (
-                <Field label="O pegue la dirección web de una imagen (opcional)">
-                  <Input
-                    value={form.logoUrl ?? ""}
-                    disabled={ro}
-                    onChange={(e) => setForm((f) => ({ ...f, logoUrl: e.target.value }))}
-                    placeholder="https://…"
-                  />
-                </Field>
+            </div>
+
+            <div className="flex min-h-[124px] items-center justify-center rounded-xl border-2 border-dashed border-pf-border bg-pf-surface/50 p-4">
+              {form.logoUrl ? (
+                <img
+                  src={logoPreviewSrc(form.logoUrl)}
+                  alt=""
+                  className="max-h-28 max-w-full object-contain"
+                />
+              ) : (
+                <span className="text-sm text-pf-muted">Vista previa del logotipo</span>
               )}
-              <div className="mt-3 flex min-h-[120px] items-center justify-center rounded-[var(--radius-pf)] border-2 border-dashed border-pf-border bg-pf-surface p-4">
-                {form.logoUrl ? (
-                  <img
-                    src={logoPreviewSrc(form.logoUrl)}
-                    alt=""
-                    className="max-h-28 max-w-full object-contain"
-                  />
-                ) : (
-                  <span className="text-sm text-pf-muted">Vista previa del logo</span>
-                )}
-              </div>
-              {admin && form.logoUrl ? (
-                <Button type="button" variant="ghost" className="mt-2 text-sm" disabled={logoUploading} onClick={() => void removeLogo()}>
-                  Quitar logo
-                </Button>
-              ) : null}
-            </section>
+            </div>
 
-            <section className="rounded-2xl border border-pf-warning-soft/40 bg-pf-primary-soft p-4 shadow-md">
-              <h2 className="mb-3 text-sm font-semibold text-pf-text">Idioma / formato de fecha y moneda</h2>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="Idioma">
-                  <Select
-                    value={form.language}
-                    disabled={ro}
-                    onChange={(e) => setForm((f) => ({ ...f, language: e.target.value }))}
-                  >
-                    {LANG_OPTIONS.map((l) => (
-                      <option key={l.code} value={l.code}>
-                        {l.label}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                <Field label="País">
-                  <Select
-                    value={form.country}
-                    disabled={ro}
-                    onChange={(e) => setForm((f) => ({ ...f, country: e.target.value }))}
-                  >
-                    {COUNTRY_OPTIONS.map((c) => (
-                      <option key={c.code} value={c.code}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                <Field label="Moneda (código ISO)">
-                  <Input
-                    value={form.currency}
-                    disabled={ro}
-                    onChange={(e) => setForm((f) => ({ ...f, currency: e.target.value }))}
-                  />
-                </Field>
-                <Field label="Símbolo">
-                  <Input
-                    value={form.currencySymbol}
-                    disabled={ro}
-                    onChange={(e) => setForm((f) => ({ ...f, currencySymbol: e.target.value }))}
-                  />
-                </Field>
-              </div>
-              <div className="mt-4 rounded-lg bg-white/80 border border-pf-border px-3 py-2 text-sm space-y-1">
-                <p>
-                  <span className="text-pf-muted">FECHA: </span>
-                  <strong>{preview.dateStr}</strong>
-                </p>
-                <p>
-                  <span className="text-pf-muted">MONEDA: </span>
-                  <strong>{preview.moneyStr}</strong>
-                </p>
-              </div>
-            </section>
-          </div>
+            {form.logoUrl?.startsWith("data:") ? null : (
+              <Field label="O pegue la dirección web de una imagen (opcional)" compact>
+                <Input
+                  value={form.logoUrl ?? ""}
+                  disabled={ro}
+                  onChange={(e) => setForm((f) => ({ ...f, logoUrl: e.target.value }))}
+                  placeholder="https://…"
+                />
+              </Field>
+            )}
+
+            {admin && form.logoUrl ? (
+              <Button
+                type="button"
+                variant="ghost"
+                className="min-h-9 text-xs !text-pf-danger hover:bg-pf-danger-soft"
+                disabled={logoUploading}
+                onClick={() => void removeLogo()}
+              >
+                <Trash2 className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
+                Quitar logotipo
+              </Button>
+            ) : null}
+          </Card>
+
+          <Card className="space-y-4 rounded-2xl p-5">
+            <h2 className="text-base font-semibold text-pf-text">Idioma, fecha y moneda</h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Idioma">
+                <Select
+                  value={form.language}
+                  disabled={ro}
+                  onChange={(e) => setForm((f) => ({ ...f, language: e.target.value }))}
+                >
+                  {LANG_OPTIONS.map((l) => (
+                    <option key={l.code} value={l.code}>
+                      {l.label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="País">
+                <Select
+                  value={form.country}
+                  disabled={ro}
+                  onChange={(e) => setForm((f) => ({ ...f, country: e.target.value }))}
+                >
+                  {COUNTRY_OPTIONS.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Moneda (ISO)">
+                <Input
+                  value={form.currency}
+                  disabled={ro}
+                  onChange={(e) => setForm((f) => ({ ...f, currency: e.target.value }))}
+                />
+              </Field>
+              <Field label="Símbolo">
+                <Input
+                  value={form.currencySymbol}
+                  disabled={ro}
+                  onChange={(e) => setForm((f) => ({ ...f, currencySymbol: e.target.value }))}
+                />
+              </Field>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-pf-border bg-pf-surface/55 px-4 py-3 text-sm">
+              <span>
+                <span className="text-xs font-semibold uppercase tracking-[0.04em] text-pf-muted">Fecha: </span>
+                <strong className="text-pf-text">{preview.dateStr}</strong>
+              </span>
+              <span>
+                <span className="text-xs font-semibold uppercase tracking-[0.04em] text-pf-muted">Moneda: </span>
+                <strong className="tabular-nums text-pf-text">{preview.moneyStr}</strong>
+              </span>
+            </div>
+          </Card>
+
+          {admin ? (
+            <div className="flex justify-end">
+              <Button type="button" className="min-h-11 w-full rounded-xl sm:w-auto" onClick={save} disabled={saving}>
+                <Save className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                {saving ? "Guardando…" : "Guardar cambios"}
+              </Button>
+            </div>
+          ) : null}
         </div>
-
-        {err ? (
-          <p className="mt-6 rounded-xl border border-pf-danger-soft bg-pf-danger-soft/80 px-3 py-2 text-sm font-medium text-pf-danger">{err}</p>
-        ) : null}
-        {msg ? (
-          <p className="mt-6 rounded-xl border border-pf-success-soft bg-pf-success-soft/80 px-3 py-2 text-sm font-medium text-pf-success">{msg}</p>
-        ) : null}
-
-        {admin ? (
-          <div className="mt-6 flex justify-end border-t border-pf-border/80 pt-6">
-            <Button type="button" className="min-h-[52px] w-full shadow-lg sm:w-auto sm:min-h-11" onClick={save} disabled={saving}>
-              <Save className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-              {saving ? "Guardando…" : "Guardar"}
-            </Button>
-          </div>
-        ) : null}
-      </Card>
+      </div>
     </div>
   );
 }

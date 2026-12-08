@@ -948,17 +948,17 @@ export function AppShell({ children }: { children?: ReactNode }) {
                 <MoreNavMenu salesWorkflow={salesWorkflow} openTabKeys={openTabKeys} />
               </nav>
 
-              <div className="ml-auto flex shrink-0 items-center gap-2">
+              <div className="ml-auto flex min-w-0 shrink-0 items-center gap-2">
                 <div
-                  className="hidden items-center gap-1.5 text-xs font-medium text-pf-text-tertiary xl:flex"
+                  className="hidden min-w-0 items-center gap-1.5 text-xs font-medium text-pf-text-tertiary xl:flex"
                   title={`${organization?.name ?? ""} · ${branch?.name ?? "Sucursal local"} / ${device?.name ?? "Dispositivo local"}`}
                 >
                   <Building2 className="h-3.5 w-3.5 shrink-0 text-pf-muted" strokeWidth={1.9} aria-hidden />
-                  <span className="max-w-[150px] truncate">{organization?.name}</span>
-                  <span className="text-pf-border-strong" aria-hidden>
+                  <span className="hidden max-w-[140px] truncate 2xl:inline">{organization?.name}</span>
+                  <span className="hidden text-pf-border-strong 2xl:inline" aria-hidden>
                     ·
                   </span>
-                  <span className="max-w-[100px] truncate">
+                  <span className="max-w-[96px] truncate">
                     {branch?.code ?? "LOCAL"}/{device?.code ?? "CAJA"}
                   </span>
                 </div>

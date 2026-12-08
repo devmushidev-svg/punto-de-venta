@@ -23,6 +23,7 @@ export function InventoryAuditPage() {
   const [notes, setNotes] = useState("");
   const [search, setSearch] = useState("");
   const [hits, setHits] = useState<Product[]>([]);
+  const [hitIdx, setHitIdx] = useState(0);
   const [lines, setLines] = useState<DraftLine[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -51,6 +52,7 @@ export function InventoryAuditPage() {
     }
     const data = await apiFetch<Product[]>(`/api/products?q=${encodeURIComponent(search.trim())}`, { token });
     setHits(data.filter((p) => p.active && p.productType !== "KIT" && p.productType !== "SERVICIO").slice(0, 12));
+    setHitIdx(0);
   }, [token, search]);
 
   useEffect(() => {
@@ -232,7 +234,24 @@ export function InventoryAuditPage() {
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Nombre o SKU…"
+                onKeyDown={(e) => {
+                  if (hits.length === 0) return;
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setHitIdx((i) => Math.min(i + 1, hits.length - 1));
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setHitIdx((i) => Math.max(i - 1, 0));
+                  } else if (e.key === "Escape") {
+                    e.preventDefault();
+                    setHits([]);
+                  } else if (e.key === "Enter") {
+                    e.preventDefault();
+                    const chosen = hits[hitIdx] ?? hits[0];
+                    if (chosen) addProduct(chosen);
+                  }
+                }}
+                placeholder="Nombre o SKU… (↓ ↑ y Enter)"
                 className="!pl-9"
               />
             </div>
@@ -240,11 +259,13 @@ export function InventoryAuditPage() {
 
           {hits.length > 0 ? (
             <ul className="max-h-44 divide-y divide-pf-border overflow-y-auto rounded-xl border border-pf-border bg-pf-surface-elevated text-sm">
-              {hits.map((p) => (
+              {hits.map((p, idx) => (
                 <li key={p.id}>
                   <button
                     type="button"
-                    className="flex min-h-10 w-full touch-manipulation items-center justify-between gap-2 px-3 py-2 text-left transition hover:bg-pf-surface"
+                    className={`flex min-h-10 w-full touch-manipulation items-center justify-between gap-2 px-3 py-2 text-left transition ${
+                      idx === hitIdx ? "bg-pf-primary-soft shadow-[inset_4px_0_0_0_var(--pf-primary)]" : "hover:bg-pf-surface"
+                    }`}
                     onClick={() => addProduct(p)}
                   >
                     <span className="truncate font-medium text-pf-text">{p.name}</span>

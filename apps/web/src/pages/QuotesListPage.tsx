@@ -1,13 +1,14 @@
-import { ArrowRightLeft, FilePlus, LayoutGrid, PackageSearch, Pencil, Search } from "lucide-react";
+import { ArrowRightLeft, CheckCircle2, FilePlus, LayoutGrid, PackageSearch, Pencil, Printer, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { VentasSectionNav } from "../layouts/SalesHubLayout";
 import { ApiError, apiFetch } from "../api/client";
 import { SaleCashOpening } from "../components/CashOpeningForm";
 import { useAuth } from "../auth/AuthContext";
 import { Button, Card, Field, Input, Modal, Select } from "../components/ui";
 import { formatDate, formatMoney } from "../lib/format";
-import { isCreditSaleTerm, SALE_TERMS_OPTIONS } from "../lib/saleTerms";
+import { isCreditSaleTerm, isNonCashImmediateSaleTerm, SALE_TERMS_OPTIONS } from "../lib/saleTerms";
+import { printSaleTicketInHiddenFrame } from "../lib/ticketPrint";
 import type { Customer, Product } from "../types";
 
 type QuoteLine = {
@@ -64,7 +65,6 @@ function statusLabel(status: string): { text: string; tone: "done" | "open" | "n
 
 export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
   const { token, organization } = useAuth();
-  const navigate = useNavigate();
   const sym = organization?.currencySymbol ?? "L";
   const isPreventas = variant === "preventas";
   const noun = isPreventas ? "PreVenta" : "cotización";
@@ -75,11 +75,13 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
   const [convertId, setConvertId] = useState<string | null>(null);
   const [convTerms, setConvTerms] = useState("CONTADO");
   const [convPaid, setConvPaid] = useState("");
+  const [convReceived, setConvReceived] = useState("");
   const [convCustomerId, setConvCustomerId] = useState("");
   const [cashState, setCashState] = useState<"loading" | "closed" | "open" | "error">("loading");
   const [cashError, setCashError] = useState("");
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [err, setErr] = useState("");
+  const [toast, setToast] = useState("");
   const [q, setQ] = useState("");
 
   const newPath = isPreventas ? "/ventas/preventas/nueva" : "/cotizaciones/nueva";
@@ -124,12 +126,13 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
     setConvertId(id);
     setConvTerms("CONTADO");
     setConvPaid("");
+    setConvReceived(row ? row.total.toFixed(2) : "");
     setConvCustomerId(row?.customer?.id ?? "");
     setErr("");
     void verifyCash();
   }
 
-  async function confirmConvert() {
+  async function confirmConvert(autoPrint: boolean) {
     if (!token || !convertId || cashState !== "open") return;
     setErr("");
     const quoteRow = list.find((x) => x.id === convertId);
@@ -137,6 +140,14 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
     if (isCreditSaleTerm(convTerms) && !resolvedCust) {
       setErr("Las ventas a crédito requieren un cliente. Asígnelo aquí antes de convertir.");
       return;
+    }
+    const isCashPayment = !isCreditSaleTerm(convTerms) && !isNonCashImmediateSaleTerm(convTerms);
+    if (isCashPayment && quoteRow && convReceived.trim() !== "") {
+      const rec = Number(convReceived);
+      if (!Number.isFinite(rec) || rec < quoteRow.total - 0.005) {
+        setErr(`El monto recibido es menor al total (${formatMoney(sym, quoteRow.total)}).`);
+        return;
+      }
     }
     setConverting(convertId);
     try {
@@ -151,7 +162,14 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
         token,
       });
       setConvertId(null);
-      navigate(`/ventas/${sale.id}/ticket`);
+      if (autoPrint) {
+        printSaleTicketInHiddenFrame(sale.id);
+        setToast("Venta registrada. Enviando ticket a impresión…");
+      } else {
+        setToast("Venta registrada correctamente.");
+      }
+      window.setTimeout(() => setToast(""), 3500);
+      await load();
     } catch (e) {
       setErr(e instanceof Error ? e.message : "No se pudo convertir");
       if (e instanceof ApiError && e.code === "CASH_SESSION_REQUIRED") void verifyCash();
@@ -180,6 +198,16 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
 
   return (
     <div className="mx-auto max-w-[76rem] space-y-5 pf-safe-page">
+      {toast ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed left-1/2 top-4 z-[100] flex -translate-x-1/2 items-center gap-2 rounded-xl border border-pf-success-soft bg-pf-success-soft px-4 py-2.5 text-sm font-semibold text-pf-success shadow-[var(--pf-shadow-warm-md)]"
+        >
+          <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+          {toast}
+        </div>
+      ) : null}
       {variant === "full" ? <VentasSectionNav /> : null}
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -406,6 +434,33 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
             </Select>
           </Field>
 
+          {!isCreditSaleTerm(convTerms) && !isNonCashImmediateSaleTerm(convTerms) && convertRow ? (
+            <div className="space-y-2">
+              <Field label={`¿Con cuánto paga? (${sym})`}>
+                <Input
+                  type="number"
+                  step="any"
+                  min={0}
+                  value={convReceived}
+                  onChange={(e) => setConvReceived(e.target.value)}
+                  className="text-right text-lg font-bold tabular-nums"
+                />
+              </Field>
+              {(() => {
+                const rec = Number(convReceived) || 0;
+                const change = Math.max(0, rec - convertRow.total);
+                return (
+                  <div className="flex items-center justify-between rounded-xl bg-pf-surface px-3.5 py-2 text-sm">
+                    <span className="text-pf-text-tertiary">Cambio a devolver</span>
+                    <strong className="text-base font-bold tabular-nums text-pf-success">
+                      {formatMoney(sym, change)}
+                    </strong>
+                  </div>
+                );
+              })()}
+            </div>
+          ) : null}
+
           {isCreditSaleTerm(convTerms) ? (
             <>
               <Field label="Cliente (obligatorio a crédito)">
@@ -430,13 +485,26 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
             </p>
           ) : null}
 
-          <div className="flex justify-end gap-2 pt-1">
+          <div className="flex flex-wrap justify-end gap-2 border-t border-pf-border pt-3">
             <Button type="button" variant="ghost" disabled={converting != null} onClick={() => setConvertId(null)}>
               Cancelar
             </Button>
-            <Button type="button" disabled={converting != null || cashState !== "open"} onClick={() => void confirmConvert()}>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={converting != null || cashState !== "open"}
+              onClick={() => void confirmConvert(false)}
+            >
               <ArrowRightLeft className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-              {converting ? "Convirtiendo…" : "Generar venta"}
+              Solo cobrar
+            </Button>
+            <Button
+              type="button"
+              disabled={converting != null || cashState !== "open"}
+              onClick={() => void confirmConvert(true)}
+            >
+              <Printer className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+              {converting ? "Cobrando…" : "Cobrar e imprimir"}
             </Button>
           </div>
         </div>

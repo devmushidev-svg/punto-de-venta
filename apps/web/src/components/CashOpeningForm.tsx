@@ -57,11 +57,13 @@ export function CashOpeningForm({ token, symbol, onOpened, className = "space-y-
     <form className={className} onSubmit={submit}>
       <Field label={`Fondo inicial (${symbol})`}>
         <Input
-          className="cash-money-input w-full tabular-nums"
+          autoFocus
+          className="!min-h-14 w-full text-right text-2xl font-bold tabular-nums"
           type="number"
           inputMode="decimal"
           min="0"
           step="0.01"
+          placeholder="0.00"
           value={fund}
           onChange={(event) => setFund(event.target.value)}
           required
@@ -86,7 +88,7 @@ export function CashOpeningForm({ token, symbol, onOpened, className = "space-y-
         <p role="status" className="text-sm text-pf-muted">Cargando el monto recordado…</p>
       )}
       {error && <p className="text-sm font-semibold text-pf-danger" role="alert">{error}</p>}
-      <Button className="cash-primary w-full" type="submit" disabled={!valid || busy}>
+      <Button className="min-h-12 w-full rounded-xl text-base font-semibold" type="submit" disabled={!valid || busy}>
         <DoorOpen size={18} aria-hidden />
         {busy ? "Abriendo caja…" : "Abrir caja"}
         <ArrowRight size={18} aria-hidden />
@@ -97,7 +99,7 @@ export function CashOpeningForm({ token, symbol, onOpened, className = "space-y-
 
 export function SaleCashOpening({ error, retry, ...form }: Props & { error: string; retry: () => void }) {
   return (
-    <section className="mx-auto w-full max-w-md space-y-4 rounded-xl border border-pf-border bg-pf-surface-elevated p-5">
+    <section className="mx-auto w-full max-w-md space-y-4 rounded-2xl border border-pf-border bg-pf-surface-elevated p-6 shadow-[var(--pf-shadow-warm-sm)]">
       <div>
         <h2 className="text-lg font-semibold text-pf-text">{error ? "No se pudo verificar la caja" : "Abre tu caja para vender"}</h2>
         <p className="mt-1 text-sm text-pf-text-secondary">{error || "Cuenta el efectivo del cajón e indica con cuánto empieza tu turno."}</p>

@@ -60,6 +60,7 @@ export function PurchasesPage() {
   const [terms, setTerms] = useState<"CONTADO" | "CREDITO">("CONTADO");
   const [search, setSearch] = useState("");
   const [hits, setHits] = useState<Product[]>([]);
+  const [hitIdx, setHitIdx] = useState(0);
   const [lines, setLines] = useState<Line[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -120,6 +121,7 @@ export function PurchasesPage() {
     }
     const data = await apiFetch<Product[]>(`/api/products?q=${encodeURIComponent(search.trim())}`, { token });
     setHits(data.filter((p) => p.active && p.productType !== "KIT" && p.productType !== "SERVICIO").slice(0, 12));
+    setHitIdx(0);
   }, [token, canRecord, search]);
 
   useEffect(() => {
@@ -267,68 +269,6 @@ export function PurchasesPage() {
         </Card>
       </section>
 
-      <Card className="overflow-hidden rounded-2xl p-0">
-        {listLoading ? (
-          <p className="p-8 text-center text-sm text-pf-muted">Cargando…</p>
-        ) : purchases.length === 0 ? (
-          <div className="px-5 py-12 text-center">
-            <p className="text-sm font-medium text-pf-text">Todavía no hay compras registradas</p>
-            <p className="mt-1 text-sm text-pf-text-tertiary">
-              {canRecord
-                ? "Registre una compra abajo para dar de alta mercancía y actualizar el costo."
-                : "Para registrar compras necesita el permiso «Registrar compras»."}
-            </p>
-          </div>
-        ) : (
-          <div className="max-h-[min(420px,calc(100vh-20rem))] overflow-auto overscroll-contain">
-            <table className="w-full min-w-[800px] text-sm">
-              <caption className="sr-only">Compras registradas</caption>
-              <thead className="sticky top-0 z-[1] bg-pf-surface-elevated">
-                <tr className="border-b border-pf-border text-left text-[11px] font-semibold text-pf-muted">
-                  <th scope="col" className="px-4 py-2.5 font-semibold">Fecha</th>
-                  <th scope="col" className="px-4 py-2.5 font-semibold">Proveedor</th>
-                  <th scope="col" className="px-4 py-2.5 font-semibold">Contiene</th>
-                  <th scope="col" className="px-4 py-2.5 font-semibold">Condición</th>
-                  <th scope="col" className="px-4 py-2.5 text-right font-semibold">Total</th>
-                  <th scope="col" className="px-4 py-2.5 text-right font-semibold">Pendiente</th>
-                </tr>
-              </thead>
-              <tbody>
-                {purchases.map((p) => {
-                  const balance = p.total - p.paid;
-                  const ref = p.reference?.trim();
-                  return (
-                    <tr key={p.id} className="border-b border-pf-border last:border-0 hover:bg-pf-surface">
-                      <td className="whitespace-nowrap px-4 py-3 text-pf-text-secondary">
-                        {formatDateOnly(p.purchaseDate)}
-                        {ref ? <span className="block font-mono text-xs text-pf-muted">{ref}</span> : null}
-                      </td>
-                      <td className="min-w-[170px] max-w-[240px] truncate px-4 py-3 font-medium text-pf-text" title={p.supplier?.name ?? "Sin proveedor"}>
-                        {p.supplier?.name ?? "Sin proveedor"}
-                      </td>
-                      <td className="min-w-[200px] max-w-[300px] truncate px-4 py-3 text-pf-text-tertiary" title={contentSummary(p.lines)}>
-                        {contentSummary(p.lines)}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-pf-text-tertiary">{termsLabel(p.terms)}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-pf-text">
-                        {formatMoney(sym, p.total)}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
-                        {balance > 0.009 ? (
-                          <span className="font-semibold text-pf-warning">{formatMoney(sym, balance)}</span>
-                        ) : (
-                          <span className="text-pf-success">Pagada</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
-
       {canRecord ? (
         <section className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
           <Card className="min-w-0 space-y-4 rounded-2xl p-5">
@@ -348,7 +288,24 @@ export function PurchasesPage() {
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Buscar producto por nombre o SKU…"
+                onKeyDown={(e) => {
+                  if (hits.length === 0) return;
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setHitIdx((i) => Math.min(i + 1, hits.length - 1));
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setHitIdx((i) => Math.max(i - 1, 0));
+                  } else if (e.key === "Escape") {
+                    e.preventDefault();
+                    setHits([]);
+                  } else if (e.key === "Enter") {
+                    e.preventDefault();
+                    const chosen = hits[hitIdx] ?? hits[0];
+                    if (chosen) addProduct(chosen);
+                  }
+                }}
+                placeholder="Buscar producto por nombre o SKU… (↓ ↑ y Enter)"
                 aria-label="Buscar producto para agregar a la compra"
                 className="!h-11 !rounded-xl !pl-10"
               />
@@ -356,11 +313,13 @@ export function PurchasesPage() {
 
             {hits.length > 0 ? (
               <ul className="max-h-52 divide-y divide-pf-border overflow-y-auto rounded-xl border border-pf-border bg-pf-surface-elevated">
-                {hits.map((p) => (
+                {hits.map((p, idx) => (
                   <li key={p.id}>
                     <button
                       type="button"
-                      className="flex min-h-11 w-full items-center justify-between gap-3 px-3.5 py-2 text-left text-sm transition-colors hover:bg-pf-surface focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)]"
+                      className={`flex min-h-11 w-full items-center justify-between gap-3 px-3.5 py-2 text-left text-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] ${
+                        idx === hitIdx ? "bg-pf-primary-soft shadow-[inset_4px_0_0_0_var(--pf-primary)]" : "hover:bg-pf-surface"
+                      }`}
                       onClick={() => addProduct(p)}
                     >
                       <span className="min-w-0 truncate font-medium text-pf-text">{p.name}</span>
@@ -523,6 +482,72 @@ export function PurchasesPage() {
           </Card>
         </section>
       ) : null}
+
+      <Card className="overflow-hidden rounded-2xl p-0">
+        <div className="flex items-center justify-between border-b border-pf-border bg-pf-surface/50 px-5 py-3">
+          <h2 className="text-sm font-semibold text-pf-text">Historial de compras</h2>
+          <span className="text-xs text-pf-muted">{purchases.length} registros</span>
+        </div>
+        {listLoading ? (
+          <p className="p-8 text-center text-sm text-pf-muted">Cargando…</p>
+        ) : purchases.length === 0 ? (
+          <div className="px-5 py-12 text-center">
+            <p className="text-sm font-medium text-pf-text">Todavía no hay compras registradas</p>
+            <p className="mt-1 text-sm text-pf-text-tertiary">
+              {canRecord
+                ? "Registre su primera compra arriba para dar de alta mercancía y actualizar el costo."
+                : "Para registrar compras necesita el permiso «Registrar compras»."}
+            </p>
+          </div>
+        ) : (
+          <div className="max-h-[min(420px,calc(100vh-20rem))] overflow-auto overscroll-contain">
+            <table className="w-full min-w-[800px] text-sm">
+              <caption className="sr-only">Compras registradas</caption>
+              <thead className="sticky top-0 z-[1] bg-pf-surface-elevated">
+                <tr className="border-b border-pf-border text-left text-[11px] font-semibold text-pf-muted">
+                  <th scope="col" className="px-4 py-2.5 font-semibold">Fecha</th>
+                  <th scope="col" className="px-4 py-2.5 font-semibold">Proveedor</th>
+                  <th scope="col" className="px-4 py-2.5 font-semibold">Contiene</th>
+                  <th scope="col" className="px-4 py-2.5 font-semibold">Condición</th>
+                  <th scope="col" className="px-4 py-2.5 text-right font-semibold">Total</th>
+                  <th scope="col" className="px-4 py-2.5 text-right font-semibold">Pendiente</th>
+                </tr>
+              </thead>
+              <tbody>
+                {purchases.map((p) => {
+                  const balance = p.total - p.paid;
+                  const ref = p.reference?.trim();
+                  return (
+                    <tr key={p.id} className="border-b border-pf-border last:border-0 hover:bg-pf-surface">
+                      <td className="whitespace-nowrap px-4 py-3 text-pf-text-secondary">
+                        {formatDateOnly(p.purchaseDate)}
+                        {ref ? <span className="block font-mono text-xs text-pf-muted">{ref}</span> : null}
+                      </td>
+                      <td className="min-w-[170px] max-w-[240px] truncate px-4 py-3 font-medium text-pf-text" title={p.supplier?.name ?? "Sin proveedor"}>
+                        {p.supplier?.name ?? "Sin proveedor"}
+                      </td>
+                      <td className="min-w-[200px] max-w-[300px] truncate px-4 py-3 text-pf-text-tertiary" title={contentSummary(p.lines)}>
+                        {contentSummary(p.lines)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-pf-text-tertiary">{termsLabel(p.terms)}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-pf-text">
+                        {formatMoney(sym, p.total)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
+                        {balance > 0.009 ? (
+                          <span className="font-semibold text-pf-warning">{formatMoney(sym, balance)}</span>
+                        ) : (
+                          <span className="text-pf-success">Pagada</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
     </div>
   );
 }

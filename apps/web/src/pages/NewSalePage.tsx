@@ -43,7 +43,10 @@ import { CustomerModal } from "../components/CustomerModal";
 import { NewProductModal } from "../components/NewProductModal";
 import { Button, Field, Input, Modal, Select } from "../components/ui";
 import { formatMoney } from "../lib/format";
-import { printSaleTicketInHiddenFrame } from "../lib/ticketPrint";
+import {
+  printSaleComprobanteInHiddenFrame,
+  printSaleTicketInHiddenFrame,
+} from "../lib/ticketPrint";
 import {
   PF_PRODUCT_PICK_CHANNEL,
   PF_PRODUCT_PICK_TYPE,
@@ -1579,8 +1582,16 @@ export function NewSalePage() {
             "success",
           );
         } else if (opts?.destination === "comprobante") {
-          showToast("Factura guardada correctamente", "success");
-          navigate(`/ventas/${sale.id}/comprobante`);
+          setLastSavedSale({
+            id: sale.id,
+            invoiceNumber: sale.invoiceNumber ?? sale.id.slice(0, 8),
+            total: sale.total,
+            cashReceived: opts?.cashReceived,
+            cashChange: opts?.cashChange,
+          });
+          showToast("Factura guardada. Enviando formato carta a impresión…", "print");
+          printSaleComprobanteInHiddenFrame(sale.id);
+          window.setTimeout(() => getQuickAddInput()?.focus({ preventScroll: true }), 80);
         } else if (opts?.autoPrintTicket) {
           setLastSavedSale({
             id: sale.id,
@@ -1594,6 +1605,7 @@ export function NewSalePage() {
             "print",
           );
           printSaleTicketInHiddenFrame(sale.id);
+          window.setTimeout(() => getQuickAddInput()?.focus({ preventScroll: true }), 80);
         } else if (!isCreditSaleTerm(saleTerms) && posBehavior.immediateSaleDocument === "comprobante") {
           showToast("Factura guardada correctamente", "success");
           navigate(`/ventas/${sale.id}/comprobante`);
@@ -1708,8 +1720,11 @@ export function NewSalePage() {
         setErr(`Revise las cantidades antes de cobrar: ${qtyErrorDetail}`);
         return;
       }
-      if (isCreditSaleTerm(terms) && !customerId.trim()) {
-        setErr("Las ventas a crédito requieren un cliente registrado.");
+      const isConsumidorFinal = /^consumidor\s+final$/i.test(customerName.trim());
+      if (isCreditSaleTerm(terms) && (!customerId.trim() || isConsumidorFinal)) {
+        setErr("Las ventas a crédito requieren un cliente registrado (elija o cree uno).");
+        setCustomerSearchQ("");
+        setCustomerSearchOpen(true);
         return;
       }
       if (posBehavior.requireSeller && !sellerName.trim()) {
@@ -2728,7 +2743,10 @@ export function NewSalePage() {
                           aria-label="Otros métodos de pago"
                           value={activeExtra?.value ?? ""}
                           onChange={(e) => {
-                            if (e.target.value) setTerms(e.target.value);
+                            if (e.target.value) {
+                              setTerms(e.target.value);
+                              setErr("");
+                            }
                           }}
                           className={`h-7 cursor-pointer rounded-md border px-2 text-xs font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] ${
                             activeExtra
@@ -2754,7 +2772,10 @@ export function NewSalePage() {
                             key={opt.value}
                             ref={idx === 0 ? saleTermsRef : undefined}
                             type="button"
-                            onClick={() => setTerms(opt.value)}
+                            onClick={() => {
+                              setTerms(opt.value);
+                              setErr("");
+                            }}
                             aria-pressed={active}
                             className={`min-h-9 rounded-lg px-2.5 text-xs font-bold transition ${
                               active
@@ -2769,7 +2790,10 @@ export function NewSalePage() {
                       {creditOpts.length > 0 ? (
                         <button
                           type="button"
-                          onClick={() => setTerms(inCredit ? terms : creditOpts[0].value)}
+                          onClick={() => {
+                            setTerms(inCredit ? terms : creditOpts[0].value);
+                            setErr("");
+                          }}
                           aria-pressed={inCredit}
                           className={`min-h-9 rounded-lg px-2.5 text-xs font-bold transition ${
                             inCredit

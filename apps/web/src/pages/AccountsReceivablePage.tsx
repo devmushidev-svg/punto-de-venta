@@ -1,4 +1,4 @@
-import { AlertTriangle, Coins, Plus, Search } from "lucide-react";
+import { AlertTriangle, Coins, Plus, Printer, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { apiFetch } from "../api/client";
@@ -6,6 +6,7 @@ import { useAuth } from "../auth/AuthContext";
 import { Button, Card, Field, Input, Modal } from "../components/ui";
 import { formatDate, formatMoney } from "../lib/format";
 import { hasPermission, PERMISSION_KEYS } from "../lib/permissions";
+import { printPaymentReceiptInHiddenFrame } from "../lib/ticketPrint";
 import type { Customer } from "../types";
 
 type Row = {
@@ -144,14 +145,14 @@ export function AccountsReceivablePage() {
       return;
     }
     setPayFor(row);
-    setPayAmount("");
+    setPayAmount(row.balance > 0 ? row.balance.toFixed(2) : "");
     setSurOpen(false);
     setSurAmount("");
     setSurNote("");
     setErr("");
   }
 
-  async function pay() {
+  async function pay(printReceipt = false) {
     if (!token || !payFor) return;
     if (cashRequiredLoading || cashRequiredBlocked) {
       setErr("Abra una caja antes de registrar abonos.");
@@ -165,12 +166,24 @@ export function AccountsReceivablePage() {
     setErr("");
     setBusy("pay");
     try {
-      await apiFetch(`/api/accounts/receivable/${payFor.saleId}/pay`, {
+      const targetRow = payFor;
+      await apiFetch(`/api/accounts/receivable/${targetRow.saleId}/pay`, {
         method: "POST",
         body: JSON.stringify({ amount }),
         token,
       });
       setPayFor(null);
+      if (printReceipt) {
+        printPaymentReceiptInHiddenFrame({
+          orgName: organization?.name ?? "MultiPOS",
+          customerName: targetRow.customer?.name ?? "Cliente",
+          invoiceNumber: targetRow.invoiceNumber ?? targetRow.saleId.slice(0, 8),
+          amount,
+          previousBalance: targetRow.balance,
+          newBalance: Math.max(0, targetRow.balance - amount),
+          symbol: sym,
+        });
+      }
       await load();
     } catch (e) {
       setErr(e instanceof Error ? e.message : "No se pudo registrar el abono.");
@@ -482,7 +495,7 @@ export function AccountsReceivablePage() {
               </div>
             </div>
 
-            <Field label="Monto del abono">
+            <Field label={`Monto del abono (${sym})`}>
               <Input
                 type="number"
                 step="any"
@@ -491,21 +504,31 @@ export function AccountsReceivablePage() {
                 value={payAmount}
                 onChange={(e) => setPayAmount(e.target.value)}
                 placeholder="0.00"
+                className="text-right text-lg font-bold tabular-nums"
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !busy) {
                     e.preventDefault();
-                    void pay();
+                    void pay(false);
                   }
                 }}
               />
             </Field>
-            <button
-              type="button"
-              className="text-sm font-semibold text-pf-primary-hover underline-offset-2 hover:underline"
-              onClick={() => setPayAmount(String(payFor.balance))}
-            >
-              Abonar el saldo completo ({formatMoney(sym, payFor.balance)})
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="rounded-lg border border-pf-border bg-pf-surface px-3 py-1.5 text-xs font-semibold text-pf-text-secondary transition hover:border-pf-primary/50 hover:text-pf-primary-hover"
+                onClick={() => setPayAmount(payFor.balance.toFixed(2))}
+              >
+                Saldo completo ({formatMoney(sym, payFor.balance)})
+              </button>
+              <button
+                type="button"
+                className="rounded-lg border border-pf-border bg-pf-surface px-3 py-1.5 text-xs font-semibold text-pf-text-secondary transition hover:border-pf-primary/50 hover:text-pf-primary-hover"
+                onClick={() => setPayAmount((payFor.balance / 2).toFixed(2))}
+              >
+                50% ({formatMoney(sym, payFor.balance / 2)})
+              </button>
+            </div>
 
             <p className="text-xs text-pf-text-tertiary">
               El abono quedará registrado en la caja abierta.
@@ -517,15 +540,27 @@ export function AccountsReceivablePage() {
               </p>
             ) : null}
 
-            <Button
-              type="button"
-              className="min-h-12 w-full"
-              disabled={busy != null || cashRequiredLoading || cashRequiredBlocked}
-              onClick={() => void pay()}
-            >
-              <Coins className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-              {busy === "pay" ? "Registrando…" : "Registrar abono"}
-            </Button>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Button
+                type="button"
+                className="min-h-11 w-full"
+                disabled={busy != null || cashRequiredLoading || cashRequiredBlocked}
+                onClick={() => void pay(true)}
+              >
+                <Printer className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                {busy === "pay" ? "Registrando…" : "Abonar e imprimir"}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                className="min-h-11 w-full"
+                disabled={busy != null || cashRequiredLoading || cashRequiredBlocked}
+                onClick={() => void pay(false)}
+              >
+                <Coins className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                Solo abonar
+              </Button>
+            </div>
 
             <div className="border-t border-pf-border pt-3">
               {surOpen ? (
