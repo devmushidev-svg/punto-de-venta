@@ -192,6 +192,7 @@ export function Modal({
   title,
   onClose,
   children,
+  footer,
   wide,
   maxWidthClass,
 }: {
@@ -199,6 +200,8 @@ export function Modal({
   title: string;
   onClose: () => void;
   children: ReactNode;
+  /** Pie fijo fuera del área con scroll (evita recortes con botones sticky). */
+  footer?: ReactNode;
   wide?: boolean;
   /** Si se define, sustituye el ancho por defecto (p. ej. sm:max-w-5xl). */
   maxWidthClass?: string;
@@ -331,22 +334,33 @@ export function Modal({
         aria-modal
         aria-labelledby={titleId}
         onKeyDown={handleModalKeyDown}
-        className={`relative z-10 max-h-[90vh] w-full overflow-y-auto rounded-t-3xl border border-[var(--pf-glass-border)] bg-[color:var(--pf-surface-overlay)] shadow-[var(--pf-shadow-warm-xl)] backdrop-blur-xl sm:rounded-2xl md:border-pf-border md:bg-pf-surface-elevated md:backdrop-blur-none md:shadow-xl ${widthCls}`}
+        className={`relative z-10 max-h-[min(92dvh,calc(100dvh-2rem))] w-full rounded-t-3xl border border-[var(--pf-glass-border)] bg-[color:var(--pf-surface-overlay)] shadow-[var(--pf-shadow-warm-xl)] backdrop-blur-xl sm:rounded-2xl md:border-pf-border md:bg-pf-surface-elevated md:backdrop-blur-none md:shadow-xl ${
+          footer ? "flex flex-col overflow-hidden" : "overflow-y-auto"
+        } ${widthCls}`}
       >
-        <div className="sticky top-0 flex items-center justify-between gap-3 border-b border-pf-border-soft bg-pf-surface-elevated px-4 py-3">
-          <h2 id={titleId} className="min-w-0 flex-1 break-words text-lg font-semibold text-pf-text">
+        <div
+          className={`${
+            footer ? "shrink-0" : "sticky top-0 z-10"
+          } flex items-center justify-between gap-3 border-b border-pf-border-soft bg-pf-surface-elevated px-4 py-2.5 sm:px-5`}
+        >
+          <h2 id={titleId} className="min-w-0 flex-1 break-words text-base font-semibold text-pf-text sm:text-lg">
             {title}
           </h2>
           <button
             type="button"
             onClick={onClose}
-            className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg p-2 text-pf-text-soft hover:bg-pf-primary-soft hover:text-pf-text"
+            className="flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-lg p-1.5 text-pf-text-soft hover:bg-pf-primary-soft hover:text-pf-text"
             aria-label="Cerrar diálogo"
           >
             ✕
           </button>
         </div>
-        <div className="p-4">{children}</div>
+        <div className={footer ? "min-h-0 flex-1 overflow-y-auto px-4 py-3.5 sm:px-5" : "p-4"}>{children}</div>
+        {footer ? (
+          <div className="shrink-0 border-t border-pf-border bg-pf-surface-elevated px-4 py-2.5 sm:px-5">
+            {footer}
+          </div>
+        ) : null}
       </div>
     </div>,
     document.body,
