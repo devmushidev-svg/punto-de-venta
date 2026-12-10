@@ -7,14 +7,26 @@ import { normalizeSaleTerms } from "./saleTerms.js";
 let ensured: Promise<void> | null = null;
 export function ensureSalePaymentColumns(): Promise<void> {
   ensured ??= (async () => {
-    const rows = await prisma.$queryRawUnsafe<{ column_name: string }[]>(
-      `SELECT column_name FROM information_schema.columns
-       WHERE table_schema = current_schema() AND table_name = 'Sale' AND column_name IN ('paymentReference', 'amountTendered')`,
-    );
-    if (rows.length >= 2) return;
-    await prisma.$executeRawUnsafe(
-      `ALTER TABLE "Sale" ADD COLUMN IF NOT EXISTS "paymentReference" TEXT, ADD COLUMN IF NOT EXISTS "amountTendered" DOUBLE PRECISION`,
-    );
+    const [saleRows, lineRows] = await Promise.all([
+      prisma.$queryRawUnsafe<{ column_name: string }[]>(
+        `SELECT column_name FROM information_schema.columns
+         WHERE table_schema = current_schema() AND table_name = 'Sale' AND column_name IN ('paymentReference', 'amountTendered')`,
+      ),
+      prisma.$queryRawUnsafe<{ column_name: string }[]>(
+        `SELECT column_name FROM information_schema.columns
+         WHERE table_schema = current_schema() AND table_name = 'SaleLine' AND column_name = 'unitCost'`,
+      ),
+    ]);
+    if (saleRows.length < 2) {
+      await prisma.$executeRawUnsafe(
+        `ALTER TABLE "Sale" ADD COLUMN IF NOT EXISTS "paymentReference" TEXT, ADD COLUMN IF NOT EXISTS "amountTendered" DOUBLE PRECISION`,
+      );
+    }
+    if (lineRows.length < 1) {
+      await prisma.$executeRawUnsafe(
+        `ALTER TABLE "SaleLine" ADD COLUMN IF NOT EXISTS "unitCost" DOUBLE PRECISION`,
+      );
+    }
   })().catch((e) => {
     ensured = null;
     throw e;

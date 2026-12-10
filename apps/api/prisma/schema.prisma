@@ -682,6 +682,8 @@ model SaleLine {
   product         Product @relation(fields: [productId], references: [id])
   qty             Float
   unitPrice       Float
+  /// Costo unitario histórico al momento de la venta (para cálculo exacto de utilidad). La API crea la columna si falta.
+  unitCost        Float?
   discountPercent Float   @default(0)
   taxPercent      Float   @default(0)
   lineTotal       Float

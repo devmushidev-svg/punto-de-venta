@@ -90,6 +90,15 @@ import { assertProductionConfig } from "./lib/productionConfig.js";
 import { analyzeExcel, extractRecords, importSmartRecords, loadGrid, type Mapping, type SmartKind } from "./lib/smartImport.js";
 import { SellerError, activeSellers, addSeller, normalizeSellerName, readSellers, removeSeller, renameSeller, summarizeBySeller, writeSellers, type Seller } from "./lib/sellers.js";
 import { AUDIT_ENTITY_LABELS, describeAuditEvent, ensureAuditTable, isAuditedRoute, loadAuditBefore, matchParams, writeAudit } from "./lib/audit.js";
+import {
+  getReportFilterOptions,
+  REPORT_CATALOG,
+  REPORT_MAP,
+  runReport,
+  type ReportFilters,
+  type ReportId,
+} from "./lib/reportsEngine.js";
+import { buildReportExcelBuffer, buildReportPdfBuffer } from "./lib/reportsExport.js";
 
 assertProductionConfig();
 
@@ -1919,7 +1928,7 @@ api.post("/sales", async (c) => {
   const result = await prisma.$transaction(async (tx) => {
     let subtotal = 0;
     let tax = 0;
-    const saleLines: { productId: string; qty: number; unitPrice: number; discountPercent: number; taxPercent: number; lineTotal: number }[] = [];
+    const saleLines: { productId: string; qty: number; unitPrice: number; unitCost: number; discountPercent: number; taxPercent: number; lineTotal: number }[] = [];
 
     const normalizedLines = body.lines.map((line) => ({ ...line, qty: Number(line.qty) }));
     if (normalizedLines.some((line) => !Number.isFinite(line.qty) || line.qty <= 0)) throw new Error("INVALID_QTY");
@@ -1946,6 +1955,7 @@ api.post("/sales", async (c) => {
         productId: product.id,
         qty: line.qty,
         unitPrice,
+        unitCost: Number(product.cost) || 0,
         discountPercent,
         taxPercent,
         lineTotal,
@@ -2407,6 +2417,7 @@ api.patch("/sales/:id", requireAdmin, async (c) => {
         productId: string;
         qty: number;
         unitPrice: number;
+        unitCost: number;
         discountPercent: number;
         taxPercent: number;
         lineTotal: number;
@@ -2431,6 +2442,7 @@ api.patch("/sales/:id", requireAdmin, async (c) => {
           productId: product.id,
           qty: line.qty,
           unitPrice,
+          unitCost: Number(product.cost) || 0,
           discountPercent,
           taxPercent,
           lineTotal,
@@ -3474,6 +3486,131 @@ api.get("/reports/payroll-summary", requirePermission(PERMISSION_KEYS.PAYROLL_VI
   return c.json({ periods: rows });
 });
 
+function parseReportFiltersFromQuery(get: (name: string) => string | undefined): ReportFilters {
+  const clean = (k: string) => {
+    const v = get(k)?.trim();
+    return v ? v : undefined;
+  };
+  const rawExp = get("expiringDays");
+  const expNum = rawExp !== undefined && rawExp.trim() !== "" ? Number(rawExp) : undefined;
+  return {
+    from: clean("from"),
+    to: clean("to"),
+    term: clean("term"),
+    seller: clean("seller"),
+    userId: clean("userId"),
+    customerId: clean("customerId"),
+    supplierId: clean("supplierId"),
+    category: clean("category"),
+    brand: clean("brand"),
+    location: clean("location"),
+    productId: clean("productId"),
+    expiringDays: expNum !== undefined && Number.isFinite(expNum) ? Math.min(365, Math.max(0, Math.trunc(expNum))) : undefined,
+  };
+}
+
+async function checkReportAccess(jwt: { sub: string; orgId: string }, reportId: string) {
+  const def = REPORT_MAP.get(reportId as ReportId);
+  if (!def) return { error: "Reporte no encontrado", status: 404 as const };
+  if (def.permission !== PERMISSION_KEYS.REPORTS_VIEW) {
+    const u = await prisma.user.findFirst({
+      where: { id: jwt.sub, organizationId: jwt.orgId, active: true },
+      select: { role: true, permissionsJson: true },
+    });
+    if (!u || !userHasPermission(u.role, u.permissionsJson, def.permission)) {
+      return { error: "No tiene permiso para consultar este reporte", status: 403 as const };
+    }
+  }
+  return { def };
+}
+
+api.get("/reports/catalog", requirePermission(PERMISSION_KEYS.REPORTS_VIEW), async (c) => {
+  const jwt = c.get("jwt");
+  const [u, options] = await Promise.all([
+    prisma.user.findFirst({
+      where: { id: jwt.sub, organizationId: jwt.orgId, active: true },
+      select: { role: true, permissionsJson: true },
+    }),
+    getReportFilterOptions(prisma, jwt.orgId),
+  ]);
+  const reports = REPORT_CATALOG.filter((r) => u && userHasPermission(u.role, u.permissionsJson, r.permission));
+  return c.json({ reports, options });
+});
+
+api.get("/reports/run/:reportId", requirePermission(PERMISSION_KEYS.REPORTS_VIEW), async (c) => {
+  const jwt = c.get("jwt");
+  const reportId = c.req.param("reportId");
+  const access = await checkReportAccess(jwt, reportId);
+  if ("error" in access) return c.json({ error: access.error }, access.status);
+  const filters = parseReportFiltersFromQuery((k) => c.req.query(k));
+  const result = await runReport(prisma, jwt.orgId, access.def.id, filters);
+  return c.json(result);
+});
+
+api.get("/reports/run/:reportId/excel", requirePermission(PERMISSION_KEYS.REPORTS_VIEW), async (c) => {
+  const jwt = c.get("jwt");
+  const reportId = c.req.param("reportId");
+  const access = await checkReportAccess(jwt, reportId);
+  if ("error" in access) return c.json({ error: access.error }, access.status);
+  const filters = parseReportFiltersFromQuery((k) => c.req.query(k));
+  const [result, org] = await Promise.all([
+    runReport(prisma, jwt.orgId, access.def.id, filters),
+    prisma.organization.findUnique({ where: { id: jwt.orgId } }),
+  ]);
+  const buf = await buildReportExcelBuffer(result, {
+    name: org?.name ?? "Empresa",
+    slogan: org?.slogan,
+    taxId: org?.taxId,
+    taxIdType: org?.taxIdType,
+    phone: org?.phone,
+    email: org?.email,
+    address: org?.address,
+    city: org?.city,
+    currencySymbol: org?.currencySymbol,
+    logoUrl: org?.logoUrl,
+  });
+  return new Response(new Uint8Array(buf), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "Content-Disposition": `attachment; filename="reporte-${access.def.id}.xlsx"`,
+      "Cache-Control": "no-store",
+    },
+  });
+});
+
+api.get("/reports/run/:reportId/pdf", requirePermission(PERMISSION_KEYS.REPORTS_VIEW), async (c) => {
+  const jwt = c.get("jwt");
+  const reportId = c.req.param("reportId");
+  const access = await checkReportAccess(jwt, reportId);
+  if ("error" in access) return c.json({ error: access.error }, access.status);
+  const filters = parseReportFiltersFromQuery((k) => c.req.query(k));
+  const [result, org] = await Promise.all([
+    runReport(prisma, jwt.orgId, access.def.id, filters),
+    prisma.organization.findUnique({ where: { id: jwt.orgId } }),
+  ]);
+  const buf = await buildReportPdfBuffer(result, {
+    name: org?.name ?? "Empresa",
+    slogan: org?.slogan,
+    taxId: org?.taxId,
+    taxIdType: org?.taxIdType,
+    phone: org?.phone,
+    email: org?.email,
+    address: org?.address,
+    city: org?.city,
+    currencySymbol: org?.currencySymbol,
+    logoUrl: org?.logoUrl,
+  });
+  return new Response(new Uint8Array(buf), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `attachment; filename="reporte-${access.def.id}.pdf"`,
+      "Cache-Control": "no-store",
+    },
+  });
+});
+
 api.get("/accounts/receivable", requirePermission(PERMISSION_KEYS.ACCOUNTS_RECEIVABLE), async (c) => {
   const jwt = c.get("jwt");
   const sales = await prisma.sale.findMany({
@@ -3945,10 +4082,10 @@ api.post("/quotes/:id/convert-to-sale", async (c) => {
     if (fresh.status === "CONVERTIDA") throw new Error("QUOTE_ALREADY_CONVERTED");
     if (fresh.lines.length === 0 || fresh.lines.some((l) => !(l.qty > 0) || !(l.unitPrice >= 0))) throw new Error("PRODUCT_NOT_FOUND");
 
-    await lockAndAssertSaleStock(tx, jwt.orgId, fresh.lines, convertAllowOversell);
+    const lockedConvertProducts = await lockAndAssertSaleStock(tx, jwt.orgId, fresh.lines, convertAllowOversell);
     let subtotal = 0;
     let tax = 0;
-    const saleLines: { productId: string; qty: number; unitPrice: number; discountPercent: number; taxPercent: number; lineTotal: number }[] = [];
+    const saleLines: { productId: string; qty: number; unitPrice: number; unitCost: number; discountPercent: number; taxPercent: number; lineTotal: number }[] = [];
     for (const l of fresh.lines) {
       const lineTotal = l.unitPrice * l.qty;
       const split = splitTaxIncluded(lineTotal, l.taxPercent);
@@ -3958,6 +4095,7 @@ api.post("/quotes/:id/convert-to-sale", async (c) => {
         productId: l.productId,
         qty: l.qty,
         unitPrice: l.unitPrice,
+        unitCost: Number(lockedConvertProducts.get(l.productId)?.cost) || 0,
         discountPercent: 0,
         taxPercent: l.taxPercent,
         lineTotal,
