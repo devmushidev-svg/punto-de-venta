@@ -22,7 +22,6 @@ type Draft = {
   allowNegative: boolean;
   showStock: boolean;
   terms: string[];
-  tax: number;
 };
 
 type Loaded = {
@@ -57,7 +56,6 @@ function draftFrom(loaded: Loaded): Draft {
     allowNegative: pb.warnOutOfStock,
     showStock: pb.showStockWhileSelling,
     terms: pb.allowedSaleTerms.filter((t) => PAYMENT_OPTIONS.some((o) => o.value === t)),
-    tax: pb.defaultTaxPercent,
   };
 }
 
@@ -211,7 +209,6 @@ export function OnboardingWizard() {
         showStockWhileSelling: draft.showStock,
         allowedSaleTerms: ["CONTADO", "EFECTIVO", ...draft.terms],
         allowedSaleTermsV2: true,
-        defaultTaxPercent: draft.tax,
       };
       const orgPatch: Record<string, string> = {};
       (["name", "taxId", "phone", "address"] as const).forEach((key) => {
@@ -496,26 +493,6 @@ function StepBody({
               );
             })}
           </div>
-          <div className="mt-5 border-t border-pf-border-soft pt-4">
-            <p className="text-sm font-semibold text-pf-text">ISV de tus productos</p>
-            <p className="mt-0.5 text-sm text-pf-text-tertiary">Se aplica a cada producto nuevo que crees. Los precios ya lo incluyen.</p>
-            <div className="mt-2 flex flex-wrap items-center gap-2" role="radiogroup" aria-label="ISV de los productos">
-              {[15, 18, 0].map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  role="radio"
-                  aria-checked={draft.tax === value}
-                  onClick={() => set("tax", value)}
-                  className={`min-h-10 rounded-lg border px-3.5 text-sm font-semibold tabular-nums transition-colors ${
-                    draft.tax === value ? "border-pf-primary bg-pf-primary-soft text-pf-text" : "border-pf-border bg-pf-surface text-pf-text-secondary"
-                  }`}
-                >
-                  {value === 0 ? "Sin ISV (exento)" : `${value} %`}
-                </button>
-              ))}
-            </div>
-          </div>
         </>
       );
 
@@ -796,7 +773,6 @@ function StockDemo({ allowNegative }: { allowNegative: boolean }) {
 
 function CheckoutPreview({ draft, symbol }: { draft: Draft; symbol: string }) {
   const total = DEMO_PRODUCT.price;
-  const isv = draft.tax > 0 ? (total * draft.tax) / (100 + draft.tax) : 0;
   const methods = ["Efectivo", ...PAYMENT_OPTIONS.filter((o) => draft.terms.includes(o.value)).map((o) => o.label)];
   return (
     <Stage title="Así se ve al cobrar" captions={[{ cls: "", text: "Solo aparecen las formas de pago que marques" }]}>
@@ -804,9 +780,6 @@ function CheckoutPreview({ draft, symbol }: { draft: Draft; symbol: string }) {
         <span className="text-xs font-semibold text-pf-text-secondary">Total a cobrar</span>
         <span className="text-xl font-bold tabular-nums text-pf-text">{money(symbol, total)}</span>
       </div>
-      <p key={draft.tax} className="pf-ob-rise mt-0.5 text-right text-[11px] text-pf-text-tertiary">
-        {draft.tax > 0 ? `Incluye ISV ${draft.tax} %: ${money(symbol, isv)}` : "Sin ISV"}
-      </p>
       <p className="mt-3 text-[11px] font-semibold text-pf-text-secondary">¿Cómo paga el cliente?</p>
       <div className="mt-1.5 grid grid-cols-2 gap-1.5">
         {methods.map((label) => (
