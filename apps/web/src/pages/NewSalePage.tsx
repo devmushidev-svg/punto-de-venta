@@ -3107,7 +3107,7 @@ export function NewSalePage() {
               </button>
             ) : null}
 
-            {/* Acciones principales: Imprimir es la acción principal, Solo guardar y Factura carta debajo */}
+            {/* Acciones principales: Imprimir es la acción principal, Cobrar sin imprimir y Factura carta debajo */}
             <div className="space-y-2.5">
               <Button
                 type="button"
@@ -3128,16 +3128,19 @@ export function NewSalePage() {
                 <Button
                   type="button"
                   variant="secondary"
-                  className="h-10 whitespace-nowrap px-2.5 text-xs font-bold sm:text-sm"
+                  className="h-10 !gap-1.5 whitespace-nowrap !px-2.5 text-xs font-bold sm:text-sm"
                   onClick={() => openCheckout({ destination: "ticket" })}
                   disabled={busy || !canSubmitSaleLines || loadingSale || cashRequiredBlocked || cashRequiredLoading}
-                  title={isEditMode ? "Guardar cambios sin imprimir (F5)" : "Guardar venta sin imprimir (F5)"}
+                  title={isEditMode ? "Guardar cambios sin imprimir (F5)" : "Cobrar la venta sin imprimir la factura (F5)"}
                 >
                   <Save className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-                  <span>Guardar</span>
-                  <kbd className="hidden rounded border border-current/30 px-1 font-sans text-[11px] font-semibold opacity-80 sm:inline">
-                    F5
-                  </kbd>
+                  <span>{isEditMode ? "Guardar" : "Cobrar sin imprimir"}</span>
+                  {/* "Cobrar sin imprimir" no deja sitio a la tecla en el panel (ancho fijo); el title ya indica F5. */}
+                  {isEditMode ? (
+                    <kbd className="hidden rounded border border-current/30 px-1 font-sans text-[11px] font-semibold opacity-80 sm:inline">
+                      F5
+                    </kbd>
+                  ) : null}
                 </Button>
                 <Button
                   type="button"
@@ -3267,7 +3270,7 @@ export function NewSalePage() {
           onClose={() => setSaleDatePickerOpen(false)}
         >
           <p className="mb-3 text-sm text-pf-muted">
-            Esta fecha se guardará en la factura al pulsar Guardar o Cobrar
+            Esta fecha se guardará en la factura al cobrar (con o sin imprimir)
             (informes y caja la usan como fecha de venta).
           </p>
           <Input

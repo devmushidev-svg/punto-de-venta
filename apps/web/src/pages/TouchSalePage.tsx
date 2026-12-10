@@ -848,7 +848,7 @@ export function TouchSalePage() {
           disabled={busy || !hasBillableLines}
         >
           <Save className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-          Solo guardar
+          Cobrar sin imprimir
         </Button>
       </div>
     </div>
@@ -1266,7 +1266,7 @@ export function TouchSalePage() {
                       : nonCashCopy.cta
                     : checkoutMode === "print"
                       ? "Cobrar e imprimir"
-                      : "Solo guardar"}
+                      : "Cobrar sin imprimir"}
               </Button>
 
               {checkoutMode === "print" && (
