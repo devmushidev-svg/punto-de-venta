@@ -5,7 +5,9 @@ import {
   Copy,
   FileSpreadsheet,
   FileText,
+  PackagePlus,
   Pencil,
+  Plus,
   Search,
   Send,
   Sparkles,
@@ -18,6 +20,8 @@ import { Link } from "react-router-dom";
 import { apiDownload, apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { SaleCashOpening } from "../components/CashOpeningForm";
+import { NewProductModal } from "../components/NewProductModal";
+import { SupplierModal } from "../components/SupplierModal";
 import { Button, Card, Field, Input, Modal, Select } from "../components/ui";
 import { calendarDateLocal } from "../lib/dateOnly";
 import { formatDate, formatDateOnly, formatMoney } from "../lib/format";
@@ -105,7 +109,7 @@ function deliveryLabel(
 ): { text: string; tone: "danger" | "warning" | "neutral" } {
   if (!isOpen(status)) return { text: "—", tone: "neutral" };
   const late = daysLate(expectedDate);
-  if (late === null) return { text: "Sin fecha acordada", tone: "neutral" };
+  if (late === null) return { text: "Sin fecha", tone: "neutral" };
   if (late > 0) return { text: `Atrasado ${late} ${late === 1 ? "día" : "días"}`, tone: "danger" };
   if (late === 0) return { text: "Llega hoy", tone: "warning" };
   const left = -late;
@@ -128,11 +132,15 @@ function dateInputValue(iso: string | null): string {
 export function SupplierOrdersPage() {
   const { token, user, organization } = useAuth();
   const sym = organization?.currencySymbol ?? "L";
+  const isAdmin = user?.role === "admin";
   const canRecordPurchase = hasPermission(user, PERMISSION_KEYS.PURCHASES_RECORD);
+  const canEditProducts = hasPermission(user, PERMISSION_KEYS.PRODUCTS_EDIT);
 
   const [orders, setOrders] = useState<SupplierOrderRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [newSupplierOpen, setNewSupplierOpen] = useState(false);
+  const [newProductOpen, setNewProductOpen] = useState(false);
   const [editingOrder, setEditingOrder] = useState<SupplierOrderRow | null>(null);
   const [supplierId, setSupplierId] = useState("");
   const [expectedDate, setExpectedDate] = useState("");
@@ -662,17 +670,17 @@ export function SupplierOrdersPage() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[980px] text-sm">
+            <table className="w-full min-w-[900px] text-sm">
               <caption className="sr-only">Pedidos a proveedor, los más atrasados primero</caption>
               <thead>
                 <tr className="border-b border-pf-border text-left text-[11px] font-semibold text-pf-muted">
-                  <th scope="col" className="px-4 py-2.5 font-semibold">N°</th>
-                  <th scope="col" className="px-4 py-2.5 font-semibold">Proveedor</th>
-                  <th scope="col" className="px-4 py-2.5 font-semibold">Pidió</th>
-                  <th scope="col" className="px-4 py-2.5 text-right font-semibold">Estimado</th>
-                  <th scope="col" className="px-4 py-2.5 font-semibold">Entrega</th>
-                  <th scope="col" className="px-4 py-2.5 font-semibold">Estado</th>
-                  <th scope="col" className="px-4 py-2.5 text-right font-semibold">Acciones</th>
+                  <th scope="col" className="px-3 py-2.5 font-semibold">N°</th>
+                  <th scope="col" className="px-3 py-2.5 font-semibold">Proveedor</th>
+                  <th scope="col" className="px-3 py-2.5 font-semibold">Pidió</th>
+                  <th scope="col" className="px-3 py-2.5 text-right font-semibold">Estimado</th>
+                  <th scope="col" className="px-3 py-2.5 font-semibold">Entrega</th>
+                  <th scope="col" className="w-[174px] px-2.5 py-2.5 font-semibold">Estado</th>
+                  <th scope="col" className="px-3 py-2.5 text-right font-semibold">Acciones</th>
                 </tr>
               </thead>
               <tbody>
@@ -693,28 +701,28 @@ export function SupplierOrdersPage() {
                   const canConvert = canRecordPurchase && st !== "CANCELADO" && (o.lines?.length ?? 0) > 0;
                   return (
                     <tr key={o.id} className="border-b border-pf-border last:border-0 hover:bg-pf-surface">
-                      <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-pf-text-tertiary">
+                      <td className="whitespace-nowrap px-3 py-3 font-mono text-xs text-pf-text-tertiary">
                         {o.orderNumber ?? o.id.slice(0, 8)}
                         <span className="mt-0.5 block font-sans text-xs text-pf-muted">{formatDate(o.createdAt)}</span>
                       </td>
                       <td
-                        className="min-w-[150px] max-w-[220px] truncate px-4 py-3 font-medium text-pf-text"
+                        className="max-w-[165px] truncate px-3 py-3 font-medium text-pf-text"
                         title={o.supplier?.name ?? "Sin proveedor"}
                       >
                         {o.supplier?.name ?? "Sin proveedor"}
                       </td>
-                      <td className="min-w-[180px] max-w-[260px] truncate px-4 py-3 text-pf-text-tertiary" title={content}>
+                      <td className="max-w-[185px] truncate px-3 py-3 text-pf-text-tertiary" title={content}>
                         {content}
                         <span className="mt-0.5 block text-xs text-pf-muted">
                           {o.lines?.length ?? 0} {(o.lines?.length ?? 0) === 1 ? "producto" : "productos"}
                         </span>
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-pf-text">
+                      <td className="whitespace-nowrap px-3 py-3 text-right font-semibold tabular-nums text-pf-text">
                         {formatMoney(sym, est)}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3">
+                      <td className="whitespace-nowrap px-3 py-3 text-xs">
                         <span
-                          className={`inline-flex items-center gap-1.5 font-medium ${
+                          className={`inline-flex items-center gap-1 font-medium ${
                             delivery.tone === "danger"
                               ? "text-pf-danger"
                               : delivery.tone === "warning"
@@ -728,14 +736,14 @@ export function SupplierOrdersPage() {
                           {delivery.text}
                         </span>
                         {o.expectedDate && isOpen(o.status) ? (
-                          <span className="mt-0.5 block text-xs text-pf-muted">
+                          <span className="mt-0.5 block text-[11px] text-pf-muted">
                             {formatDateOnly(calendarDateLocal(o.expectedDate) ?? o.expectedDate)}
                           </span>
                         ) : null}
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="w-[174px] whitespace-nowrap px-2.5 py-3">
                         <Select
-                          className="min-h-10 text-xs"
+                          className="!min-h-9 min-w-[158px] !py-1 !pl-2.5 !pr-6 text-xs font-medium"
                           aria-label={`Estado del pedido ${o.orderNumber ?? ""}`}
                           value={st}
                           onChange={(e) => void patchStatus(o.id, e.target.value)}
@@ -748,13 +756,13 @@ export function SupplierOrdersPage() {
                         </Select>
                         <span className="sr-only">{statusLabel(o.status)}</span>
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right">
-                        <div className="inline-flex items-center justify-end gap-1">
+                      <td className="whitespace-nowrap px-3 py-3 text-right">
+                        <div className="inline-flex items-center justify-end gap-0.5">
                           {canConvert ? (
                             <Button
                               type="button"
                               variant={st === "RECIBIDO" ? "secondary" : "primary"}
-                              className="min-h-9 px-2.5 py-1.5 text-xs"
+                              className="!min-h-8 px-2.5 py-1 text-xs"
                               disabled={busyThis}
                               onClick={() => openConvertModal(o)}
                               title="Convertir este pedido en compra"
@@ -769,7 +777,7 @@ export function SupplierOrdersPage() {
                             onClick={() => void downloadOrderPdf(o)}
                             title="Descargar PDF oficial"
                             aria-label={`Descargar PDF de ${o.orderNumber ?? "pedido"}`}
-                            className="flex h-9 w-9 items-center justify-center rounded-lg text-pf-text-secondary transition-colors hover:bg-pf-surface-muted hover:text-pf-text disabled:opacity-40"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg text-pf-text-secondary transition-colors hover:bg-pf-surface-muted hover:text-pf-text disabled:opacity-40"
                           >
                             <FileText className="h-4 w-4" strokeWidth={2} aria-hidden />
                           </button>
@@ -780,7 +788,7 @@ export function SupplierOrdersPage() {
                               onClick={() => startEditOrder(o)}
                               title="Editar pedido"
                               aria-label={`Editar ${o.orderNumber ?? "pedido"}`}
-                              className="flex h-9 w-9 items-center justify-center rounded-lg text-pf-text-secondary transition-colors hover:bg-pf-surface-muted hover:text-pf-text disabled:opacity-40"
+                              className="flex h-8 w-8 items-center justify-center rounded-lg text-pf-text-secondary transition-colors hover:bg-pf-surface-muted hover:text-pf-text disabled:opacity-40"
                             >
                               <Pencil className="h-4 w-4" strokeWidth={2} aria-hidden />
                             </button>
@@ -791,7 +799,7 @@ export function SupplierOrdersPage() {
                             onClick={() => void duplicateOrder(o)}
                             title="Duplicar pedido"
                             aria-label={`Duplicar ${o.orderNumber ?? "pedido"}`}
-                            className="flex h-9 w-9 items-center justify-center rounded-lg text-pf-text-secondary transition-colors hover:bg-pf-surface-muted hover:text-pf-text disabled:opacity-40"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg text-pf-text-secondary transition-colors hover:bg-pf-surface-muted hover:text-pf-text disabled:opacity-40"
                           >
                             <Copy className="h-4 w-4" strokeWidth={2} aria-hidden />
                           </button>
@@ -802,7 +810,7 @@ export function SupplierOrdersPage() {
                               onClick={() => setDeleteTarget(o)}
                               title="Eliminar pedido"
                               aria-label={`Eliminar ${o.orderNumber ?? "pedido"}`}
-                              className="flex h-9 w-9 items-center justify-center rounded-lg text-pf-danger transition-colors hover:bg-pf-danger-soft disabled:opacity-40"
+                              className="flex h-8 w-8 items-center justify-center rounded-lg text-pf-danger transition-colors hover:bg-pf-danger-soft disabled:opacity-40"
                             >
                               <Trash2 className="h-4 w-4" strokeWidth={2} aria-hidden />
                             </button>
@@ -868,20 +876,41 @@ export function SupplierOrdersPage() {
           ) : null}
 
           <div className="grid gap-3 sm:grid-cols-3">
-            <Field label="Proveedor">
+            <Field
+              label="Proveedor"
+              htmlFor="order-supplier-select"
+              labelAction={
+                isAdmin ? (
+                  <button
+                    type="button"
+                    onClick={() => setNewSupplierOpen(true)}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-pf-primary-hover hover:underline underline-offset-2"
+                  >
+                    <Plus className="h-3.5 w-3.5" strokeWidth={2.2} aria-hidden />
+                    Nuevo proveedor
+                  </button>
+                ) : undefined
+              }
+            >
               <Select
+                id="order-supplier-select"
                 value={supplierId}
                 onChange={(e) => {
+                  if (e.target.value === "__ADD_NEW__") {
+                    setNewSupplierOpen(true);
+                    return;
+                  }
                   setSupplierId(e.target.value);
                   setSuggestFallbackCount(null);
                 }}
               >
-                <option value="">Sin proveedor</option>
+                <option value="">Sin proveedor asignado</option>
                 {suppliers.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
                   </option>
                 ))}
+                {isAdmin ? <option value="__ADD_NEW__">＋ Añadir nuevo proveedor…</option> : null}
               </Select>
             </Field>
             <Field label="Entrega esperada">
@@ -896,36 +925,49 @@ export function SupplierOrdersPage() {
             </Field>
           </div>
 
-          <div className="relative">
-            <Search
-              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-pf-muted"
-              strokeWidth={2}
-              aria-hidden
-            />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={(e) => {
-                if (hits.length === 0) return;
-                if (e.key === "ArrowDown") {
-                  e.preventDefault();
-                  setHitIdx((i) => Math.min(i + 1, hits.length - 1));
-                } else if (e.key === "ArrowUp") {
-                  e.preventDefault();
-                  setHitIdx((i) => Math.max(i - 1, 0));
-                } else if (e.key === "Escape") {
-                  e.preventDefault();
-                  setHits([]);
-                } else if (e.key === "Enter") {
-                  e.preventDefault();
-                  const chosen = hits[hitIdx] ?? hits[0];
-                  if (chosen) addProduct(chosen);
-                }
-              }}
-              placeholder="Buscar producto por nombre o SKU… (↓ ↑ y Enter)"
-              aria-label="Buscar producto para agregar al pedido"
-              className="!h-11 !rounded-xl !pl-10"
-            />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-0 flex-1">
+              <Search
+                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-pf-muted"
+                strokeWidth={2}
+                aria-hidden
+              />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (hits.length === 0) return;
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setHitIdx((i) => Math.min(i + 1, hits.length - 1));
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setHitIdx((i) => Math.max(i - 1, 0));
+                  } else if (e.key === "Escape") {
+                    e.preventDefault();
+                    setHits([]);
+                  } else if (e.key === "Enter") {
+                    e.preventDefault();
+                    const chosen = hits[hitIdx] ?? hits[0];
+                    if (chosen) addProduct(chosen);
+                  }
+                }}
+                placeholder="Buscar producto por nombre o SKU… (↓ ↑ y Enter)"
+                aria-label="Buscar producto para agregar al pedido"
+                className="!h-11 !rounded-xl !pl-10"
+              />
+            </div>
+            {canEditProducts ? (
+              <Button
+                type="button"
+                variant="secondary"
+                className="min-h-11 shrink-0 rounded-xl text-xs"
+                onClick={() => setNewProductOpen(true)}
+              >
+                <PackagePlus className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                Nuevo producto
+              </Button>
+            ) : null}
           </div>
 
           {hits.length > 0 ? (
@@ -1188,6 +1230,29 @@ export function SupplierOrdersPage() {
           </div>
         </div>
       </Modal>
+
+      <SupplierModal
+        open={newSupplierOpen}
+        onClose={() => setNewSupplierOpen(false)}
+        onSaved={(created) => {
+          setSuppliers((prev) =>
+            [...prev.filter((s) => s.id !== created.id), created].sort((a, b) => a.name.localeCompare(b.name))
+          );
+          setSupplierId(created.id);
+          setSuggestFallbackCount(null);
+          showToast(`Proveedor creado y seleccionado: ${created.name}`);
+        }}
+      />
+
+      <NewProductModal
+        open={newProductOpen}
+        onClose={() => setNewProductOpen(false)}
+        initialValues={search.trim() ? { name: search.trim() } : undefined}
+        onSaved={(created) => {
+          addProduct(created);
+          showToast(`Producto creado y agregado al pedido: ${created.name}`);
+        }}
+      />
     </div>
   );
 }

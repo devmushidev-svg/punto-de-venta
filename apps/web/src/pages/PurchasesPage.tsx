@@ -6,8 +6,10 @@ import {
   FileSpreadsheet,
   FileText,
   PackageCheck,
+  PackagePlus,
   Pencil,
   Percent,
+  Plus,
   RefreshCw,
   Search,
   Tag,
@@ -18,6 +20,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiDownload, apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { SaleCashOpening } from "../components/CashOpeningForm";
+import { NewProductModal } from "../components/NewProductModal";
+import { SupplierModal } from "../components/SupplierModal";
 import { Button, Card, Field, Input, Modal, Select } from "../components/ui";
 import { formatDateOnly, formatMoney } from "../lib/format";
 import { hasPermission, PERMISSION_KEYS } from "../lib/permissions";
@@ -107,6 +111,8 @@ export function PurchasesPage() {
   const sym = organization?.currencySymbol ?? "L";
 
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [newSupplierOpen, setNewSupplierOpen] = useState(false);
+  const [newProductOpen, setNewProductOpen] = useState(false);
   const [editingPurchase, setEditingPurchase] = useState<PurchaseRow | null>(null);
   const [supplierId, setSupplierId] = useState("");
   const [reference, setReference] = useState("");
@@ -743,36 +749,49 @@ export function PurchasesPage() {
                 ) : null}
               </div>
 
-              <div className="relative">
-                <Search
-                  className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-pf-muted"
-                  strokeWidth={2}
-                  aria-hidden
-                />
-                <Input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (hits.length === 0) return;
-                    if (e.key === "ArrowDown") {
-                      e.preventDefault();
-                      setHitIdx((i) => Math.min(i + 1, hits.length - 1));
-                    } else if (e.key === "ArrowUp") {
-                      e.preventDefault();
-                      setHitIdx((i) => Math.max(i - 1, 0));
-                    } else if (e.key === "Escape") {
-                      e.preventDefault();
-                      setHits([]);
-                    } else if (e.key === "Enter") {
-                      e.preventDefault();
-                      const chosen = hits[hitIdx] ?? hits[0];
-                      if (chosen) addProduct(chosen);
-                    }
-                  }}
-                  placeholder="Buscar producto por nombre o SKU… (↓ ↑ y Enter)"
-                  aria-label="Buscar producto para agregar a la compra"
-                  className="!h-11 !rounded-xl !pl-10"
-                />
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative min-w-0 flex-1">
+                  <Search
+                    className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-pf-muted"
+                    strokeWidth={2}
+                    aria-hidden
+                  />
+                  <Input
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (hits.length === 0) return;
+                      if (e.key === "ArrowDown") {
+                        e.preventDefault();
+                        setHitIdx((i) => Math.min(i + 1, hits.length - 1));
+                      } else if (e.key === "ArrowUp") {
+                        e.preventDefault();
+                        setHitIdx((i) => Math.max(i - 1, 0));
+                      } else if (e.key === "Escape") {
+                        e.preventDefault();
+                        setHits([]);
+                      } else if (e.key === "Enter") {
+                        e.preventDefault();
+                        const chosen = hits[hitIdx] ?? hits[0];
+                        if (chosen) addProduct(chosen);
+                      }
+                    }}
+                    placeholder="Buscar producto por nombre o SKU… (↓ ↑ y Enter)"
+                    aria-label="Buscar producto para agregar a la compra"
+                    className="!h-11 !rounded-xl !pl-10"
+                  />
+                </div>
+                {canEditPrices ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="min-h-11 shrink-0 rounded-xl text-xs"
+                    onClick={() => setNewProductOpen(true)}
+                  >
+                    <PackagePlus className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                    Nuevo producto
+                  </Button>
+                ) : null}
               </div>
 
               {hits.length > 0 ? (
@@ -882,14 +901,40 @@ export function PurchasesPage() {
             </Card>
 
             <Card className="h-fit space-y-4 rounded-2xl p-5 lg:sticky lg:top-[7rem]">
-              <Field label="Proveedor">
-                <Select value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
-                  <option value="">Sin proveedor</option>
+              <Field
+                label="Proveedor"
+                htmlFor="purchase-supplier-select"
+                labelAction={
+                  isAdmin ? (
+                    <button
+                      type="button"
+                      onClick={() => setNewSupplierOpen(true)}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-pf-primary-hover hover:underline underline-offset-2"
+                    >
+                      <Plus className="h-3.5 w-3.5" strokeWidth={2.2} aria-hidden />
+                      Nuevo
+                    </button>
+                  ) : undefined
+                }
+              >
+                <Select
+                  id="purchase-supplier-select"
+                  value={supplierId}
+                  onChange={(e) => {
+                    if (e.target.value === "__ADD_NEW__") {
+                      setNewSupplierOpen(true);
+                      return;
+                    }
+                    setSupplierId(e.target.value);
+                  }}
+                >
+                  <option value="">Sin proveedor asignado</option>
                   {suppliers.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name}
                     </option>
                   ))}
+                  {isAdmin ? <option value="__ADD_NEW__">＋ Añadir nuevo proveedor…</option> : null}
                 </Select>
               </Field>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
@@ -1499,6 +1544,28 @@ export function PurchasesPage() {
           </div>
         ) : null}
       </Modal>
+
+      <SupplierModal
+        open={newSupplierOpen}
+        onClose={() => setNewSupplierOpen(false)}
+        onSaved={(created) => {
+          setSuppliers((prev) =>
+            [...prev.filter((s) => s.id !== created.id), created].sort((a, b) => a.name.localeCompare(b.name))
+          );
+          setSupplierId(created.id);
+          showToast(`Proveedor creado y seleccionado: ${created.name}`);
+        }}
+      />
+
+      <NewProductModal
+        open={newProductOpen}
+        onClose={() => setNewProductOpen(false)}
+        initialValues={search.trim() ? { name: search.trim() } : undefined}
+        onSaved={(created) => {
+          addProduct(created);
+          showToast(`Producto creado y agregado a la compra: ${created.name}`);
+        }}
+      />
     </div>
   );
 }

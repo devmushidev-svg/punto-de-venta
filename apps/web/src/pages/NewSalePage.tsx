@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Eraser,
   FileText,
+  LayoutGrid,
   Pencil,
   Plus,
   Printer,
@@ -56,6 +57,7 @@ import {
   isNonCashImmediateSaleTerm,
   nonCashCheckoutCopy,
   SALE_TERMS_OPTIONS,
+  saleTermsLabel,
 } from "../lib/saleTerms";
 import { defaultQtyForNewLine, tracksStock } from "../lib/saleLineHelpers";
 import {
@@ -849,6 +851,8 @@ export function NewSalePage() {
     );
   }, [rememberProduct]);
 
+  const lastProductTapRef = useRef<{ index: number; at: number } | null>(null);
+
   const openProductEditorFromLine = useCallback(
     (lineIndex: number) => {
       if (!canEditProducts) {
@@ -861,6 +865,21 @@ export function NewSalePage() {
       setCatalogModal({ kind: "edit", productId: line.productId });
     },
     [canEditProducts, lines],
+  );
+
+  const handleProductHeaderTap = useCallback(
+    (lineIndex: number) => {
+      setSelectedLineIndex(lineIndex);
+      const now = Date.now();
+      const prev = lastProductTapRef.current;
+      if (prev && prev.index === lineIndex && now - prev.at < 360) {
+        lastProductTapRef.current = null;
+        openProductEditorFromLine(lineIndex);
+        return;
+      }
+      lastProductTapRef.current = { index: lineIndex, at: now };
+    },
+    [openProductEditorFromLine],
   );
 
   const changePriceTier = useCallback((tier: number) => {
@@ -1395,7 +1414,7 @@ export function NewSalePage() {
         }
       }
       if (!exact || !exact.active || exact.productType === "INSUMO") {
-        setQuickAddErr(`No hay ningún producto con el código «${raw}». Presione F4 para buscar por nombre.`);
+        setQuickAddErr(`No encontramos ningún producto con «${raw}».`);
         return;
       }
       if (!posBehavior.barcodeAddsLineDirectly) {
@@ -1503,7 +1522,8 @@ export function NewSalePage() {
           setSelectedLineIndex(i);
           changeLineQty(i, l, delta > 0 ? l.qty + 1 : Math.max(1, l.qty - 1));
         }}
-        className="inline-flex h-10 w-9 shrink-0 items-center justify-center rounded-lg border border-pf-border bg-pf-surface-soft text-base font-bold text-pf-text-secondary transition hover:border-pf-primary/50 hover:bg-pf-surface hover:text-pf-text disabled:cursor-not-allowed disabled:opacity-40"
+        onDoubleClick={(e) => e.stopPropagation()}
+        className="inline-flex h-9 w-8 shrink-0 items-center justify-center rounded-lg border border-pf-border bg-pf-surface-soft text-base font-bold text-pf-text-secondary transition hover:border-pf-primary/50 hover:bg-pf-surface hover:text-pf-text disabled:cursor-not-allowed disabled:opacity-40 sm:h-10 sm:w-9"
       >
         {delta > 0 ? "+" : "−"}
       </button>
@@ -2215,7 +2235,7 @@ export function NewSalePage() {
   }, [setSaleToolbar]);
 
   return (
-    <div className="flex min-h-0 flex-col gap-3 pf-safe-page">
+    <div className="flex min-h-0 flex-col gap-3 pb-24 pf-safe-page lg:pb-0">
       {toast && (
         <div
           className={`fixed bottom-5 right-5 z-[9999] max-w-md animate-[toast-in_0.3s_ease-out] rounded-xl border px-4 py-3 shadow-xl ${
@@ -2336,11 +2356,11 @@ export function NewSalePage() {
           {/* COLUMNA IZQUIERDA: Hoja única de productos */}
           <section className="flex min-w-0 flex-col rounded-2xl border border-pf-border bg-pf-surface-elevated shadow-[var(--pf-shadow-card)] lg:min-h-[555px]">
             {/* 1. Buscador inteligente arriba */}
-            <div className="border-b border-pf-border p-3.5 sm:p-4">
-              <div className="flex items-center gap-2">
+            <div className="border-b border-pf-border p-3 sm:p-4">
+              <div className="flex items-center gap-1.5 sm:gap-2">
                 <div className="relative min-w-0 flex-1">
                   <Search
-                    className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-pf-text-tertiary"
+                    className="pointer-events-none absolute left-3 top-1/2 h-[17px] w-[17px] -translate-y-1/2 text-pf-text-tertiary sm:left-3.5 sm:h-[18px] sm:w-[18px]"
                     strokeWidth={2}
                     aria-hidden
                   />
@@ -2408,7 +2428,7 @@ export function NewSalePage() {
                       readOnly={quickAddBusy}
                       disabled={loadingSale || !token || cashRequiredBlocked || cashRequiredLoading}
                       autoComplete="off"
-                      className="min-h-[46px] pl-10 pr-3.5 text-sm font-medium read-only:bg-pf-surface-muted sm:text-[15px]"
+                      className="min-h-[46px] !pl-9 !pr-2.5 text-sm font-medium read-only:bg-pf-surface-muted sm:!pl-10 sm:!pr-3.5 sm:text-[15px]"
                       aria-label="Agregar otro producto por código"
                     />
                   </label>
@@ -2464,13 +2484,13 @@ export function NewSalePage() {
                 <Button
                   type="button"
                   variant="secondary"
-                  className="min-h-[46px] shrink-0 px-3.5"
+                  className="min-h-[46px] shrink-0 gap-1 !px-2.5 text-xs font-semibold sm:gap-1.5 sm:!px-3.5 sm:text-sm"
                   onClick={() => openProductSearchModal()}
                   title="Buscar productos en el catálogo (F4)"
                 >
-                  <Search className="h-4 w-4 sm:hidden" strokeWidth={2} aria-hidden />
-                  <span className="hidden sm:inline">Catálogo</span>
-                  <kbd className="hidden rounded border border-current/30 px-1 font-sans text-[11px] font-semibold opacity-80 sm:inline">
+                  <LayoutGrid className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                  <span>Catálogo</span>
+                  <kbd className="hidden rounded border border-current/30 px-1 font-sans text-[11px] font-semibold opacity-80 lg:inline">
                     F4
                   </kbd>
                 </Button>
@@ -2478,7 +2498,7 @@ export function NewSalePage() {
                   <Button
                     type="button"
                     variant="secondary"
-                    className="min-h-[46px] shrink-0 px-3"
+                    className="min-h-[46px] w-11 shrink-0 !px-0 md:w-auto md:!px-3"
                     onClick={() => setCatalogModal({ kind: "new" })}
                     title="Crear producto nuevo (F3)"
                     aria-label="Crear producto nuevo"
@@ -2490,15 +2510,48 @@ export function NewSalePage() {
               </div>
 
               {quickAddErr ? (
-                <p role="alert" className="mt-2.5 rounded-lg border border-pf-danger/30 bg-pf-danger-soft px-3 py-2 text-xs font-semibold text-pf-danger">
-                  {quickAddErr}
-                </p>
+                <div
+                  role="alert"
+                  className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-pf-danger/30 bg-pf-danger-soft px-3 py-2 text-xs font-semibold text-pf-danger"
+                >
+                  <span>{quickAddErr}</span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const q = quickAddCode.trim();
+                        setQuickAddErr("");
+                        openProductSearchModal();
+                        if (q) setProductSearchQ(q);
+                      }}
+                      className="rounded-lg border border-pf-danger/30 bg-white/80 px-2.5 py-1 text-xs font-semibold text-pf-text transition hover:bg-white"
+                    >
+                      Buscar en catálogo
+                    </button>
+                    {canEditProducts ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const q = quickAddCode.trim();
+                          setQuickAddErr("");
+                          setCatalogModal({
+                            kind: "new",
+                            prefill: q ? { sku: q, name: q } : undefined,
+                          });
+                        }}
+                        className="rounded-lg bg-pf-primary px-2.5 py-1 text-xs font-semibold text-white transition hover:bg-pf-primary-hover"
+                      >
+                        + Crear producto
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
               ) : null}
             </div>
 
-            {/* 2. Lista limpia de artículos (móvil: tarjetas · escritorio: tabla espaciosa) */}
+            {/* 2. Lista limpia de artículos (móvil: tarjetas tipo recibo · escritorio: tabla espaciosa) */}
             {lines.length === 0 ? (
-              <div className="flex flex-1 min-h-[280px] flex-col items-center justify-center px-6 py-14 text-center sm:min-h-[360px]">
+              <div className="flex flex-1 min-h-[240px] flex-col items-center justify-center px-6 py-12 text-center sm:min-h-[360px]">
                 <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-pf-border bg-pf-surface-soft text-pf-primary-hover">
                   <Receipt className="h-6 w-6" strokeWidth={1.8} aria-hidden />
                 </div>
@@ -2506,61 +2559,123 @@ export function NewSalePage() {
                   Listo para agregar productos
                 </p>
                 <p className="mt-1 max-w-sm text-sm text-pf-text-tertiary">
-                  Escanee un código arriba, escriba el nombre de un producto o presione{" "}
-                  <kbd className="rounded border border-pf-control-border bg-pf-surface px-1.5 py-0.5 font-sans text-xs font-semibold text-pf-text">
-                    F4
-                  </kbd>{" "}
-                  para abrir el catálogo.
+                  <span className="lg:hidden">
+                    Busque un producto arriba por código o nombre, o abra el catálogo para elegirlo.
+                  </span>
+                  <span className="hidden lg:inline">
+                    Escanee un código arriba, escriba el nombre de un producto o presione{" "}
+                    <kbd className="rounded border border-pf-control-border bg-pf-surface px-1.5 py-0.5 font-sans text-xs font-semibold text-pf-text">
+                      F4
+                    </kbd>{" "}
+                    para abrir el catálogo.
+                  </span>
                 </p>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="mt-4 min-h-10 gap-1.5 text-sm lg:hidden"
+                  onClick={() => openProductSearchModal()}
+                >
+                  <LayoutGrid className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                  Abrir catálogo
+                </Button>
               </div>
             ) : (
               <>
-                {/* Vista móvil de líneas */}
+                {/* Vista móvil de líneas (diseño limpio tipo recibo: 2 filas sin campos huérfanos) */}
                 <div className="divide-y divide-pf-border sm:hidden">
                   {lines.map((l, i) => {
-                    const outOfStock = posBehavior.showStockWhileSelling && tracksStock(l.product) && l.qty > l.product.stock;
+                    const exceeded = posBehavior.showStockWhileSelling && tracksStock(l.product) && l.qty > l.product.stock;
+                    const outOfStock = posBehavior.showStockWhileSelling && tracksStock(l.product) && l.product.stock <= 0;
                     return (
                       <article
                         key={l.lineKey}
                         data-sale-form-line-row={i}
                         onClick={() => setSelectedLineIndex(i)}
-                        onDoubleClick={() => openProductEditorFromLine(i)}
-                        className={`p-3.5 transition-colors ${
+                        className={`px-3.5 py-3 transition-colors ${
                           selectedLineIndex === i
-                            ? "bg-pf-primary-soft/55 shadow-[inset_4px_0_0_0_var(--pf-primary)]"
-                            : outOfStock
-                              ? "bg-pf-danger-soft/30"
+                            ? "bg-pf-primary-soft/25 shadow-[inset_3px_0_0_0_var(--pf-primary)]"
+                            : exceeded || outOfStock
+                              ? "bg-pf-danger-soft/20"
                               : ""
                         }`}
                       >
+                        {/* Fila 1: Nombre (doble clic / doble toque para editar) + Total + Editar + Quitar */}
                         <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0 flex-1">
-                            <p className="text-sm font-bold leading-snug text-pf-text">{l.product.name}</p>
-                            <p className="mt-0.5 font-mono text-xs text-pf-text-tertiary">
-                              {l.product.sku} · {l.product.unit}
-                              {posBehavior.showStockWhileSelling
-                                ? l.product.productType === "KIT"
-                                  ? " · Combo"
-                                  : ` · Exist. ${l.product.stock}`
-                                : ""}
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            aria-label={`Quitar ${l.product.name}`}
-                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-pf-text-tertiary transition hover:bg-pf-danger-soft hover:text-pf-danger"
+                          <div
+                            className="min-w-0 flex-1 cursor-pointer select-none"
                             onClick={(e) => {
                               e.stopPropagation();
-                              removeLine(i);
+                              handleProductHeaderTap(i);
                             }}
+                            onDoubleClick={(e) => {
+                              e.stopPropagation();
+                              openProductEditorFromLine(i);
+                            }}
+                            title={canEditProducts ? "Doble clic o toque para editar producto" : undefined}
                           >
-                            <X className="h-4 w-4" strokeWidth={2.2} aria-hidden />
-                          </button>
+                            <p className="truncate text-[15px] font-bold leading-snug text-pf-text">
+                              {l.product.name}
+                            </p>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-[11px] text-pf-text-tertiary">
+                              <span>{l.product.sku}</span>
+                              {posBehavior.showStockWhileSelling ? (
+                                <span className={outOfStock || exceeded ? "font-sans font-semibold text-pf-danger" : ""}>
+                                  · {l.product.productType === "KIT" ? "Combo" : `Exist. ${l.product.stock}`}
+                                </span>
+                              ) : null}
+                              {outOfStock ? (
+                                <span className="rounded bg-pf-danger-soft px-1.5 py-0.5 font-sans text-[10px] font-semibold text-pf-danger">
+                                  Sin stock
+                                </span>
+                              ) : exceeded ? (
+                                <span className="rounded bg-pf-danger-soft px-1.5 py-0.5 font-sans text-[10px] font-semibold text-pf-danger">
+                                  Excede stock
+                                </span>
+                              ) : null}
+                            </div>
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-0.5">
+                            <span className="mr-1 text-base font-bold tabular-nums text-pf-text">
+                              {formatMoney(sym, computeLineTotal(l))}
+                            </span>
+                            {canEditProducts ? (
+                              <button
+                                type="button"
+                                aria-label={`Editar producto ${l.product.name}`}
+                                title={`Editar ${l.product.name}`}
+                                className="flex h-8 w-8 items-center justify-center rounded-lg text-pf-text-tertiary transition hover:bg-pf-surface hover:text-pf-text"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openProductEditorFromLine(i);
+                                }}
+                              >
+                                <Pencil className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
+                              </button>
+                            ) : null}
+                            <button
+                              type="button"
+                              aria-label={`Quitar ${l.product.name}`}
+                              className="flex h-8 w-8 items-center justify-center rounded-lg text-pf-text-tertiary transition hover:bg-pf-danger-soft hover:text-pf-danger"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                removeLine(i);
+                              }}
+                            >
+                              <X className="h-4 w-4" strokeWidth={2.2} aria-hidden />
+                            </button>
+                          </div>
                         </div>
 
-                        <div className="mt-3 grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-2">
-                          <div className="min-w-0">
-                            <span className="mb-1 block text-xs font-semibold text-pf-text-tertiary">Cant.</span>
+                        {/* Fila 2: Cantidad (- 1 +) · Precio · Desc. % en una sola fila alineada */}
+                        <div
+                          className="mt-2.5 flex items-end gap-2"
+                          onClick={(e) => e.stopPropagation()}
+                          onDoubleClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="shrink-0">
+                            <span className="mb-1 block text-[11px] font-semibold text-pf-text-tertiary">Cant.</span>
                             <div className="flex items-center gap-1">
                               {qtyStepButton(i, l, -1)}
                               <Input
@@ -2569,7 +2684,7 @@ export function NewSalePage() {
                                 aria-label={`Cantidad de ${l.product.name}`}
                                 data-sale-form-line={i}
                                 data-sale-form-field="qty"
-                                className="!min-h-10 w-14 px-1.5 py-1.5 text-center text-sm font-semibold tabular-nums [-moz-appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                className="!min-h-9 w-12 px-1 py-1 text-center text-sm font-semibold tabular-nums [-moz-appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                                 value={l.qty}
                                 onFocus={() => setSelectedLineIndex(i)}
                                 onKeyDown={(e) => handleSaleLineInputKeyDown(e, i, "qty")}
@@ -2578,54 +2693,55 @@ export function NewSalePage() {
                               {qtyStepButton(i, l, 1)}
                             </div>
                           </div>
-                          <label className="min-w-0">
-                            <span className="mb-1 block text-xs font-semibold text-pf-text-tertiary">Precio</span>
-                            {canOverridePrice ? (
-                              <Input
-                                type="number"
-                                step="any"
-                                data-sale-form-line={i}
-                                data-sale-form-field="price"
-                                className="!min-h-10 w-full px-2 py-1.5 text-right text-sm tabular-nums [-moz-appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                value={l.unitPrice}
-                                onFocus={() => setSelectedLineIndex(i)}
-                                onKeyDown={(e) => handleSaleLineInputKeyDown(e, i, "price")}
-                                onChange={(e) => updateLine(i, { unitPrice: Number(e.target.value) || 0 })}
-                              />
-                            ) : (
-                              <div className="flex min-h-10 items-center justify-end rounded-lg bg-pf-surface px-2.5 text-sm font-medium tabular-nums text-pf-text-secondary">
-                                {formatMoney(sym, l.unitPrice)}
-                              </div>
-                            )}
-                          </label>
-                          <div className="min-w-[5rem] text-right">
-                            <span className="mb-1 block text-xs font-semibold text-pf-text-tertiary">Total</span>
-                            <p className="flex min-h-10 items-center justify-end text-base font-bold tabular-nums text-pf-text">
-                              {formatMoney(sym, computeLineTotal(l))}
-                            </p>
-                          </div>
-                        </div>
 
-                        {canOverridePrice ? (
-                          <label className="mt-2 block max-w-[9rem]">
-                            <span className="mb-1 block text-xs font-semibold text-pf-text-tertiary">Desc. %</span>
-                            <Input
-                              type="number"
-                              step="any"
-                              data-sale-form-line={i}
-                              data-sale-form-field="disc"
-                              className="!min-h-9 w-full px-2 py-1 text-right text-sm tabular-nums [-moz-appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                              value={l.discountPercent}
-                              onFocus={() => setSelectedLineIndex(i)}
-                              onKeyDown={(e) => handleSaleLineInputKeyDown(e, i, "disc")}
-                              onChange={(e) => updateLine(i, { discountPercent: Number(e.target.value) || 0 })}
-                            />
-                          </label>
-                        ) : l.discountPercent > 0 ? (
-                          <p className="mt-2 text-xs font-semibold text-pf-primary-hover">
-                            Descuento aplicado: {l.discountPercent}%
-                          </p>
-                        ) : null}
+                          {canOverridePrice ? (
+                            <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_64px] gap-1.5">
+                              <label className="min-w-0">
+                                <span className="mb-1 block text-[11px] font-semibold text-pf-text-tertiary">
+                                  Precio ({sym})
+                                </span>
+                                <Input
+                                  type="number"
+                                  step="any"
+                                  data-sale-form-line={i}
+                                  data-sale-form-field="price"
+                                  className="!min-h-9 w-full px-2 py-1 text-right text-sm font-medium tabular-nums [-moz-appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                  value={l.unitPrice}
+                                  onFocus={() => setSelectedLineIndex(i)}
+                                  onKeyDown={(e) => handleSaleLineInputKeyDown(e, i, "price")}
+                                  onChange={(e) => updateLine(i, { unitPrice: Number(e.target.value) || 0 })}
+                                />
+                              </label>
+                              <label className="min-w-0">
+                                <span className="mb-1 block text-[11px] font-semibold text-pf-text-tertiary">
+                                  Desc. %
+                                </span>
+                                <Input
+                                  type="number"
+                                  step="any"
+                                  data-sale-form-line={i}
+                                  data-sale-form-field="disc"
+                                  className="!min-h-9 w-full px-1.5 py-1 text-right text-sm tabular-nums [-moz-appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                  value={l.discountPercent}
+                                  onFocus={() => setSelectedLineIndex(i)}
+                                  onKeyDown={(e) => handleSaleLineInputKeyDown(e, i, "disc")}
+                                  onChange={(e) => updateLine(i, { discountPercent: Number(e.target.value) || 0 })}
+                                />
+                              </label>
+                            </div>
+                          ) : (
+                            <div className="flex min-w-0 flex-1 flex-col items-end justify-end pb-1">
+                              <span className="text-xs font-medium tabular-nums text-pf-text-secondary">
+                                {formatMoney(sym, l.unitPrice)} c/u
+                              </span>
+                              {l.discountPercent > 0 ? (
+                                <span className="text-[11px] font-semibold text-pf-primary-hover">
+                                  -{l.discountPercent}% desc.
+                                </span>
+                              ) : null}
+                            </div>
+                          )}
+                        </div>
                       </article>
                     );
                   })}
@@ -2665,7 +2781,10 @@ export function NewSalePage() {
                                   : "hover:bg-pf-surface-soft"
                             }`}
                           >
-                            <td className="px-4 py-3">
+                            <td
+                              className="select-none px-4 py-3"
+                              title={canEditProducts ? "Doble clic para editar producto" : undefined}
+                            >
                               <span className="block font-semibold text-pf-text">{l.product.name}</span>
                               <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-xs text-pf-text-tertiary">
                                 <span>{l.product.sku}</span>
@@ -2829,19 +2948,20 @@ export function NewSalePage() {
 
           {/* COLUMNA DERECHA: Panel limpio de Resumen, Cliente, Pago y Cobro */}
           <aside
+            id="sale-checkout-panel"
             aria-label="Resumen y cobro de venta"
-            className="flex min-w-0 flex-col gap-4 rounded-2xl border border-pf-border bg-pf-surface-elevated p-4 shadow-[var(--pf-shadow-card)] sm:p-5 lg:sticky lg:top-[4.5rem]"
+            className="flex min-w-0 flex-col gap-3.5 rounded-2xl border border-pf-border bg-pf-surface-elevated p-4 shadow-[var(--pf-shadow-card)] sm:p-5 lg:sticky lg:top-[4.5rem] lg:gap-4"
           >
             {/* Cliente */}
             <div>
               <div className="mb-1.5 flex items-center justify-between gap-2">
-                <span className="text-xs font-bold uppercase tracking-wide text-pf-text-tertiary">Cliente</span>
+                <span className="text-xs font-semibold text-pf-text-secondary">Cliente</span>
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => setCustomerCatalogModal({ kind: "new" })}
                     title="Crear cliente nuevo (F6)"
-                    className="inline-flex min-h-9 items-center gap-1 rounded-md px-2 text-xs font-semibold text-pf-text-secondary transition hover:bg-pf-surface hover:text-pf-text"
+                    className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-xs font-semibold text-pf-primary-hover transition hover:bg-pf-primary-soft/50"
                   >
                     <UserPlus className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
                     <span>Nuevo</span>
@@ -2851,7 +2971,7 @@ export function NewSalePage() {
                       type="button"
                       onClick={startEditCustomerFlow}
                       title="Editar datos del cliente seleccionado"
-                      className="inline-flex min-h-9 items-center gap-1 rounded-md px-2 text-xs font-semibold text-pf-text-secondary transition hover:bg-pf-surface hover:text-pf-text"
+                      className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-xs font-semibold text-pf-text-secondary transition hover:bg-pf-surface hover:text-pf-text"
                     >
                       <Pencil className="h-3 w-3" strokeWidth={2} aria-hidden />
                       <span>Editar</span>
@@ -2862,7 +2982,7 @@ export function NewSalePage() {
               <button
                 type="button"
                 onClick={() => setCustomerSearchOpen(true)}
-                className="flex min-h-[46px] w-full items-center gap-2.5 rounded-xl border border-pf-border-strong bg-pf-surface-soft px-3.5 py-2 text-left transition hover:border-pf-primary/50 hover:bg-pf-surface"
+                className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl border border-pf-border-strong bg-pf-surface-soft px-3.5 py-2 text-left transition hover:border-pf-primary/50 hover:bg-pf-surface"
                 title="Cambiar cliente (F2)"
               >
                 <Users className="h-4 w-4 shrink-0 text-pf-primary-hover" strokeWidth={2} aria-hidden />
@@ -2880,7 +3000,7 @@ export function NewSalePage() {
                 </span>
                 <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-pf-primary-hover">
                   Cambiar
-                  <kbd className="rounded border border-pf-border bg-pf-surface-elevated px-1.5 py-0.5 font-sans text-[11px] font-semibold text-pf-text-tertiary">
+                  <kbd className="hidden rounded border border-pf-border bg-pf-surface-elevated px-1.5 py-0.5 font-sans text-[11px] font-semibold text-pf-text-tertiary lg:inline">
                     F2
                   </kbd>
                 </span>
@@ -2890,7 +3010,7 @@ export function NewSalePage() {
             {/* Condición / forma de pago: un solo menú desplegable con todas las opciones */}
             <div className="space-y-2">
               <label className="block">
-                <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-pf-text-tertiary">
+                <span className="mb-1.5 block text-xs font-semibold text-pf-text-secondary">
                   Forma de pago
                 </span>
                 <Select
@@ -2913,8 +3033,8 @@ export function NewSalePage() {
                 </p>
               ) : null}
 
-              {/* Venta Exonerada SAR (Honduras) */}
-              <div className="rounded-xl border border-pf-border bg-pf-surface/60 px-3 py-2.5">
+              {/* Venta Exonerada SAR (Honduras): en escritorio visible siempre; en móvil solo si está activa o en el acordeón */}
+              <div className={`${taxExempt ? "block" : "hidden lg:block"} rounded-xl border border-pf-border bg-pf-surface/60 px-3 py-2.5`}>
                 <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-semibold text-pf-text-secondary">
                   <span>Venta exonerada de ISV (SAR)</span>
                   <input
@@ -2968,7 +3088,7 @@ export function NewSalePage() {
             {admin && cashSessions.length > 0 ? (
               <div>
                 <label className="block">
-                  <span className="mb-1.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-pf-text-tertiary">
+                  <span className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-pf-text-secondary">
                     <WalletCards className="h-3.5 w-3.5 text-pf-primary-hover" strokeWidth={2} aria-hidden />
                     Caja de registro
                   </span>
@@ -3010,6 +3130,21 @@ export function NewSalePage() {
               </button>
 
               <div className={headerDetailsOpen ? "mt-3 space-y-3" : "hidden"}>
+                {/* En móvil permite activar exoneración SAR sin ocupar espacio permanente */}
+                {!taxExempt ? (
+                  <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-pf-border bg-pf-surface/60 px-3 py-2.5 text-xs font-semibold text-pf-text-secondary lg:hidden">
+                    <span>Venta exonerada de ISV (SAR)</span>
+                    <input
+                      type="checkbox"
+                      checked={taxExempt}
+                      onChange={(e) => {
+                        setTaxExempt(e.target.checked);
+                        setErr("");
+                      }}
+                      className="h-4 w-4 rounded border-pf-border accent-[color:var(--pf-primary)]"
+                    />
+                  </label>
+                ) : null}
                 <div className="grid grid-cols-2 gap-2.5">
                   <Field label="Nº factura" compact>
                     <Input
@@ -3299,7 +3434,7 @@ export function NewSalePage() {
               >
                 <Printer className="h-5 w-5 shrink-0" strokeWidth={2} aria-hidden />
                 <span>{isEditMode ? "Guardar e imprimir" : "Cobrar e imprimir"}</span>
-                <kbd className="ml-1 rounded border border-current/30 bg-current/10 px-1.5 py-0.5 font-sans text-xs font-semibold">
+                <kbd className="ml-1 hidden rounded border border-current/30 bg-current/10 px-1.5 py-0.5 font-sans text-xs font-semibold lg:inline">
                   F8
                 </kbd>
               </Button>
@@ -3353,6 +3488,54 @@ export function NewSalePage() {
               </p>
             ) : null}
           </aside>
+        </div>
+
+        {/* Barra fija de cobro en celular: total siempre visible + Cobrar a 1 toque */}
+        <div
+          aria-label="Barra rápida de cobro móvil"
+          className="fixed inset-x-0 bottom-0 z-30 border-t border-pf-border bg-pf-surface-elevated/95 px-3.5 py-2.5 shadow-[0_-6px_24px_rgba(28,25,23,0.08)] backdrop-blur-md lg:hidden"
+        >
+          <div className="mx-auto flex max-w-2xl items-center justify-between gap-2.5">
+            <button
+              type="button"
+              onClick={() =>
+                document.getElementById("sale-checkout-panel")?.scrollIntoView({ behavior: "smooth", block: "start" })
+              }
+              className="min-w-0 text-left"
+              title="Ver cliente, forma de pago y desglose"
+            >
+              <span className="block truncate text-[11px] font-medium text-pf-text-tertiary">
+                {lines.length} {lines.length === 1 ? "prod." : "prods."} · {saleTermsLabel(terms)}
+              </span>
+              <span className="block text-xl font-bold leading-tight tabular-nums text-pf-text">
+                {formatMoney(sym, totals.total)}
+              </span>
+            </button>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Button
+                type="button"
+                variant="secondary"
+                className="min-h-11 gap-1.5 px-3 text-xs font-bold"
+                onClick={() => openCheckout({ destination: "ticket" })}
+                disabled={busy || !canSubmitSaleLines || loadingSale || cashRequiredBlocked || cashRequiredLoading}
+                title={isEditMode ? "Guardar cambios sin imprimir" : "Cobrar sin imprimir"}
+              >
+                <Save className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                <span>{isEditMode ? "Guardar" : "Sin imp."}</span>
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                className="min-h-11 gap-1.5 px-4 text-sm font-bold"
+                onClick={() => openCheckout({ destination: "ticket", autoPrintTicket: true })}
+                disabled={busy || !canSubmitSaleLines || loadingSale || cashRequiredBlocked || cashRequiredLoading}
+              >
+                <Printer className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                <span>{isEditMode ? "Guardar" : "Cobrar"}</span>
+              </Button>
+            </div>
+          </div>
         </div>
         {/* Teclas de uso diario a la vista (solo con teclado: en pantallas táctiles se ocultan). */}
         <div

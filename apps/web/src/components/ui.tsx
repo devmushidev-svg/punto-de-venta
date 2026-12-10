@@ -127,25 +127,45 @@ export function PaginationBar({
 
 export function Field({
   label,
+  labelAction,
+  htmlFor,
   error,
   children,
   className = "",
   compact = false,
 }: {
   label: string;
+  /** Acción compacta alineada a la derecha de la etiqueta (p. ej. «+ Nuevo»). */
+  labelAction?: ReactNode;
+  htmlFor?: string;
   error?: string;
   children: ReactNode;
   className?: string;
   /** Encabezados densos (p. ej. nueva venta): menos altura entre etiqueta y control. */
   compact?: boolean;
 }) {
+  const labelCls = `block font-semibold text-pf-text-secondary ${compact ? "text-xs leading-tight" : "text-sm"}`;
+  if (labelAction) {
+    return (
+      <div className={`block ${compact ? "space-y-0.5" : "space-y-1.5"} ${className}`}>
+        <div className="flex items-center justify-between gap-2">
+          {htmlFor ? (
+            <label htmlFor={htmlFor} className={labelCls}>
+              {label}
+            </label>
+          ) : (
+            <span className={labelCls}>{label}</span>
+          )}
+          <div className="shrink-0">{labelAction}</div>
+        </div>
+        {children}
+        {error ? <span className="text-sm text-pf-danger">{error}</span> : null}
+      </div>
+    );
+  }
   return (
     <label className={`block ${compact ? "space-y-0.5" : "space-y-1.5"} ${className}`}>
-      <span
-        className={`block font-semibold text-pf-text-secondary ${compact ? "text-xs leading-tight" : "text-sm"}`}
-      >
-        {label}
-      </span>
+      <span className={labelCls}>{label}</span>
       {children}
       {error ? <span className="text-sm text-pf-danger">{error}</span> : null}
     </label>

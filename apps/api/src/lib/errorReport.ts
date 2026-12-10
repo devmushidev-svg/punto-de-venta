@@ -55,6 +55,31 @@ export function buildSentryEnvelope(
   ].join("\n");
 }
 
+/** Tope del aviso que la web manda por el túnel (sin grabaciones, un error pesa unos pocos KB). */
+export const SENTRY_TUNNEL_MAX_BYTES = 200_000;
+
+/**
+ * Túnel para los errores de la web: el navegador manda el aviso a la API y la API lo pasa
+ * a Sentry, así los bloqueadores de anuncios (que frenan *.sentry.io) no lo pierden.
+ * Solo reenvía a la misma organización de Sentry que SENTRY_DSN: el túnel no sirve para
+ * mandar cosas a otros sitios. Devuelve la dirección de envío, o null si no corresponde.
+ */
+export function sentryTunnelTarget(envelope: string, apiDsn: string | undefined): string | null {
+  const own = parseSentryDsn(apiDsn);
+  if (!own) return null;
+  const firstLine = envelope.slice(0, envelope.indexOf("\n") === -1 ? envelope.length : envelope.indexOf("\n"));
+  let dsn: unknown;
+  try {
+    dsn = (JSON.parse(firstLine) as { dsn?: unknown }).dsn;
+  } catch {
+    return null;
+  }
+  const target = parseSentryDsn(typeof dsn === "string" ? dsn : undefined);
+  if (!target || new URL(target.endpoint).host !== new URL(own.endpoint).host) return null;
+  if (!/^https:\/\/[^/]+\/api\/\d+\/envelope\/$/.test(target.endpoint)) return null;
+  return target.endpoint;
+}
+
 /** Nunca lanza ni tarda más de ~2 s: un fallo de Sentry no puede empeorar la respuesta. */
 export async function reportError(err: unknown, ctx: { method: string; path: string }): Promise<void> {
   const parsed = parseSentryDsn(process.env.SENTRY_DSN);
