@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
+import { createHash } from "node:crypto";
 
 const DEV_FALLBACK = "dev-secret-change-me";
 
@@ -90,4 +91,29 @@ export async function hashPassword(p: string): Promise<string> {
 
 export async function verifyPassword(p: string, hash: string): Promise<boolean> {
   return bcrypt.compare(p, hash);
+}
+
+/**
+ * Enlace de un solo uso para poner una contraseña nueva (30 min).
+ * Lleva una huella del hash actual: en cuanto la contraseña cambia, el enlace deja de servir.
+ */
+export function passwordFingerprint(passwordHash: string): string {
+  return createHash("sha256").update(passwordHash).digest("hex").slice(0, 16);
+}
+
+export function signPasswordResetToken(userId: string, passwordHash: string): string {
+  return jwt.sign({ sub: userId, purpose: "pw-reset", fp: passwordFingerprint(passwordHash) }, SECRET, {
+    expiresIn: "30m",
+    algorithm: TOKEN_ALGORITHM,
+  });
+}
+
+export function verifyPasswordResetToken(token: string): { userId: string; fingerprint: string } | null {
+  try {
+    const d = jwt.verify(token, SECRET, { algorithms: [TOKEN_ALGORITHM] });
+    if (typeof d !== "object" || d.purpose !== "pw-reset" || typeof d.sub !== "string" || typeof d.fp !== "string") return null;
+    return { userId: d.sub, fingerprint: d.fp };
+  } catch {
+    return null;
+  }
 }

@@ -34,6 +34,10 @@ Vercel (web, gratis)  ──►  Railway (API Node, ~$5/mes)  ──►  Supabas
    | `CORS_ORIGINS` | el dominio de Vercel, ej. `https://tu-app.vercel.app` |
    | `API_PUBLIC_URL` | la URL pública de esta API en Railway |
    | `NODE_ENV` | `production` |
+   | `APP_PUBLIC_URL` | la URL de la app web (para los enlaces de los correos), ej. `https://tu-app.vercel.app` |
+   | `RESEND_API_KEY` | opcional: llave de [Resend](https://resend.com) para enviar «el enlace de su empresa» y «cambiar contraseña» |
+   | `MAIL_FROM` | opcional, junto con la anterior: remitente verificado en Resend, ej. `MultiPOS <acceso@tudominio.com>` |
+   | `SENTRY_DSN` | opcional: errores de la API en Sentry |
 5. Deploy. Railway te da una URL: `https://tu-api.up.railway.app`.
 6. **Crear la primera empresa y su administrador**: configura un `BOOTSTRAP_SECRET` aleatorio y temporal en la API. Envía `POST /admin/bootstrap-org` por HTTPS con la cabecera `X-Bootstrap-Secret` y un JSON con `name`, `adminUsername` y un `adminPassword` único. Retira `BOOTSTRAP_SECRET` después de verificar el acceso. Mantén `SEED_DEMO=false` en la instalación real.
 

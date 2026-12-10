@@ -8,6 +8,8 @@ import { LoginPage } from "./pages/LoginPage";
 const AppShell = lazy(() => import("./layouts/AppShell").then((m) => ({ default: m.AppShell })));
 const HelpPage = lazy(() => import("./pages/HelpPage").then((m) => ({ default: m.HelpPage })));
 const PublicHelpPage = lazy(() => import("./pages/PublicHelpPage").then((m) => ({ default: m.PublicHelpPage })));
+const CompanyEntryPage = lazy(() => import("./pages/CompanyEntryPage").then((m) => ({ default: m.CompanyEntryPage })));
+const ResetPasswordPage = lazy(() => import("./pages/ResetPasswordPage").then((m) => ({ default: m.ResetPasswordPage })));
 const DashboardPage = lazy(() => import("./pages/DashboardPage").then((m) => ({ default: m.DashboardPage })));
 const ProductsPage = lazy(() => import("./pages/ProductsPage").then((m) => ({ default: m.ProductsPage })));
 const NewSalePage = lazy(() => import("./pages/NewSalePage").then((m) => ({ default: m.NewSalePage })));
@@ -122,6 +124,8 @@ export default function App() {
     <Routes>
       <Route path="/ayuda-publica" element={<Suspense fallback={<RouteFallback />}><PublicHelpPage /></Suspense>} />
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/e/:codigo" element={<Suspense fallback={<RouteFallback />}><CompanyEntryPage /></Suspense>} />
+      <Route path="/restablecer" element={<Suspense fallback={<RouteFallback />}><ResetPasswordPage /></Suspense>} />
       <Route
         path="/"
         element={

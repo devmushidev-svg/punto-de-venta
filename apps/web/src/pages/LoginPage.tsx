@@ -1,10 +1,20 @@
 import { ArrowRight, Cloud, Eye, EyeOff, HardDrive, HelpCircle, Keyboard, UserRound, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { getConnectionMode } from "../api/client";
+import { RecoveryDialog, type RecoveryKind } from "../components/RecoveryDialog";
 import { useAuth } from "../auth/AuthContext";
 import { BrandLockup } from "../components/BrandLogo";
 import { Button, Field, Input } from "../components/ui";
+import {
+  companyLogoSrc,
+  fetchPublicCompany,
+  forgetCompany,
+  parseCompanyInput,
+  rememberCompany,
+  rememberedCompany,
+  type PublicCompany,
+} from "../lib/companyAccess";
 import {
   operatorInitials,
   readRecentOperators,
@@ -12,8 +22,6 @@ import {
   roleDisplayLabel,
   type RecentOperator,
 } from "../lib/recentOperators";
-
-const ORG_CODE_KEY = "pf_org_code";
 
 function formatStationDate(now: Date): string {
   const raw = now.toLocaleDateString("es-HN", {
@@ -31,16 +39,23 @@ function formatStationTime(now: Date): string {
 export function LoginPage() {
   const { login, token, loading } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [operators, setOperators] = useState<RecentOperator[]>(() => readRecentOperators());
   // La landing envía ?empresa=<código> al terminar el alta; luego se recuerda en el equipo.
   const [orgCode, setOrgCode] = useState(
     () =>
-      new URLSearchParams(window.location.search).get("empresa") ??
-      localStorage.getItem(ORG_CODE_KEY) ??
-      readRecentOperators().find((op) => op.orgSlug)?.orgSlug ??
+      new URLSearchParams(window.location.search).get("empresa") ||
+      rememberedCompany() ||
+      readRecentOperators().find((op) => op.orgSlug)?.orgSlug ||
       "",
   );
-  const [username, setUsername] = useState("");
+  // Empresa reconocida: se muestra con su nombre y logo y la casilla del código se oculta.
+  const [company, setCompany] = useState<PublicCompany | null>(null);
+  const [checkingCompany, setCheckingCompany] = useState(false);
+  const [recovery, setRecovery] = useState<RecoveryKind | null>(null);
+  const [username, setUsername] = useState(
+    () => (location.state as { username?: string } | null)?.username ?? "",
+  );
   const [password, setPassword] = useState("");
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState(() => {
@@ -62,6 +77,14 @@ export function LoginPage() {
     if (!loading && token) navigate("/", { replace: true });
   }, [loading, token, navigate]);
 
+  // Al abrir la pantalla, si el equipo ya recuerda una empresa, se busca su nombre y logo.
+  useEffect(() => {
+    const slug = parseCompanyInput(orgCode);
+    if (slug) void resolveCompany(slug, { quiet: true });
+    // Solo al montar: después se resuelve al confirmar la casilla (Enter o al salir de ella).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 15_000);
     return () => window.clearInterval(id);
@@ -78,7 +101,48 @@ export function LoginPage() {
     };
   }, []);
 
-  const normalizedCode = orgCode.trim().toLowerCase();
+  async function resolveCompany(slug: string, opts: { quiet?: boolean } = {}): Promise<PublicCompany | null> {
+    setCheckingCompany(true);
+    try {
+      const found = await fetchPublicCompany(slug);
+      setCompany(found);
+      setOrgCode(found.slug);
+      rememberCompany(found.slug);
+      window.requestAnimationFrame(() => (username.trim() ? pwInputRef : userInputRef).current?.focus());
+      return found;
+    } catch (err) {
+      setCompany(null);
+      if (!opts.quiet) {
+        setError(
+          (err as { status?: number })?.status === 404
+            ? "No encontramos esa empresa. Revise el enlace o pídaselo a su administrador."
+            : "No se pudo comprobar la empresa. Revise su conexión.",
+        );
+      }
+      return null;
+    } finally {
+      setCheckingCompany(false);
+    }
+  }
+
+  function commitCompanyInput() {
+    const slug = parseCompanyInput(orgCode);
+    if (!orgCode.trim()) return;
+    if (!slug) {
+      setError("Ese enlace no es de MultiPOS. Pegue el enlace que le dio su administrador o escriba el código.");
+      return;
+    }
+    if (company?.slug !== slug) void resolveCompany(slug);
+  }
+
+  function changeCompany() {
+    setCompany(null);
+    setOrgCode("");
+    forgetCompany();
+    window.requestAnimationFrame(() => orgInputRef.current?.focus());
+  }
+
+  const normalizedCode = parseCompanyInput(orgCode);
   const normalizedUser = username.trim().toLowerCase();
 
   function isOperatorSelected(op: RecentOperator): boolean {
@@ -89,8 +153,9 @@ export function LoginPage() {
 
   function pickOperator(op: RecentOperator) {
     setError("");
-    if (op.orgSlug) {
+    if (op.orgSlug && op.orgSlug !== company?.slug) {
       setOrgCode(op.orgSlug);
+      void resolveCompany(op.orgSlug, { quiet: true });
     }
     setUsername(op.username);
     setPassword("");
@@ -114,9 +179,9 @@ export function LoginPage() {
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const code = orgCode.trim().toLowerCase();
+    const code = parseCompanyInput(orgCode);
     if (!code) {
-      setError("Escriba el código de su empresa para continuar.");
+      setError("Pegue el enlace de su empresa o escriba su código para continuar.");
       orgInputRef.current?.focus();
       return;
     }
@@ -136,7 +201,7 @@ export function LoginPage() {
         username: username.trim(),
         password,
       });
-      localStorage.setItem(ORG_CODE_KEY, code);
+      rememberCompany(code);
       navigate("/", { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error al iniciar sesión");
@@ -308,39 +373,74 @@ export function LoginPage() {
             <div>
               <h1 className="text-2xl font-semibold tracking-tight text-pf-text">Abrir jornada</h1>
               <p className="mt-1 text-sm text-pf-text-tertiary">
-                Ingrese el código de su empresa y sus credenciales para continuar
+                {company ? "Escriba su usuario y contraseña para continuar" : "Pegue el enlace de su empresa y entre con su usuario"}
               </p>
             </div>
 
             <form onSubmit={onSubmit} className="mt-6 space-y-4">
-              <Field label="Código de empresa">
-                <Input
-                  ref={orgInputRef}
-                  autoComplete="organization"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  autoFocus={!orgCode.trim()}
-                  value={orgCode}
-                  onChange={(e) => {
-                    setOrgCode(e.target.value);
-                    setError("");
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && orgCode.trim()) {
-                      e.preventDefault();
-                      userInputRef.current?.focus();
-                    }
-                  }}
-                  placeholder="Ej. mi-negocio"
-                  required
-                />
-              </Field>
+              {company ? (
+                <div className="flex items-center gap-3 rounded-xl border border-pf-border bg-pf-surface px-3 py-2.5">
+                  {company.logoUrl ? (
+                    <img src={companyLogoSrc(company.logoUrl)} alt="" className="h-10 w-10 shrink-0 rounded-lg object-contain" />
+                  ) : (
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-pf-primary-soft text-base font-bold text-pf-primary">
+                      {company.name.charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-xs text-pf-text-tertiary">Empresa</span>
+                    <span className="block truncate text-sm font-semibold text-pf-text">{company.name}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={changeCompany}
+                    className="shrink-0 rounded-lg px-2 py-1 text-xs font-semibold text-pf-primary-hover hover:bg-pf-primary-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-[color:var(--pf-primary)]"
+                  >
+                    Cambiar
+                  </button>
+                </div>
+              ) : (
+                <Field label="Enlace o código de su empresa">
+                  <Input
+                    ref={orgInputRef}
+                    autoComplete="organization"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    autoFocus={!orgCode.trim()}
+                    value={orgCode}
+                    onChange={(e) => {
+                      setOrgCode(e.target.value);
+                      setError("");
+                    }}
+                    onBlur={commitCompanyInput}
+                    onPaste={(e) => {
+                      const pasted = e.clipboardData.getData("text");
+                      const slug = parseCompanyInput(pasted);
+                      if (slug) {
+                        e.preventDefault();
+                        setOrgCode(slug);
+                        setError("");
+                        void resolveCompany(slug);
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && orgCode.trim()) {
+                        e.preventDefault();
+                        commitCompanyInput();
+                      }
+                    }}
+                    placeholder="Pegue aquí el enlace que le dio su administrador"
+                    required
+                  />
+                  {checkingCompany ? <span className="mt-1 block text-xs text-pf-muted">Buscando la empresa…</span> : null}
+                </Field>
+              )}
 
               <Field label="Usuario">
                 <Input
                   ref={userInputRef}
                   autoComplete="username"
-                  autoFocus={Boolean(orgCode.trim())}
+                  autoFocus={Boolean(orgCode.trim()) && !username}
                   value={username}
                   onChange={(e) => {
                     setUsername(e.target.value);
@@ -404,7 +504,21 @@ export function LoginPage() {
                 <span>{busy ? "Entrando…" : "Abrir jornada"}</span>
                 <ArrowRight className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden />
               </Button>
+
+              <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-sm">
+                {!company ? (
+                  <button type="button" onClick={() => setRecovery("enlace")} className="font-medium text-pf-primary-hover hover:underline">
+                    ¿No tiene el enlace de su empresa?
+                  </button>
+                ) : (
+                  <span />
+                )}
+                <button type="button" onClick={() => setRecovery("clave")} className="font-medium text-pf-primary-hover hover:underline">
+                  ¿Olvidó su contraseña?
+                </button>
+              </div>
             </form>
+            <RecoveryDialog kind={recovery} onClose={() => setRecovery(null)} onKindChange={setRecovery} />
 
             <div className="mt-5 flex items-center justify-between border-t border-pf-border-soft pt-4 text-xs text-pf-muted">
               <span>

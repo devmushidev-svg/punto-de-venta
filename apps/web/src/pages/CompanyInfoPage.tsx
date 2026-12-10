@@ -2,6 +2,7 @@ import { Save, Trash2, Upload } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch, apiUrl } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
+import { CompanyAccessCard } from "../components/CompanyAccessCard";
 import { Button, Card, Field, Input, Select, Textarea } from "../components/ui";
 
 export type OrganizationFull = {
@@ -274,6 +275,8 @@ export function CompanyInfoPage() {
           Solo los administradores pueden editar la información de la empresa.
         </p>
       ) : null}
+
+      {admin && form.slug ? <CompanyAccessCard slug={form.slug} companyName={form.name} /> : null}
 
       {err ? (
         <p className="rounded-2xl border border-pf-danger-soft bg-pf-danger-soft px-4 py-3 text-sm font-medium text-pf-danger">{err}</p>

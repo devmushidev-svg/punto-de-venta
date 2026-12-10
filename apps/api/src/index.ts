@@ -18,7 +18,9 @@ import { createMiddleware } from "hono/factory";
 import { prisma } from "./lib/prisma.js";
 import { checkSchema } from "./lib/schemaCheck.js";
 import { reportError } from "./lib/errorReport.js";
-import { signToken, verifyToken, verifyPassword, hashPassword, normalizeUsername } from "./lib/auth.js";
+import { signToken, verifyToken, verifyPassword, hashPassword, normalizeUsername, passwordFingerprint, verifyPasswordResetToken } from "./lib/auth.js";
+import { mailEnabled } from "./lib/mail.js";
+import { sendRecoveryEmail } from "./lib/accessRecovery.js";
 import {
   clearLoginFailures,
   clearLoginKeyFailures,
@@ -446,6 +448,72 @@ app.post("/auth/trials", async (c) => {
     }
     throw err;
   }
+});
+
+/**
+ * Datos públicos de una empresa a partir de su enlace (/e/:codigo): solo nombre y logo,
+ * para que la pantalla de entrada muestre de qué empresa se trata. No hay forma de listar
+ * empresas: hay que conocer el código, que viene en el enlace que comparte el administrador.
+ */
+app.get("/auth/empresas/:slug", async (c) => {
+  c.header("Cache-Control", "private, no-store");
+  const ip = clientIpFromHeaders((name) => c.req.header(name));
+  if (await isLoginBlocked(ip)) return c.json({ error: "Demasiados intentos. Intente más tarde." }, 429);
+  const slug = normalizeLoginText(c.req.param("slug"), 80).toLowerCase();
+  const org = slug
+    ? await prisma.organization.findUnique({ where: { slug }, select: { slug: true, name: true, logoUrl: true } })
+    : null;
+  if (!org) {
+    await registerLoginFailure(ip);
+    return c.json({ error: "No hay ninguna empresa con ese enlace." }, 404);
+  }
+  return c.json(org);
+});
+
+/** Dirección de la app web para los enlaces de los correos: APP_PUBLIC_URL o el origen permitido que hizo la petición. */
+function publicAppUrl(origin: string | undefined): string {
+  const fromEnv = process.env.APP_PUBLIC_URL?.trim();
+  if (fromEnv) return fromEnv;
+  const allowed = parseCorsOrigins();
+  return origin && allowed.includes(origin) ? origin : allowed[0]!;
+}
+
+/** «No sé el enlace de mi empresa» / «Olvidé mi contraseña»: se responde igual exista o no el correo. */
+app.post("/auth/recuperar", async (c) => {
+  c.header("Cache-Control", "private, no-store");
+  if (!mailEnabled()) return c.json({ ok: false, emailEnabled: false });
+  const key = `recover:${clientIpFromHeaders((name) => c.req.header(name))}`;
+  if (await isLoginKeyBlocked(key, 5)) return c.json({ error: "Demasiadas solicitudes. Intente más tarde." }, 429);
+  const body = (await c.req.json().catch(() => null)) as { email?: unknown; kind?: unknown } | null;
+  const email = typeof body?.email === "string" ? body.email.trim().slice(0, 200) : "";
+  const kind = body?.kind === "clave" ? "clave" : "enlace";
+  if (!email.includes("@")) return c.json({ error: "Escriba un correo válido." }, 400);
+  await registerLoginKeyFailure(key, 5); // cuenta solicitudes: máximo 5 por conexión en la ventana
+  await sendRecoveryEmail(prisma, kind, email, publicAppUrl(c.req.header("Origin")));
+  return c.json({ ok: true, emailEnabled: true });
+});
+
+/** Pone la contraseña nueva con el enlace del correo. Cierra las sesiones abiertas de ese usuario. */
+app.post("/auth/restablecer", async (c) => {
+  c.header("Cache-Control", "private, no-store");
+  const body = (await c.req.json().catch(() => null)) as { token?: unknown; password?: unknown } | null;
+  const parsed = typeof body?.token === "string" ? verifyPasswordResetToken(body.token) : null;
+  const password = typeof body?.password === "string" ? body.password : "";
+  const expired = { error: "El enlace venció o ya se usó. Pida uno nuevo desde la pantalla de entrada." };
+  if (!parsed) return c.json(expired, 400);
+  if (password.length < 6 || Buffer.byteLength(password) > 72) {
+    return c.json({ error: "La contraseña debe tener al menos 6 caracteres." }, 400);
+  }
+  const user = await prisma.user.findUnique({
+    where: { id: parsed.userId },
+    select: { id: true, username: true, passwordHash: true, active: true, organization: { select: { slug: true } } },
+  });
+  if (!user || !user.active || passwordFingerprint(user.passwordHash) !== parsed.fingerprint) return c.json(expired, 400);
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { passwordHash: await hashPassword(password), permissionsRev: { increment: 1 } },
+  });
+  return c.json({ ok: true, username: user.username, organizationSlug: user.organization.slug });
 });
 
 const SUBSCRIPTION_EXPIRED_BODY = {

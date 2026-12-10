@@ -12,7 +12,10 @@ instalador nuevo si cambia esta carpeta.
    **Más información → Ejecutar de todas formas**.
 2. Al abrir por primera vez sale **Impresoras de esta PC**: elegir la impresora de tickets
    (y el ancho, 80 o 58 mm) y la de facturas carta. Probar con **Imprimir prueba**.
-3. Para cambiarlas después: menú de usuario → **Impresoras de esta PC** (o tecla Alt → MultiPOS).
+3. En la pantalla de entrada, pegue el **enlace de su empresa** (el administrador lo copia en
+   Información de la empresa → Entrar desde otras computadoras). Queda recordado en esa PC.
+   Instalar no pide permisos de administrador de Windows (se instala para el usuario).
+4. Para cambiarlas después: menú de usuario → **Impresoras de esta PC** (o tecla Alt → MultiPOS).
 
 ## Cómo funciona
 
