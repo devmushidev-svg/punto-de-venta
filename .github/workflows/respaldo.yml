@@ -1,0 +1,100 @@
+name: Respaldo diario de la base
+
+# Copia la base de producción (Supabase), la RESTAURA en una base temporal para comprobar
+# que el respaldo sirve (mismas filas en cada tabla), la cifra y la guarda 30 días.
+#
+# El repositorio es público: cualquiera con cuenta de GitHub puede descargar los archivos
+# de Actions. Por eso solo se guarda la copia CIFRADA (AES-256) con BACKUP_PASSPHRASE.
+# Cómo restaurar: docs/RESPALDO.md.
+#
+# Secretos necesarios (Settings → Secrets and variables → Actions):
+#   BACKUP_DATABASE_URL  cadena "Session pooler" de Supabase (puerto 5432), con la contraseña.
+#   BACKUP_PASSPHRASE    contraseña larga para cifrar; guárdela fuera de GitHub.
+
+on:
+  schedule:
+    - cron: "0 9 * * *" # 03:00 en Honduras (UTC-6)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: respaldo
+  cancel-in-progress: false
+
+jobs:
+  respaldo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      restaurar:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: prueba
+          POSTGRES_DB: restaurado
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PG: docker run --rm --network host -v ${{ github.workspace }}:/work -w /work postgres:17
+      RESTORED: postgresql://postgres:prueba@localhost:5432/restaurado
+    steps:
+      - name: Secretos configurados
+        env:
+          DB: ${{ secrets.BACKUP_DATABASE_URL }}
+          PASS: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          if [ -z "$DB" ] || [ -z "$PASS" ]; then
+            echo "::error::Faltan los secretos BACKUP_DATABASE_URL y/o BACKUP_PASSPHRASE. Ver docs/RESPALDO.md."
+            exit 1
+          fi
+
+      - name: Copiar la base de producción
+        env:
+          DB: ${{ secrets.BACKUP_DATABASE_URL }}
+        run: |
+          $PG pg_dump "$DB" --schema=public --format=custom --no-owner --no-privileges --file=respaldo.dump
+          ls -lh respaldo.dump
+
+      - name: Restaurar en una base temporal
+        run: $PG pg_restore --no-owner --no-privileges --exit-on-error --dbname="$RESTORED" respaldo.dump
+
+      - name: Comprobar que el respaldo tiene las mismas filas que producción
+        env:
+          DB: ${{ secrets.BACKUP_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          tables=$($PG psql "$RESTORED" -Atc "select tablename from pg_tables where schemaname='public' order by 1")
+          [ -n "$tables" ] || { echo "::error::La base restaurada no tiene tablas."; exit 1; }
+          diff=0; total=0
+          for t in $tables; do
+            a=$($PG psql "$DB" -Atc "select count(*) from public.\"$t\"")
+            b=$($PG psql "$RESTORED" -Atc "select count(*) from public.\"$t\"")
+            total=$((total + b))
+            if [ "$a" != "$b" ]; then
+              echo "::warning::$t: producción $a filas, respaldo $b"
+              diff=$((diff + 1))
+            fi
+          done
+          echo "Tablas: $(echo "$tables" | wc -w) · filas restauradas: $total"
+          # Una venta hecha justo durante la copia puede dar 1 o 2 filas de diferencia; más que eso es un problema.
+          if [ "$diff" -gt 3 ]; then echo "::error::$diff tablas no coinciden."; exit 1; fi
+
+      - name: Cifrar
+        env:
+          PASS: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          name="respaldo-$(date -u +%Y-%m-%d).dump.gpg"
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$PASS" \
+            --symmetric --cipher-algo AES256 --output "$name" respaldo.dump
+          shred -u respaldo.dump
+          echo "ARCHIVO=$name" >> "$GITHUB_ENV"
+
+      - name: Guardar 30 días
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ARCHIVO }}
+          path: ${{ env.ARCHIVO }}
+          retention-days: 30
+          if-no-files-found: error

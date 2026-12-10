@@ -16,6 +16,8 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { createMiddleware } from "hono/factory";
 import { prisma } from "./lib/prisma.js";
+import { checkSchema } from "./lib/schemaCheck.js";
+import { reportError } from "./lib/errorReport.js";
 import { signToken, verifyToken, verifyPassword, hashPassword, normalizeUsername } from "./lib/auth.js";
 import {
   clearLoginFailures,
@@ -281,7 +283,7 @@ app.use("*", async (c, next) => {
 });
 
 /** Errores conocidos → respuesta clara; el resto se registra y responde 500. */
-app.onError((err, c) => {
+app.onError(async (err, c) => {
   if (err instanceof HttpInputError) return c.json({ error: err.message }, 400);
   if (err instanceof SyntaxError) return c.json({ error: "El cuerpo de la solicitud no es JSON válido" }, 400);
   const code = (err as { code?: string }).code;
@@ -293,17 +295,30 @@ app.onError((err, c) => {
     return (err as unknown as { getResponse: () => Response }).getResponse();
   }
   console.error("[api] error no controlado", c.req.method, c.req.path, err);
+  await reportError(err, { method: c.req.method, path: c.req.path });
   return c.json({ error: "Error interno del servidor" }, 500);
 });
 
 // Railway y Docker usan esta ruta para decidir si el servicio esta sano. Antes
 // respondia ok aunque la base estuviera caida y todo el sistema daba 500.
+// "schema" dice si la base tiene todas las columnas que este código espera (ver lib/schemaCheck.ts).
+// Se informa sin cambiar el código HTTP: una columna faltante rompe pantallas puntuales, no todo el servicio.
+// Solo se publica cuántas faltan; los nombres quedan en el log del servidor.
 app.get("/health", async (c) => {
   try {
     await prisma.$queryRaw`SELECT 1`;
-    return c.json({ ok: true, db: "ok" });
   } catch {
     return c.json({ ok: false, db: "unreachable" }, 503);
+  }
+  try {
+    const schema = await checkSchema();
+    return c.json(
+      schema.ok
+        ? { ok: true, db: "ok", schema: "ok" }
+        : { ok: true, db: "ok", schema: "desactualizado", missingColumns: schema.missing.length },
+    );
+  } catch {
+    return c.json({ ok: true, db: "ok", schema: "sin-verificar" });
   }
 });
 
@@ -436,7 +451,7 @@ function loginSubjectKey(ip: string, orgId: string, username: string): string {
 app.post("/auth/login", async (c) => {
   c.header("Cache-Control", "private, no-store");
   const loginIp = clientIpFromHeaders((name) => c.req.header(name));
-  if (isLoginBlocked(loginIp)) {
+  if (await isLoginBlocked(loginIp)) {
     return c.json({ error: "Demasiados intentos fallidos. Intente de nuevo más tarde." }, 429);
   }
 
@@ -452,7 +467,7 @@ app.post("/auth/login", async (c) => {
     return c.json({ error: LOGIN_GENERIC_ERROR }, 400);
   }
   if (!body || typeof body !== "object" || Array.isArray(body)) {
-    registerLoginFailure(loginIp);
+    await registerLoginFailure(loginIp);
     return c.json({ error: LOGIN_GENERIC_ERROR }, 400);
   }
   const username = normalizeUsername(body.username);
@@ -460,7 +475,7 @@ app.post("/auth/login", async (c) => {
   const organizationIdInput = normalizeLoginText(body.organizationId, 80);
   const organizationSlugInput = normalizeLoginText(body.organizationSlug, 80).toLowerCase();
   if (!username || !password) {
-    registerLoginFailure(loginIp);
+    await registerLoginFailure(loginIp);
     return c.json({ error: LOGIN_GENERIC_ERROR }, 401);
   }
 
@@ -471,7 +486,7 @@ app.post("/auth/login", async (c) => {
     });
     if (!org) {
       await verifyPassword(password, LOGIN_DUMMY_HASH);
-      const blocked = registerLoginFailure(loginIp);
+      const blocked = await registerLoginFailure(loginIp);
       return blocked
         ? c.json({ error: "Demasiados intentos fallidos. Intente de nuevo más tarde." }, 429)
         : c.json({ error: LOGIN_GENERIC_ERROR }, 401);
@@ -487,7 +502,7 @@ app.post("/auth/login", async (c) => {
 
   const subjectKey = loginSubjectKey(loginIp, orgId, username);
   const accountKey = `account:${orgId}:${username}`;
-  if (isLoginKeyBlocked(subjectKey) || isLoginKeyBlocked(accountKey, accountLoginLimit())) {
+  if ((await isLoginKeyBlocked(subjectKey)) || (await isLoginKeyBlocked(accountKey, accountLoginLimit()))) {
     return c.json({ error: "Demasiados intentos fallidos. Intente de nuevo más tarde." }, 429);
   }
 
@@ -497,18 +512,18 @@ app.post("/auth/login", async (c) => {
   });
   const passwordOk = await verifyPassword(password, user?.passwordHash ?? LOGIN_DUMMY_HASH);
   if (!user || !passwordOk) {
-    const ipLocked = registerLoginFailure(loginIp);
-    const subjectLocked = registerLoginKeyFailure(subjectKey);
-    const accountLocked = registerLoginKeyFailure(accountKey, accountLoginLimit());
+    const ipLocked = await registerLoginFailure(loginIp);
+    const subjectLocked = await registerLoginKeyFailure(subjectKey);
+    const accountLocked = await registerLoginKeyFailure(accountKey, accountLoginLimit());
     if (ipLocked || subjectLocked || accountLocked) {
       return c.json({ error: "Demasiados intentos fallidos. Intente de nuevo más tarde." }, 429);
     }
     return c.json({ error: LOGIN_GENERIC_ERROR }, 401);
   }
 
-  clearLoginFailures(loginIp);
-  clearLoginKeyFailures(subjectKey);
-  clearLoginKeyFailures(accountKey);
+  await clearLoginFailures(loginIp);
+  await clearLoginKeyFailures(subjectKey);
+  await clearLoginKeyFailures(accountKey);
 
   const localContext = await ensureDefaultBranchDevice(user.organizationId);
   const effectivePermissions = effectivePermissionList(user.role, user.permissionsJson);

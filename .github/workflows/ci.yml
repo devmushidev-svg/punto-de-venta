@@ -17,6 +17,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Producción no aplica el esquema sola: cada cambio de schema.prisma necesita su SQL en
+      # docs/sql/ para correrlo en Supabase ANTES de fusionar. El 2026-12-10 se fusionaron
+      # 21 columnas y 5 tablas sin su SQL y la API publicada habría fallado.
+      - name: Cambios de esquema traen su SQL para producción
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
+          changed="$(git diff --name-only "origin/${{ github.base_ref }}" HEAD)"
+          if echo "$changed" | grep -qx 'apps/api/prisma/schema.prisma' \
+             && ! echo "$changed" | grep -q '^docs/sql/.*\.sql$'; then
+            echo "::error file=apps/api/prisma/schema.prisma::Cambió el esquema pero no hay un archivo nuevo en docs/sql/. Genérelo con 'npx prisma migrate diff' y ejecútelo en Supabase antes de fusionar."
+            exit 1
+          fi
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
