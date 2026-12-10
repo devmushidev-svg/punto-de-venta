@@ -101,14 +101,22 @@ const QUOTE_ITEMS: NavItem[] = [
   { to: "/ventas/preventas", label: "PreVentas", icon: ClipboardList },
 ];
 
+/** Agrupado por tarea (qué quiere hacer la persona), no por tipo de documento. */
 const SECTIONS: NavSectionDef[] = [
   {
+    // El id se conserva: sectionsFor() reordena las cotizaciones de esta sección.
     id: "facturacion",
-    label: "Facturación",
+    label: "Vender",
     items: [
       { to: "/venta/tactil", label: "Venta táctil", icon: LayoutGrid },
       ...QUOTE_ITEMS,
       { to: "/cxc", label: "Cuentas por cobrar", icon: Landmark, permission: PERMISSION_KEYS.ACCOUNTS_RECEIVABLE },
+    ],
+  },
+  {
+    id: "compras",
+    label: "Comprar e inventario",
+    items: [
       {
         to: "/compras",
         label: "Compras",
@@ -116,24 +124,24 @@ const SECTIONS: NavSectionDef[] = [
         anyOfPermissions: [PERMISSION_KEYS.PURCHASES_RECORD, PERMISSION_KEYS.PURCHASES_VIEW],
       },
       { to: "/pedidos-proveedor", label: "Pedidos a proveedor", icon: PackageSearch },
-      { to: "/traslados", label: "Traslados", icon: ArrowLeftRight, permission: PERMISSION_KEYS.INVENTORY_TRANSFERS },
-    ],
-  },
-  {
-    id: "directorio",
-    label: "Directorio",
-    items: [
       { to: "/proveedores", label: "Proveedores", icon: Warehouse },
+      { to: "/traslados", label: "Traslados", icon: ArrowLeftRight, permission: PERMISSION_KEYS.INVENTORY_TRANSFERS },
+      { to: "/auditoria-inventario", label: "Auditoría inventario", icon: ScanSearch, admin: true },
     ],
   },
   {
-    id: "administracion",
-    label: "Administración",
+    id: "dinero",
+    label: "Dinero",
     items: [
       { to: "/cxp", label: "Cuentas por pagar", icon: CreditCard, permission: PERMISSION_KEYS.ACCOUNTS_PAYABLE },
       { to: "/gastos", label: "Gastos", icon: Receipt, adminOrAnyPermission: [PERMISSION_KEYS.EXPENSES_VIEW, PERMISSION_KEYS.EXPENSES_RECORD] },
       { to: "/reportes", label: "Reportes", icon: BarChart3, permission: PERMISSION_KEYS.REPORTS_VIEW },
-      { to: "/auditoria-inventario", label: "Auditoría inventario", icon: ScanSearch, admin: true },
+    ],
+  },
+  {
+    id: "personal",
+    label: "Personal",
+    items: [
       { to: "/empleados", label: "Empleados", icon: UserSquare, admin: true },
       { to: "/planillas", label: "Planillas", icon: FileSpreadsheet, adminOrAnyPermission: [PERMISSION_KEYS.PAYROLL_VIEW] },
     ],

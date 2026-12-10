@@ -1098,15 +1098,16 @@ export function NewSalePage() {
   }, [lines, selectedLineIndex]);
 
   const focusSaleLineField = useCallback(
-    (lineIndex: number, field: SaleLineField) => {
+    (lineIndex: number, field: SaleLineField): boolean => {
       const el = Array.from(
         document.querySelectorAll<HTMLInputElement>(
           `[data-sale-form-line="${lineIndex}"][data-sale-form-field="${field}"]`,
         ),
       ).find((candidate) => candidate.offsetParent !== null);
-      if (!el) return;
+      if (!el) return false;
       el.focus();
       el.select();
+      return true;
     },
     [],
   );
@@ -1243,18 +1244,26 @@ export function NewSalePage() {
       if (e.shiftKey) {
         e.preventDefault();
         e.stopPropagation();
-        if (fi > 0) focusSaleLineField(lineIndex, SALE_LINE_FIELDS[fi - 1]);
-        else if (lineIndex > 0) focusSaleLineField(lineIndex - 1, "disc");
-        else salePriceTierRef.current?.focus();
+        for (let prev = fi - 1; prev >= 0; prev--) {
+          if (focusSaleLineField(lineIndex, SALE_LINE_FIELDS[prev])) return;
+        }
+        if (lineIndex > 0) {
+          for (let prev = SALE_LINE_FIELDS.length - 1; prev >= 0; prev--) {
+            if (focusSaleLineField(lineIndex - 1, SALE_LINE_FIELDS[prev])) return;
+          }
+        }
+        salePriceTierRef.current?.focus();
         return;
       }
 
       e.preventDefault();
       e.stopPropagation();
-      if (fi < SALE_LINE_FIELDS.length - 1)
-        focusSaleLineField(lineIndex, SALE_LINE_FIELDS[fi + 1]);
+      /* Precio y descuento no se pintan sin permiso de precios: saltar al siguiente campo que exista. */
+      for (let next = fi + 1; next < SALE_LINE_FIELDS.length; next++) {
+        if (focusSaleLineField(lineIndex, SALE_LINE_FIELDS[next])) return;
+      }
       /* Tras el último campo de la fila ir siempre al código nuevo (no recorrer fila por fila). */
-      else queueMicrotask(() => getQuickAddInput()?.focus());
+      queueMicrotask(() => getQuickAddInput()?.focus());
     },
     [lines.length, terms, focusSaleLineField],
   );
@@ -1422,6 +1431,50 @@ export function NewSalePage() {
       bc?.close();
     };
   }, [addProductById]);
+
+  /**
+   * Única regla para cambiar la cantidad de una línea (campo, − y +): tope de existencia,
+   * enteros si no es granel y precio por volumen según la nueva cantidad.
+   */
+  function changeLineQty(i: number, l: Line, raw: number) {
+    let qty = Number.isFinite(raw) ? Math.max(0, raw) : l.qty;
+    if (!posBehavior.warnOutOfStock && tracksStock(l.product)) {
+      const cap = l.product.stock;
+      if (!l.product.esGranel) qty = Math.round(qty);
+      if (qty > cap) {
+        setErr(`«${l.product.name}»: no puede vender más de ${cap} (existencia). Aumente el stock en Productos antes de continuar.`);
+        qty = cap;
+      }
+      if (qty > 0) {
+        const floor = l.product.esGranel ? 0.0001 : 1;
+        if (qty < floor) qty = Math.min(floor, cap);
+      }
+    } else if (qty > 0 && qty < 0.0001) {
+      qty = 0.0001;
+    }
+    updateLine(i, { qty, unitPrice: resolveProductUnitPrice(l.product, qty, priceTier) });
+  }
+
+  /** − / + junto a la cantidad. tabIndex −1: no rompen el recorrido con Enter (código → cantidad → precio). */
+  function qtyStepButton(i: number, l: Line, delta: 1 | -1) {
+    const disabled = delta < 0 && l.qty <= 1;
+    return (
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label={delta > 0 ? `Sumar uno a ${l.product.name}` : `Restar uno a ${l.product.name}`}
+        disabled={disabled}
+        onClick={(e) => {
+          e.stopPropagation();
+          setSelectedLineIndex(i);
+          changeLineQty(i, l, delta > 0 ? l.qty + 1 : Math.max(1, l.qty - 1));
+        }}
+        className="inline-flex h-10 w-9 shrink-0 items-center justify-center rounded-lg border border-pf-border bg-pf-surface-soft text-base font-bold text-pf-text-secondary transition hover:border-pf-primary/50 hover:bg-pf-surface hover:text-pf-text disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        {delta > 0 ? "+" : "−"}
+      </button>
+    );
+  }
 
   function updateLine(i: number, patch: Partial<Line>) {
     setLines((prev) => {
@@ -2471,39 +2524,26 @@ export function NewSalePage() {
                           </button>
                         </div>
 
-                        <div className="mt-3 grid grid-cols-[5.5rem_minmax(0,1fr)_auto] items-end gap-2">
-                          <label className="min-w-0">
+                        <div className="mt-3 grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-2">
+                          <div className="min-w-0">
                             <span className="mb-1 block text-xs font-semibold text-pf-text-tertiary">Cant.</span>
-                            <Input
-                              type="number"
-                              step="any"
-                              data-sale-form-line={i}
-                              data-sale-form-field="qty"
-                              className="!min-h-10 w-full px-2 py-1.5 text-right text-sm font-semibold tabular-nums [-moz-appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                              value={l.qty}
-                              onFocus={() => setSelectedLineIndex(i)}
-                              onKeyDown={(e) => handleSaleLineInputKeyDown(e, i, "qty")}
-                              onChange={(e) => {
-                                const parsed = Number(e.target.value);
-                                let qty = Number.isFinite(parsed) ? Math.max(0, parsed) : l.qty;
-                                if (!posBehavior.warnOutOfStock && tracksStock(l.product)) {
-                                  const cap = l.product.stock;
-                                  if (!l.product.esGranel) qty = Math.round(qty);
-                                  if (qty > cap) {
-                                    setErr(`«${l.product.name}»: no puede vender más de ${cap} (existencia).`);
-                                    qty = cap;
-                                  }
-                                  if (qty > 0) {
-                                    const floor = l.product.esGranel ? 0.0001 : 1;
-                                    if (qty < floor) qty = Math.min(floor, cap);
-                                  }
-                                } else if (qty > 0 && qty < 0.0001) {
-                                  qty = 0.0001;
-                                }
-                                updateLine(i, { qty, unitPrice: resolveProductUnitPrice(l.product, qty, priceTier) });
-                              }}
-                            />
-                          </label>
+                            <div className="flex items-center gap-1">
+                              {qtyStepButton(i, l, -1)}
+                              <Input
+                                type="number"
+                                step="any"
+                                aria-label={`Cantidad de ${l.product.name}`}
+                                data-sale-form-line={i}
+                                data-sale-form-field="qty"
+                                className="!min-h-10 w-14 px-1.5 py-1.5 text-center text-sm font-semibold tabular-nums [-moz-appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                value={l.qty}
+                                onFocus={() => setSelectedLineIndex(i)}
+                                onKeyDown={(e) => handleSaleLineInputKeyDown(e, i, "qty")}
+                                onChange={(e) => changeLineQty(i, l, Number(e.target.value))}
+                              />
+                              {qtyStepButton(i, l, 1)}
+                            </div>
+                          </div>
                           <label className="min-w-0">
                             <span className="mb-1 block text-xs font-semibold text-pf-text-tertiary">Precio</span>
                             {canOverridePrice ? (
@@ -2620,35 +2660,22 @@ export function NewSalePage() {
                               onClick={(e) => e.stopPropagation()}
                               onDoubleClick={(e) => e.stopPropagation()}
                             >
-                              <Input
-                                type="number"
-                                step="any"
-                                data-sale-form-line={i}
-                                data-sale-form-field="qty"
-                                className="!min-h-10 w-20 px-2.5 py-1.5 text-right text-sm font-semibold tabular-nums [-moz-appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                value={l.qty}
-                                onFocus={() => setSelectedLineIndex(i)}
-                                onKeyDown={(e) => handleSaleLineInputKeyDown(e, i, "qty")}
-                                onChange={(e) => {
-                                  const parsed = Number(e.target.value);
-                                  let qty = Number.isFinite(parsed) ? Math.max(0, parsed) : l.qty;
-                                  if (!posBehavior.warnOutOfStock && tracksStock(l.product)) {
-                                    const cap = l.product.stock;
-                                    if (!l.product.esGranel) qty = Math.round(qty);
-                                    if (qty > cap) {
-                                      setErr(`«${l.product.name}»: no puede vender más de ${cap} (existencia). Aumente el stock en Productos antes de continuar.`);
-                                      qty = cap;
-                                    }
-                                    if (qty > 0) {
-                                      const floor = l.product.esGranel ? 0.0001 : 1;
-                                      if (qty < floor) qty = Math.min(floor, cap);
-                                    }
-                                  } else if (qty > 0 && qty < 0.0001) {
-                                    qty = 0.0001;
-                                  }
-                                  updateLine(i, { qty, unitPrice: resolveProductUnitPrice(l.product, qty, priceTier) });
-                                }}
-                              />
+                              <div className="flex items-center justify-end gap-1">
+                                {qtyStepButton(i, l, -1)}
+                                <Input
+                                  type="number"
+                                  step="any"
+                                  aria-label={`Cantidad de ${l.product.name}`}
+                                  data-sale-form-line={i}
+                                  data-sale-form-field="qty"
+                                  className="!min-h-10 w-16 px-2 py-1.5 text-center text-sm font-semibold tabular-nums [-moz-appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                  value={l.qty}
+                                  onFocus={() => setSelectedLineIndex(i)}
+                                  onKeyDown={(e) => handleSaleLineInputKeyDown(e, i, "qty")}
+                                  onChange={(e) => changeLineQty(i, l, Number(e.target.value))}
+                                />
+                                {qtyStepButton(i, l, 1)}
+                              </div>
                             </td>
                             <td
                               className="px-3 py-3 text-right"
@@ -2780,7 +2807,7 @@ export function NewSalePage() {
                     type="button"
                     onClick={() => setCustomerCatalogModal({ kind: "new" })}
                     title="Crear cliente nuevo (F6)"
-                    className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-semibold text-pf-text-secondary transition hover:bg-pf-surface hover:text-pf-text"
+                    className="inline-flex min-h-9 items-center gap-1 rounded-md px-2 text-xs font-semibold text-pf-text-secondary transition hover:bg-pf-surface hover:text-pf-text"
                   >
                     <UserPlus className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
                     <span>Nuevo</span>
@@ -2790,15 +2817,12 @@ export function NewSalePage() {
                       type="button"
                       onClick={startEditCustomerFlow}
                       title="Editar datos del cliente seleccionado"
-                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-semibold text-pf-text-secondary transition hover:bg-pf-surface hover:text-pf-text"
+                      className="inline-flex min-h-9 items-center gap-1 rounded-md px-2 text-xs font-semibold text-pf-text-secondary transition hover:bg-pf-surface hover:text-pf-text"
                     >
                       <Pencil className="h-3 w-3" strokeWidth={2} aria-hidden />
                       <span>Editar</span>
                     </button>
                   ) : null}
-                  <kbd className="rounded border border-pf-border bg-pf-surface px-1.5 py-0.5 font-sans text-[11px] font-semibold text-pf-text-tertiary">
-                    F2
-                  </kbd>
                 </div>
               </div>
               <button
@@ -2820,7 +2844,12 @@ export function NewSalePage() {
                     </span>
                   ) : null}
                 </span>
-                <span className="shrink-0 text-xs font-semibold text-pf-primary-hover">Cambiar</span>
+                <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-pf-primary-hover">
+                  Cambiar
+                  <kbd className="rounded border border-pf-border bg-pf-surface-elevated px-1.5 py-0.5 font-sans text-[11px] font-semibold text-pf-text-tertiary">
+                    F2
+                  </kbd>
+                </span>
               </button>
             </div>
 
@@ -3290,6 +3319,29 @@ export function NewSalePage() {
               </p>
             ) : null}
           </aside>
+        </div>
+        {/* Teclas de uso diario a la vista (solo con teclado: en pantallas táctiles se ocultan). */}
+        <div
+          aria-label="Atajos de teclado"
+          className="mt-4 hidden flex-wrap items-center gap-x-5 gap-y-1.5 rounded-xl border border-pf-border bg-pf-surface-muted px-4 py-2.5 text-xs font-medium text-pf-text-secondary lg:flex"
+        >
+          {(
+            [
+              ["F2", "Cliente"],
+              ["F4", "Catálogo"],
+              ["F5", isEditMode ? "Guardar cambios" : "Cobrar sin imprimir"],
+              ["F8", "Cobrar e imprimir"],
+              ["F10", "Quitar línea"],
+              ["F11", "Vaciar"],
+            ] as const
+          ).map(([key, label]) => (
+            <span key={key} className="inline-flex items-center gap-1.5">
+              <kbd className="rounded border border-pf-border bg-pf-surface-elevated px-1.5 py-0.5 font-sans text-xs font-bold text-pf-text">
+                {key}
+              </kbd>
+              {label}
+            </span>
+          ))}
         </div>
         <Modal
           open={customerSearchOpen}
