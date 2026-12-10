@@ -7,6 +7,7 @@
  */
 export const AUTHORIZATION_MANIFEST: Record<string, string> = {
   "GET /health": "public",
+  "POST /diag": "public",
   "GET /uploads/logos/:file": "public",
   "POST /admin/bootstrap-org": "public",
   "POST /admin/subscriptions": "public",

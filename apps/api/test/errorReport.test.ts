@@ -1,7 +1,29 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { buildSentryEnvelope, parseSentryDsn, reportError } from "../src/lib/errorReport.js";
+import { buildSentryEnvelope, parseSentryDsn, reportError, sentryTunnelTarget } from "../src/lib/errorReport.js";
 
 const DSN = "https://abc123@o42.ingest.us.sentry.io/7788";
+
+describe("túnel de errores de la web", () => {
+  const envelopeFor = (dsn: string) => `${JSON.stringify({ event_id: "1", dsn })}\n{"type":"event"}\n{}`;
+
+  it("reenvía a otro proyecto de la misma organización de Sentry", () => {
+    expect(sentryTunnelTarget(envelopeFor("https://webkey@o42.ingest.us.sentry.io/9911"), DSN)).toBe(
+      "https://o42.ingest.us.sentry.io/api/9911/envelope/",
+    );
+  });
+
+  it("no reenvía a otra organización ni a otro sitio", () => {
+    expect(sentryTunnelTarget(envelopeFor("https://k@o99.ingest.us.sentry.io/1"), DSN)).toBeNull();
+    expect(sentryTunnelTarget(envelopeFor("https://k@evil.example.com/1"), DSN)).toBeNull();
+    expect(sentryTunnelTarget(envelopeFor("https://k@o42.ingest.us.sentry.io/1/../../x"), DSN)).toBeNull();
+  });
+
+  it("sin SENTRY_DSN en la API, o con un cuerpo que no es un envelope, no reenvía", () => {
+    expect(sentryTunnelTarget(envelopeFor("https://webkey@o42.ingest.us.sentry.io/9911"), undefined)).toBeNull();
+    expect(sentryTunnelTarget("hola", DSN)).toBeNull();
+    expect(sentryTunnelTarget("", DSN)).toBeNull();
+  });
+});
 
 describe("envío de errores a Sentry", () => {
   afterEach(() => {

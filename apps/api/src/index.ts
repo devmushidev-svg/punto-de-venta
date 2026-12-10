@@ -17,7 +17,7 @@ import { cors } from "hono/cors";
 import { createMiddleware } from "hono/factory";
 import { prisma } from "./lib/prisma.js";
 import { checkSchema } from "./lib/schemaCheck.js";
-import { reportError } from "./lib/errorReport.js";
+import { reportError, sentryTunnelTarget, SENTRY_TUNNEL_MAX_BYTES } from "./lib/errorReport.js";
 import { signToken, verifyToken, verifyPassword, hashPassword, normalizeUsername, passwordFingerprint, verifyPasswordResetToken, signTrustedDevice, verifyTrustedDevice } from "./lib/auth.js";
 import { mailEnabled } from "./lib/mail.js";
 import { sendRecoveryEmail } from "./lib/accessRecovery.js";
@@ -307,6 +307,30 @@ app.onError(async (err, c) => {
 // "schema" dice si la base tiene todas las columnas que este código espera (ver lib/schemaCheck.ts).
 // Se informa sin cambiar el código HTTP: una columna faltante rompe pantallas puntuales, no todo el servicio.
 // Solo se publica cuántas faltan; los nombres quedan en el log del servidor.
+/**
+ * Túnel de Sentry para los errores de la web (ver sentryTunnelTarget). La ruta no dice
+ * "sentry" a propósito: los bloqueadores de anuncios frenan las direcciones con esa palabra.
+ */
+app.post("/diag", async (c) => {
+  const declared = Number(c.req.header("content-length") ?? 0);
+  if (declared > SENTRY_TUNNEL_MAX_BYTES) return c.body(null, 413);
+  const envelope = await c.req.text();
+  if (envelope.length > SENTRY_TUNNEL_MAX_BYTES) return c.body(null, 413);
+  const target = sentryTunnelTarget(envelope, process.env.SENTRY_DSN);
+  if (!target) return c.body(null, 400);
+  try {
+    const res = await fetch(target, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-sentry-envelope" },
+      body: envelope,
+      signal: AbortSignal.timeout(3000),
+    });
+    return c.body(null, res.ok ? 200 : 502);
+  } catch {
+    return c.body(null, 502);
+  }
+});
+
 app.get("/health", async (c) => {
   try {
     await prisma.$queryRaw`SELECT 1`;
