@@ -73,6 +73,8 @@ type Props = {
   onSaved?: (product: Product) => void;
   /** Se llama tras PATCH exitoso (p. ej. refrescar líneas de venta). */
   onUpdated?: (product: Product) => void;
+  /** Al crear: datos ya escritos (p. ej. lo buscado en "Buscar producto"). */
+  initialValues?: { sku?: string; name?: string };
 };
 
 function productFromApiToForm(p: Product) {
@@ -121,7 +123,7 @@ function fieldsetClass(title: string) {
   );
 }
 
-export function NewProductModal({ open, onClose, existingProductId = null, onSaved, onUpdated }: Props) {
+export function NewProductModal({ open, onClose, existingProductId = null, onSaved, onUpdated, initialValues }: Props) {
   const { token } = useAuth();
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [formTab, setFormTab] = useState<FormTab>("product");
@@ -161,7 +163,7 @@ export function NewProductModal({ open, onClose, existingProductId = null, onSav
   useEffect(() => {
     if (!open || !token) return;
     if (!existingProductId) {
-      setForm(emptyForm);
+      setForm({ ...emptyForm, ...initialValues });
       setKitRows([]);
       setKitPickSearch("");
       setKitPickHits([]);
@@ -192,6 +194,9 @@ export function NewProductModal({ open, onClose, existingProductId = null, onSav
     return () => {
       cancelled = true;
     };
+    // initialValues queda fuera a propósito: solo se usa al abrir; si cambiara con cada render del padre,
+    // el formulario se borraría mientras se escribe.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, existingProductId, token]);
 
   useEffect(() => {

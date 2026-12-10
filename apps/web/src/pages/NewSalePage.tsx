@@ -83,10 +83,30 @@ type Line = {
 };
 
 type CatalogModalState =
-  { kind: "closed" } | { kind: "new" } | { kind: "edit"; productId: string };
+  | { kind: "closed" }
+  | { kind: "new"; prefill?: { sku?: string; name?: string } }
+  | { kind: "edit"; productId: string };
 
 type CustomerCatalogModal =
-  { kind: "closed" } | { kind: "new" } | { kind: "edit" };
+  | { kind: "closed" }
+  | { kind: "new"; prefill?: { name?: string; phone?: string; taxId?: string } }
+  | { kind: "edit" };
+
+/** Lo escrito en "Buscar cliente" pasa al formulario nuevo: números largos = RTN, cortos = teléfono, texto = nombre. */
+function customerPrefillFromSearch(q: string): { name?: string; phone?: string; taxId?: string } {
+  const t = q.trim();
+  if (!t) return {};
+  const digits = t.replace(/[\s-]/g, "");
+  if (/^\d+$/.test(digits)) return digits.length >= 13 ? { taxId: digits } : { phone: t };
+  return { name: t };
+}
+
+/** Lo escrito en "Buscar producto" pasa al formulario nuevo: una sola palabra con números = código, lo demás = nombre. */
+function productPrefillFromSearch(q: string): { sku?: string; name?: string } {
+  const t = q.trim();
+  if (!t) return {};
+  return !/\s/.test(t) && /\d/.test(t) ? { sku: t } : { name: t };
+}
 
 const SALE_LINE_FIELDS = ["qty", "price", "disc"] as const;
 type SaleLineField = (typeof SALE_LINE_FIELDS)[number];
@@ -798,6 +818,20 @@ export function NewSalePage() {
     },
     [],
   );
+
+  /** Desde "Buscar cliente": cierra el buscador y abre el formulario nuevo con lo escrito. */
+  function openNewCustomerFromSearch() {
+    const prefill = customerPrefillFromSearch(customerSearchQ);
+    setCustomerSearchOpen(false);
+    setCustomerCatalogModal({ kind: "new", prefill: Object.keys(prefill).length ? prefill : undefined });
+  }
+
+  /** Desde "Buscar producto": igual, con lo escrito como código o nombre. */
+  function openNewProductFromSearch() {
+    const prefill = productPrefillFromSearch(productSearchQ);
+    setProductSearchOpen(false);
+    setCatalogModal({ kind: "new", prefill: Object.keys(prefill).length ? prefill : undefined });
+  }
 
   const refreshLinesWithProduct = useCallback((p: Product) => {
     rememberProduct(p);
@@ -3374,9 +3408,31 @@ export function NewSalePage() {
                 applyCustomer(filteredPickCustomers[customerPickHighlight]!);
                 setCustomerSearchOpen(false);
                 window.setTimeout(() => getQuickAddInput()?.focus({ preventScroll: true }), 40);
+                return;
+              }
+              // Sin resultados, Enter crea el cliente con lo escrito; F6 lo crea siempre.
+              if ((e.key === "Enter" && n === 0 && customerSearchQ.trim()) || e.key === "F6") {
+                e.preventDefault();
+                e.stopPropagation();
+                openNewCustomerFromSearch();
               }
             }}
           >
+            <div className="mb-3 flex justify-end">
+              <Button
+                type="button"
+                variant="secondary"
+                className="!min-h-10 gap-1.5 text-sm"
+                onClick={openNewCustomerFromSearch}
+                title="Crear un cliente nuevo (F6)"
+              >
+                <UserPlus className="h-4 w-4" strokeWidth={2} aria-hidden />
+                Nuevo cliente
+                <kbd className="rounded border border-pf-border bg-pf-surface px-1.5 py-0.5 font-sans text-[11px] font-semibold text-pf-text-tertiary">
+                  F6
+                </kbd>
+              </Button>
+            </div>
             <Field label="Código, nombre, teléfono o RTN">
               <Input
                 ref={customerSearchInputRef}
@@ -3387,7 +3443,7 @@ export function NewSalePage() {
                 autoFocus
               />
             </Field>
-            <ul className="mt-3 max-h-[min(400px,55vh)] divide-y divide-pf-border/70 overflow-y-auto rounded-lg border border-pf-border">
+            <ul className={`mt-3 max-h-[min(400px,55vh)] divide-y divide-pf-border/70 overflow-y-auto rounded-lg border border-pf-border ${filteredPickCustomers.length === 0 ? "hidden" : ""}`}>
               {filteredPickCustomers.map((c, idx) => (
                 <li key={c.id}>
                   <button
@@ -3420,9 +3476,18 @@ export function NewSalePage() {
               ))}
             </ul>
             {filteredPickCustomers.length === 0 ? (
-              <p className="mt-3 text-center text-sm text-pf-muted">
-                Sin resultados
-              </p>
+              <div className="mt-3 flex flex-col items-center gap-2 rounded-lg border border-dashed border-pf-border px-4 py-5 text-center">
+                <p className="text-sm text-pf-text-secondary">
+                  {customerSearchQ.trim() ? `No hay clientes con «${customerSearchQ.trim()}».` : "Todavía no hay clientes guardados."}
+                </p>
+                <Button type="button" onClick={openNewCustomerFromSearch} className="!min-h-10 gap-1.5 text-sm">
+                  <UserPlus className="h-4 w-4" strokeWidth={2} aria-hidden />
+                  {customerSearchQ.trim() ? `Crear cliente «${customerSearchQ.trim()}»` : "Crear cliente"}
+                </Button>
+                {customerSearchQ.trim() ? (
+                  <p className="text-xs text-pf-text-tertiary">o presione Enter</p>
+                ) : null}
+              </div>
             ) : null}
             <p className="mt-2.5 text-xs font-medium text-pf-text-tertiary">
               Teclado: <kbd className="rounded border border-pf-control-border bg-pf-surface px-1.5 py-0.5 font-sans">↓</kbd>{" "}
@@ -3481,7 +3546,7 @@ export function NewSalePage() {
           }
           initialValues={
             customerCatalogModal.kind === "new"
-              ? customerCreateInitialValues
+              ? customerCatalogModal.prefill ?? customerCreateInitialValues
               : undefined
           }
           onClose={() => setCustomerCatalogModal({ kind: "closed" })}
@@ -3504,6 +3569,21 @@ export function NewSalePage() {
           <div
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing) return;
+              // F3 crea el producto siempre; sin resultados, Enter lo crea con lo escrito.
+              const canCreateHere =
+                canEditProducts &&
+                (e.key === "F3" ||
+                  (e.key === "Enter" &&
+                    !productSearchLoading &&
+                    productSearchRows.length === 0 &&
+                    productSearchQ.trim() !== "" &&
+                    (e.target as HTMLElement)?.tagName === "INPUT"));
+              if (canCreateHere) {
+                e.preventDefault();
+                e.stopPropagation();
+                openNewProductFromSearch();
+                return;
+              }
               if (productSearchLoading || productSearchRows.length === 0) return;
               if ((e.target as HTMLElement)?.tagName === "SELECT") return;
               const n = productSearchRows.length;
@@ -3574,6 +3654,21 @@ export function NewSalePage() {
               >
                 Limpiar búsqueda
               </button>
+              {canEditProducts ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="!min-h-10 gap-1.5 text-sm"
+                  onClick={openNewProductFromSearch}
+                  title="Crear un producto nuevo (F3)"
+                >
+                  <Plus className="h-4 w-4" strokeWidth={2} aria-hidden />
+                  Nuevo producto
+                  <kbd className="rounded border border-pf-border bg-pf-surface px-1.5 py-0.5 font-sans text-[11px] font-semibold text-pf-text-tertiary">
+                    F3
+                  </kbd>
+                </Button>
+              ) : null}
             </div>
           </div>
 
@@ -3614,8 +3709,22 @@ export function NewSalePage() {
                       colSpan={posBehavior.showStockWhileSelling ? 9 : 8}
                       className="px-4 py-12 text-center text-pf-muted"
                     >
-                      No hay productos para mostrar. Ajuste filtros o la
-                      búsqueda.
+                      <div className="flex flex-col items-center gap-2">
+                        <span>
+                          {productSearchQ.trim()
+                            ? `No hay productos con «${productSearchQ.trim()}».`
+                            : "No hay productos para mostrar. Ajuste filtros o la búsqueda."}
+                        </span>
+                        {canEditProducts && productSearchQ.trim() ? (
+                          <>
+                            <Button type="button" onClick={openNewProductFromSearch} className="!min-h-10 gap-1.5 text-sm">
+                              <Plus className="h-4 w-4" strokeWidth={2} aria-hidden />
+                              Crear producto «{productSearchQ.trim()}»
+                            </Button>
+                            <span className="text-xs text-pf-text-tertiary">o presione Enter</span>
+                          </>
+                        ) : null}
+                      </div>
                     </td>
                   </tr>
                 ) : (
@@ -3789,6 +3898,7 @@ export function NewSalePage() {
           existingProductId={
             catalogModal.kind === "edit" ? catalogModal.productId : null
           }
+          initialValues={catalogModal.kind === "new" ? catalogModal.prefill : undefined}
           onClose={() => setCatalogModal({ kind: "closed" })}
           onSaved={(p) => void addProductById(p.id)}
           onUpdated={refreshLinesWithProduct}
