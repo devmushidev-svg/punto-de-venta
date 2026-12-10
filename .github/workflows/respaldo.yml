@@ -8,7 +8,9 @@ name: Respaldo diario de la base
 # Cómo restaurar: docs/RESPALDO.md.
 #
 # Secretos necesarios (Settings → Secrets and variables → Actions):
-#   BACKUP_DATABASE_URL  cadena "Session pooler" de Supabase (puerto 5432), con la contraseña.
+#   BACKUP_DATABASE_URL  la dirección de la base, o el bloque completo «.env.local» que da Vercel
+#                        (Storage → la base de Supabase → Show secret → Copy Snippet): de ahí se
+#                        toma POSTGRES_URL y se pasa sola al puerto de sesión (5432).
 #   BACKUP_PASSPHRASE    contraseña larga para cifrar; guárdela fuera de GitHub.
 
 on:
@@ -50,26 +52,42 @@ jobs:
             exit 1
           fi
 
-      - name: Copiar la base de producción
+      # Acepta la dirección sola o el bloque .env.local de Vercel. pg_dump necesita el pooler de
+      # Supabase en modo sesión (5432): el 6543 no sirve y la conexión «db.» directa es solo IPv6.
+      - name: Preparar la conexión
         env:
-          DB: ${{ secrets.BACKUP_DATABASE_URL }}
+          RAW: ${{ secrets.BACKUP_DATABASE_URL }}
         run: |
-          $PG pg_dump "$DB" --schema=public --format=custom --no-owner --no-privileges --file=respaldo.dump
+          set -euo pipefail
+          pick() { printf '%s\n' "$RAW" | sed -nE "s/^[[:space:]]*(export[[:space:]]+)?$1=[\"']?([^\"'[:space:]]+)[\"']?.*/\2/p" | head -1; }
+          url=""
+          for name in POSTGRES_URL POSTGRES_PRISMA_URL POSTGRES_URL_NON_POOLING DATABASE_URL; do
+            candidate="$(pick "$name")"
+            if [ -n "$candidate" ] && printf '%s' "$candidate" | grep -q 'pooler\.supabase\.com'; then url="$candidate"; break; fi
+          done
+          if [ -z "$url" ]; then url="$(printf '%s' "$RAW" | grep -oE 'postgres(ql)?://[^"'"'"'[:space:]]+' | head -1 || true)"; fi
+          if [ -z "$url" ]; then echo "::error::BACKUP_DATABASE_URL no trae ninguna dirección postgres://"; exit 1; fi
+          url="$(printf '%s' "$url" | sed -E 's#:6543/#:5432/#; s#\?.*$##')?sslmode=require"
+          echo "::add-mask::$url"
+          echo "DB_URL=$url" >> "$GITHUB_ENV"
+          printf '%s' "$url" | grep -q 'pooler\.supabase\.com' || echo "::warning::La dirección no es del pooler de Supabase; si falla, use POSTGRES_URL."
+
+      - name: Copiar la base de producción
+        run: |
+          $PG pg_dump "$DB_URL" --schema=public --format=custom --no-owner --no-privileges --file=respaldo.dump
           ls -lh respaldo.dump
 
       - name: Restaurar en una base temporal
         run: $PG pg_restore --no-owner --no-privileges --exit-on-error --dbname="$RESTORED" respaldo.dump
 
       - name: Comprobar que el respaldo tiene las mismas filas que producción
-        env:
-          DB: ${{ secrets.BACKUP_DATABASE_URL }}
         run: |
           set -euo pipefail
           tables=$($PG psql "$RESTORED" -Atc "select tablename from pg_tables where schemaname='public' order by 1")
           [ -n "$tables" ] || { echo "::error::La base restaurada no tiene tablas."; exit 1; }
           diff=0; total=0
           for t in $tables; do
-            a=$($PG psql "$DB" -Atc "select count(*) from public.\"$t\"")
+            a=$($PG psql "$DB_URL" -Atc "select count(*) from public.\"$t\"")
             b=$($PG psql "$RESTORED" -Atc "select count(*) from public.\"$t\"")
             total=$((total + b))
             if [ "$a" != "$b" ]; then

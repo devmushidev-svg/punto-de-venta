@@ -30,8 +30,11 @@ import type { Product, Supplier } from "../types";
 
 const NP_SAVE_SELECTOR = "#new-product-modal-save";
 /** Control compacto en escritorio para que toda la pestaña Producto quepa sin scroll. */
-const COMPACT_CTRL = "md:!min-h-[36px] md:!py-1.5 md:text-sm";
-const COMPACT_TABLE_CTRL = "!min-h-[34px] !py-1 text-right text-sm tabular-nums";
+const COMPACT_CTRL = "md:!min-h-[36px] md:!py-1.5 md:!px-2.5 md:text-sm";
+/** Input numérico sin flechas del navegador para alineación exacta a la derecha. */
+const NO_SPIN =
+  "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
+const COMPACT_NUM_CTRL = `!min-h-[34px] !py-1 !px-2.5 text-right text-sm tabular-nums ${NO_SPIN}`;
 
 const PRODUCT_TYPES = ["PRODUCTO", "SERVICIO", "INSUMO", "KIT"] as const;
 
@@ -49,14 +52,13 @@ const COMMON_UNITS = [
   "SERVICIO",
 ] as const;
 
-const PRICE_LIST_ROWS = [
-  { key: "price" as const, label: "Lista 1", hint: "Principal", required: true },
-  { key: "price2" as const, label: "Lista 2", hint: "Opcional", required: false },
-  { key: "price3" as const, label: "Lista 3", hint: "Opcional", required: false },
-  { key: "price4" as const, label: "Lista 4", hint: "Opcional", required: false },
+const SECONDARY_PRICE_LISTS = [
+  { key: "price2" as const, label: "Lista 2", hint: "Mayoreo / alt." },
+  { key: "price3" as const, label: "Lista 3", hint: "Opcional" },
+  { key: "price4" as const, label: "Lista 4", hint: "Opcional" },
 ] as const;
 
-type PriceFieldKey = (typeof PRICE_LIST_ROWS)[number]["key"];
+type PriceFieldKey = "price" | "price2" | "price3" | "price4";
 type FormTab = "product" | "volume" | "kit" | "config";
 type KitRow = { componentId: string; sku: string; name: string; qty: string };
 type VolumeTierRow = { minQty: string; price: string };
@@ -463,6 +465,18 @@ export function NewProductModal({
     () => taxBreakdownFromGrossPrice(price1Num, taxNum),
     [price1Num, taxNum]
   );
+  const price1Margin = useMemo(
+    () => marginPercentFromCostAndPrice(costNum, price1Num),
+    [costNum, price1Num]
+  );
+  const price1Profit = useMemo(
+    () => profitFromCostAndPrice(costNum, price1Num),
+    [costNum, price1Num]
+  );
+  const price1MarginDisplay =
+    "price" in marginDrafts
+      ? (marginDrafts.price ?? "")
+      : formatCompactDecimal(price1Margin, 2);
 
   const price1BelowCost =
     costNum !== null && costNum > 0 && price1Num !== null && price1Num < costNum;
@@ -864,7 +878,7 @@ export function NewProductModal({
       <nav
         role="tablist"
         aria-label="Secciones del producto"
-        className="mb-3 flex flex-wrap gap-1 border-b border-pf-border-soft"
+        className="mb-2.5 flex flex-wrap gap-1 border-b border-pf-border-soft"
       >
         {tabBtn("product", "Producto")}
         {tabBtn("volume", "Precios por volumen", form.volumeTiers.length)}
@@ -879,9 +893,9 @@ export function NewProductModal({
       {!loadingProduct && formTab === "product" ? (
         <div className="grid gap-3 lg:grid-cols-12">
           {/* COLUMNA PRINCIPAL (IZQUIERDA): Identificación, Precios y Existencia */}
-          <div className="space-y-3 lg:col-span-8">
+          <div className="min-w-0 space-y-2.5 lg:col-span-8">
             {/* 1. IDENTIFICACIÓN */}
-            <section className="rounded-xl border border-pf-border bg-pf-surface-elevated p-3 sm:p-3.5">
+            <section className="rounded-xl border border-pf-border bg-pf-surface-elevated px-3 py-2.5">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h3 className="text-sm font-semibold text-pf-text">Identificación</h3>
                 {typeHint ? (
@@ -889,8 +903,8 @@ export function NewProductModal({
                 ) : null}
               </div>
 
-              <div className="mt-2.5 grid gap-2.5 sm:grid-cols-12">
-                <Field label="Código (SKU) *" className="sm:col-span-3">
+              <div className="mt-1.5 grid gap-2 sm:grid-cols-12">
+                <Field compact label="Código (SKU) *" className="sm:col-span-3">
                   <Input
                     id="np-f-sku"
                     className={COMPACT_CTRL}
@@ -902,7 +916,7 @@ export function NewProductModal({
                     }
                   />
                 </Field>
-                <Field label="Código de barras" className="sm:col-span-3">
+                <Field compact label="Código de barras" className="sm:col-span-3">
                   <Input
                     id="np-f-barcode"
                     className={COMPACT_CTRL}
@@ -914,7 +928,7 @@ export function NewProductModal({
                     }
                   />
                 </Field>
-                <Field label="Código rápido" className="sm:col-span-3">
+                <Field compact label="Código rápido" className="sm:col-span-3">
                   <Input
                     id="np-f-quickCode"
                     className={COMPACT_CTRL}
@@ -926,7 +940,7 @@ export function NewProductModal({
                     }
                   />
                 </Field>
-                <Field label="Tipo" className="sm:col-span-3">
+                <Field compact label="Tipo" className="sm:col-span-3">
                   <Select
                     id="np-f-productType"
                     className={COMPACT_CTRL}
@@ -958,7 +972,7 @@ export function NewProductModal({
                   </Select>
                 </Field>
 
-                <Field label="Nombre del producto / servicio *" className="sm:col-span-12">
+                <Field compact label="Nombre del producto / servicio *" className="sm:col-span-12">
                   <Input
                     id="np-f-name"
                     className={COMPACT_CTRL}
@@ -973,108 +987,220 @@ export function NewProductModal({
               </div>
             </section>
 
-            {/* 2. PRECIOS Y UTILIDAD (4 LISTAS INTEGRADAS COMO EN SMART POS) */}
-            <section className="rounded-xl border border-pf-border bg-pf-surface-elevated p-3 sm:p-3.5">
-              <div className="flex flex-wrap items-end justify-between gap-2.5 border-b border-pf-border-soft pb-2.5 sm:flex-nowrap">
+            {/* 2. PRECIO FINAL Y MARGEN (Diseño propio MultiPOS: precio principal protagonista + listas secundarias en tarjetas) */}
+            <section className="rounded-xl border border-pf-border bg-pf-surface-elevated px-3.5 py-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 className="text-sm font-semibold text-pf-text">Precio de venta y margen</h3>
+                <p className="text-xs text-pf-text-tertiary">
+                  Todos los precios de venta ya incluyen ISV.
+                </p>
+              </div>
+
+              {/* Fila principal: Costo -> ISV % -> Utilidad % -> Precio final al cliente */}
+              <div className="mt-2.5 grid grid-cols-2 gap-2.5 sm:grid-cols-12">
+                <Field compact label={`Costo (${sym})`} className="sm:col-span-3">
+                  <Input
+                    id="np-f-cost"
+                    type="number"
+                    step="any"
+                    min={0}
+                    placeholder="0.00"
+                    className={`${COMPACT_NUM_CTRL} font-medium`}
+                    value={form.cost}
+                    onChange={(e) => {
+                      setMarginDrafts({});
+                      setForm((f) => ({ ...f, cost: e.target.value }));
+                    }}
+                    onKeyDown={(e) =>
+                      handleEnterFieldNav(e, productFastOrder, "np-f-cost", NP_SAVE_SELECTOR)
+                    }
+                  />
+                </Field>
+
+                <Field compact label="ISV %" className="sm:col-span-2">
+                  <Input
+                    id="np-f-tax"
+                    type="number"
+                    step="any"
+                    min={0}
+                    max={100}
+                    placeholder="15"
+                    className={`${COMPACT_NUM_CTRL} font-medium`}
+                    value={form.taxPercent}
+                    onChange={(e) => setForm((f) => ({ ...f, taxPercent: e.target.value }))}
+                    onKeyDown={(e) =>
+                      handleEnterFieldNav(e, productFastOrder, "np-f-tax", NP_SAVE_SELECTOR)
+                    }
+                  />
+                </Field>
+
+                <Field compact label="Utilidad %" className="sm:col-span-3">
+                  <Input
+                    id="np-pr-price-margin"
+                    type="number"
+                    step="any"
+                    disabled={!hasPositiveCost}
+                    placeholder={hasPositiveCost ? "Ej. 35" : "Ingrese costo"}
+                    title={
+                      hasPositiveCost
+                        ? "Porcentaje de utilidad sobre el costo (calcula el precio final)"
+                        : "Ingrese el costo para calcular por utilidad %"
+                    }
+                    className={`${COMPACT_NUM_CTRL} ${
+                      price1BelowCost
+                        ? "font-semibold text-pf-danger"
+                        : hasPositiveCost && price1Num !== null
+                          ? "font-semibold text-pf-success"
+                          : ""
+                    }`}
+                    value={hasPositiveCost ? price1MarginDisplay : ""}
+                    onChange={(e) => handleMarginChange("price", e.target.value)}
+                    onBlur={() =>
+                      setMarginDrafts((d) => {
+                        if (!("price" in d)) return d;
+                        const copy = { ...d };
+                        delete copy.price;
+                        return copy;
+                      })
+                    }
+                    onKeyDown={(e) =>
+                      handleEnterFieldNav(
+                        e,
+                        productFastOrder,
+                        "np-pr-price-margin",
+                        NP_SAVE_SELECTOR
+                      )
+                    }
+                  />
+                </Field>
+
+                <Field compact label={`Precio final (${sym}) *`} className="sm:col-span-4">
+                  <Input
+                    id="np-pr-price"
+                    type="number"
+                    step="any"
+                    min={0}
+                    placeholder="0.00"
+                    className={`${COMPACT_NUM_CTRL} !border-pf-primary/55 !bg-pf-primary-soft/20 !text-base font-bold text-pf-text`}
+                    value={form.price}
+                    onChange={(e) => handlePriceChange("price", e.target.value)}
+                    onKeyDown={(e) =>
+                      handleEnterFieldNav(e, productFastOrder, "np-pr-price", NP_SAVE_SELECTOR)
+                    }
+                  />
+                </Field>
+              </div>
+
+              {/* Resumen inequívoco del precio que se cobra en caja */}
+              <div
+                className={`mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 ${
+                  price1BelowCost
+                    ? "border-pf-danger/35 bg-pf-danger-soft/55"
+                    : "border-pf-border-soft bg-pf-surface-soft/75"
+                }`}
+              >
                 <div className="min-w-0">
-                  <h3 className="text-sm font-semibold text-pf-text">Precios y utilidad</h3>
-                  <p className="text-xs text-pf-text-tertiary">
-                    Precios con ISV incluido · edite utilidad % o precio.
-                  </p>
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <span className="text-xs font-medium text-pf-text-secondary">
+                      Precio final al público:
+                    </span>
+                    <span className="text-base font-bold tabular-nums text-pf-text">
+                      {price1Num !== null ? formatMoney(sym, price1Num) : `${sym} 0.00`}
+                    </span>
+                    <span className="text-xs text-pf-text-tertiary tabular-nums">
+                      {price1Breakdown
+                        ? taxNum && taxNum > 0
+                          ? `(ISV ${taxNum}% incluido · Base ${formatMoney(sym, price1Breakdown.netBase)} + ISV ${formatMoney(sym, price1Breakdown.taxAmount)})`
+                          : "(Exento de ISV)"
+                        : "(Lista 1 · precio por defecto en caja)"}
+                    </span>
+                  </div>
                 </div>
 
-                <div className="flex shrink-0 items-end gap-2">
-                  <Field label={`Costo (${sym})`} className="w-28 sm:w-32">
-                    <Input
-                      id="np-f-cost"
-                      type="number"
-                      step="any"
-                      min={0}
-                      placeholder="0.00"
-                      className={`${COMPACT_TABLE_CTRL} font-medium`}
-                      value={form.cost}
-                      onChange={(e) => {
-                        setMarginDrafts({});
-                        setForm((f) => ({ ...f, cost: e.target.value }));
-                      }}
-                      onKeyDown={(e) =>
-                        handleEnterFieldNav(e, productFastOrder, "np-f-cost", NP_SAVE_SELECTOR)
-                      }
-                    />
-                  </Field>
-                  <Field label="ISV %" className="w-20 sm:w-24">
-                    <Input
-                      id="np-f-tax"
-                      type="number"
-                      step="any"
-                      min={0}
-                      max={100}
-                      placeholder="15"
-                      className={`${COMPACT_TABLE_CTRL} font-medium`}
-                      value={form.taxPercent}
-                      onChange={(e) => setForm((f) => ({ ...f, taxPercent: e.target.value }))}
-                      onKeyDown={(e) =>
-                        handleEnterFieldNav(e, productFastOrder, "np-f-tax", NP_SAVE_SELECTOR)
-                      }
-                    />
-                  </Field>
+                <div className="shrink-0 text-right tabular-nums">
+                  {price1BelowCost ? (
+                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-pf-danger">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
+                      Pérdida {formatMoney(sym, price1Profit ?? 0)}
+                    </span>
+                  ) : price1Profit !== null ? (
+                    <span
+                      className={`text-xs font-semibold ${
+                        price1Profit > 0 ? "text-pf-success" : "text-pf-muted"
+                      }`}
+                    >
+                      Ganancia: {price1Profit > 0 ? "+" : ""}
+                      {formatMoney(sym, price1Profit)}
+                      {price1Margin !== null ? ` (${formatCompactDecimal(price1Margin, 1)}%)` : ""}
+                    </span>
+                  ) : (
+                    <span className="text-xs text-pf-muted">Sin ganancia calculada</span>
+                  )}
                 </div>
               </div>
 
-              <div className="mt-2 overflow-x-auto">
-                <table className="w-full min-w-[460px] border-collapse text-sm">
-                  <thead>
-                    <tr className="border-b border-pf-border-soft text-left text-xs font-semibold text-pf-text-tertiary">
-                      <th className="py-1 pr-2">Lista de precio</th>
-                      <th className="w-28 px-2 py-1 text-right">Utilidad %</th>
-                      <th className="w-36 px-2 py-1 text-right">Precio venta ({sym})</th>
-                      <th className="w-28 pl-2 py-1 text-right">Ganancia</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-pf-border-soft/70">
-                    {PRICE_LIST_ROWS.map(({ key, label, hint, required }) => {
-                      const rowPrice = parseNumericInput(form[key]);
-                      const computedMargin = marginPercentFromCostAndPrice(costNum, rowPrice);
-                      const marginDisplay =
-                        key in marginDrafts
-                          ? (marginDrafts[key] ?? "")
-                          : formatCompactDecimal(computedMargin, 2);
-                      const profit = profitFromCostAndPrice(costNum, rowPrice);
-                      const navOrder = key === "price" ? productFastOrder : secondaryPricesOrder;
-                      const isLoss = profit !== null && profit < 0;
+              {/* Listas secundarias en 3 tarjetas horizontales (Lista 2, 3 y 4) */}
+              <div className="mt-2.5 border-t border-pf-border-soft pt-2.5">
+                <div className="mb-1.5 flex items-baseline justify-between gap-2">
+                  <span className="text-xs font-semibold text-pf-text-secondary">
+                    Otras listas de precio (opcional)
+                  </span>
+                  <span className="text-[11px] text-pf-text-tertiary">
+                    Escriba % utilidad o precio final para mayoreo / clientes especiales
+                  </span>
+                </div>
 
-                      return (
-                        <tr
-                          key={key}
-                          className={required ? "bg-pf-primary-soft/20" : undefined}
-                        >
-                          <td className="py-1.5 pr-2 align-middle">
-                            <div className="flex items-center gap-2">
-                              <span
-                                className={`text-sm ${
-                                  required
-                                    ? "font-semibold text-pf-text"
-                                    : "font-medium text-pf-text-secondary"
-                                }`}
-                              >
-                                {label}
-                              </span>
-                              <span className="text-xs text-pf-text-tertiary">{hint}</span>
-                            </div>
-                          </td>
-                          <td className="px-2 py-1 align-middle">
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {SECONDARY_PRICE_LISTS.map(({ key, label }) => {
+                    const rowPrice = parseNumericInput(form[key]);
+                    const computedMargin = marginPercentFromCostAndPrice(costNum, rowPrice);
+                    const marginDisplay =
+                      key in marginDrafts
+                        ? (marginDrafts[key] ?? "")
+                        : formatCompactDecimal(computedMargin, 1);
+                    const profit = profitFromCostAndPrice(costNum, rowPrice);
+                    const isLoss = profit !== null && profit < 0;
+
+                    return (
+                      <div
+                        key={key}
+                        className="rounded-lg border border-pf-border-soft bg-pf-surface-soft/40 p-2"
+                      >
+                        <div className="flex items-center justify-between gap-1 text-xs">
+                          <span className="font-semibold text-pf-text-secondary">{label}</span>
+                          {profit !== null ? (
+                            <span
+                              className={`font-semibold tabular-nums ${
+                                profit > 0
+                                  ? "text-pf-success"
+                                  : profit < 0
+                                    ? "text-pf-danger"
+                                    : "text-pf-muted"
+                              }`}
+                            >
+                              {profit > 0 ? "+" : ""}
+                              {formatMoney(sym, profit)}
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-pf-muted">Sin definir</span>
+                          )}
+                        </div>
+
+                        <div className="mt-1.5 flex items-center gap-1.5">
+                          <div className="relative w-[64px] shrink-0">
                             <Input
                               id={`np-pr-${key}-margin`}
                               type="number"
                               step="any"
                               disabled={!hasPositiveCost}
-                              placeholder={hasPositiveCost && required ? "0" : "—"}
+                              aria-label={`Utilidad % ${label}`}
                               title={
                                 hasPositiveCost
-                                  ? "Porcentaje de utilidad sobre el costo"
-                                  : "Ingrese el costo para calcular utilidad %"
+                                  ? `Utilidad % para ${label}`
+                                  : "Ingrese el costo para usar %"
                               }
-                              className={`${COMPACT_TABLE_CTRL} ${
+                              placeholder="%"
+                              className={`${COMPACT_NUM_CTRL} !min-h-[32px] !px-2 text-xs ${
                                 isLoss
                                   ? "font-semibold text-pf-danger"
                                   : hasPositiveCost && rowPrice !== null
@@ -1094,78 +1220,45 @@ export function NewProductModal({
                               onKeyDown={(e) =>
                                 handleEnterFieldNav(
                                   e,
-                                  navOrder,
+                                  secondaryPricesOrder,
                                   `np-pr-${key}-margin`,
                                   NP_SAVE_SELECTOR
                                 )
                               }
                             />
-                          </td>
-                          <td className="px-2 py-1 align-middle">
+                          </div>
+                          <div className="min-w-0 flex-1">
                             <Input
                               id={`np-pr-${key}`}
                               type="number"
                               step="any"
                               min={0}
-                              placeholder={required ? "0.00" : "Opcional"}
-                              className={`${COMPACT_TABLE_CTRL} ${
-                                required ? "font-semibold text-pf-text" : "font-medium"
-                              }`}
+                              aria-label={`Precio final ${label}`}
+                              title={`Precio final de venta (${label}, ISV incluido)`}
+                              placeholder={`${sym} 0.00`}
+                              className={`${COMPACT_NUM_CTRL} !min-h-[32px] !px-2 font-medium`}
                               value={form[key]}
                               onChange={(e) => handlePriceChange(key, e.target.value)}
                               onKeyDown={(e) =>
-                                handleEnterFieldNav(e, navOrder, `np-pr-${key}`, NP_SAVE_SELECTOR)
+                                handleEnterFieldNav(
+                                  e,
+                                  secondaryPricesOrder,
+                                  `np-pr-${key}`,
+                                  NP_SAVE_SELECTOR
+                                )
                               }
                             />
-                          </td>
-                          <td className="pl-2 py-1 text-right align-middle tabular-nums">
-                            {profit !== null ? (
-                              <span
-                                className={`text-sm font-semibold ${
-                                  profit > 0
-                                    ? "text-pf-success"
-                                    : profit < 0
-                                      ? "text-pf-danger"
-                                      : "text-pf-muted"
-                                }`}
-                              >
-                                {formatMoney(sym, profit)}
-                              </span>
-                            ) : (
-                              <span className="text-xs text-pf-muted">—</span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              {price1Breakdown || price1BelowCost ? (
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-pf-border-soft pt-2 text-xs">
-                  {price1Breakdown ? (
-                    <span className="text-pf-text-tertiary tabular-nums">
-                      Lista 1:{" "}
-                      {taxNum && taxNum > 0
-                        ? `base gravable ${formatMoney(sym, price1Breakdown.netBase)} + ISV (${taxNum}%) ${formatMoney(sym, price1Breakdown.taxAmount)}`
-                        : `exento de ISV (${formatMoney(sym, price1Breakdown.netBase)})`}
-                    </span>
-                  ) : (
-                    <span />
-                  )}
-                  {price1BelowCost ? (
-                    <span className="inline-flex items-center gap-1 font-medium text-pf-danger">
-                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
-                      Lista 1 por debajo del costo
-                    </span>
-                  ) : null}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-              ) : null}
+              </div>
             </section>
 
             {/* 3. EXISTENCIA EN ALMACÉN */}
-            <section className="rounded-xl border border-pf-border bg-pf-surface-elevated p-3 sm:p-3.5">
+            <section className="rounded-xl border border-pf-border bg-pf-surface-elevated px-3 py-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold text-pf-text">Existencia en almacén</h3>
                 <button
@@ -1178,8 +1271,8 @@ export function NewProductModal({
                 </button>
               </div>
 
-              <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2">
-                <Field label={existingProductId ? "Existencia actual" : "Existencia inicial"}>
+              <div className="mt-1.5 grid gap-2 sm:grid-cols-2">
+                <Field compact label={existingProductId ? "Existencia actual" : "Existencia inicial"}>
                   <Input
                     id="np-f-stock"
                     type="number"
@@ -1207,7 +1300,7 @@ export function NewProductModal({
                   ) : null}
                 </Field>
 
-                <Field label="Existencia mínima">
+                <Field compact label="Existencia mínima">
                   <Input
                     id="np-f-minStock"
                     type="number"
@@ -1224,7 +1317,7 @@ export function NewProductModal({
               </div>
 
               {extraConfigIndicators.length > 0 ? (
-                <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-pf-border-soft pt-2 text-xs text-pf-text-tertiary">
+                <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-pf-border-soft pt-2 text-xs text-pf-text-tertiary">
                   <span>Configuración activa:</span>
                   {extraConfigIndicators.map((tag) => (
                     <span
@@ -1239,69 +1332,14 @@ export function NewProductModal({
             </section>
           </div>
 
-          {/* COLUMNA LATERAL (DERECHA): Imagen y Clasificación */}
-          <div className="space-y-3 lg:col-span-4">
-            {/* 4. IMAGEN */}
-            <section className="rounded-xl border border-pf-border bg-pf-surface-elevated p-3 sm:p-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-pf-text">Imagen</h3>
-                {form.imageUrl.trim() ? (
-                  <button
-                    type="button"
-                    onClick={() => setForm((f) => ({ ...f, imageUrl: "" }))}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-pf-text-tertiary hover:text-pf-danger"
-                  >
-                    <X className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
-                    Quitar
-                  </button>
-                ) : null}
-              </div>
-
-              <div className="mt-2 flex h-24 items-center justify-center overflow-hidden rounded-lg border border-dashed border-pf-border bg-pf-surface-soft/50 p-2">
-                {form.imageUrl.trim() && !imageBroken ? (
-                  <img
-                    src={form.imageUrl.trim()}
-                    alt={form.name || "Vista previa del producto"}
-                    onError={() => setImageBroken(true)}
-                    className="max-h-full max-w-full rounded object-contain"
-                  />
-                ) : (
-                  <div className="flex flex-col items-center gap-1 text-center text-pf-muted">
-                    <ImageIcon className="h-5 w-5 opacity-60" strokeWidth={1.75} aria-hidden />
-                    <span className="text-xs">
-                      {imageBroken ? "No se pudo cargar la imagen" : "Sin imagen"}
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              <div className="mt-2">
-                <Field label="URL de imagen">
-                  <Input
-                    id="np-f-imageUrl"
-                    className={COMPACT_CTRL}
-                    placeholder="https://…"
-                    value={form.imageUrl}
-                    onChange={(e) => setForm((f) => ({ ...f, imageUrl: e.target.value }))}
-                    onKeyDown={(e) =>
-                      handleEnterFieldNav(
-                        e,
-                        ["np-f-imageUrl", "np-f-unit"],
-                        "np-f-imageUrl",
-                        NP_SAVE_SELECTOR
-                      )
-                    }
-                  />
-                </Field>
-              </div>
-            </section>
-
-            {/* 5. CLASIFICACIÓN */}
-            <section className="rounded-xl border border-pf-border bg-pf-surface-elevated p-3 sm:p-3.5">
+          {/* COLUMNA LATERAL (DERECHA): Clasificación primero (uso diario) + Imagen compacta debajo */}
+          <div className="min-w-0 space-y-2.5 lg:col-span-4">
+            {/* 4. CLASIFICACIÓN */}
+            <section className="rounded-xl border border-pf-border bg-pf-surface-elevated px-3.5 py-3">
               <h3 className="text-sm font-semibold text-pf-text">Clasificación</h3>
-              <div className="mt-2.5 space-y-2.5">
-                <div className="grid grid-cols-2 gap-2.5">
-                  <Field label="Unidad de medida">
+              <div className="mt-2 space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <Field compact label="Unidad">
                     <Input
                       id="np-f-unit"
                       className={COMPACT_CTRL}
@@ -1313,7 +1351,7 @@ export function NewProductModal({
                       }
                     />
                   </Field>
-                  <Field label="Ubicación">
+                  <Field compact label="Ubicación">
                     <Input
                       id="np-f-location"
                       className={COMPACT_CTRL}
@@ -1332,7 +1370,7 @@ export function NewProductModal({
                   </Field>
                 </div>
 
-                <Field label="Categoría">
+                <Field compact label="Categoría">
                   <Input
                     id="np-f-category"
                     className={COMPACT_CTRL}
@@ -1346,7 +1384,7 @@ export function NewProductModal({
                   />
                 </Field>
 
-                <Field label="Marca">
+                <Field compact label="Marca">
                   <Input
                     id="np-f-brand"
                     className={COMPACT_CTRL}
@@ -1360,7 +1398,7 @@ export function NewProductModal({
                   />
                 </Field>
 
-                <Field label="Proveedor">
+                <Field compact label="Proveedor">
                   <Select
                     id="np-f-supplier"
                     className={COMPACT_CTRL}
@@ -1378,6 +1416,61 @@ export function NewProductModal({
                     ))}
                   </Select>
                 </Field>
+              </div>
+            </section>
+
+            {/* 5. IMAGEN (compacta horizontal debajo de clasificación) */}
+            <section className="rounded-xl border border-pf-border bg-pf-surface-elevated px-3.5 py-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-pf-text">Imagen</h3>
+                {form.imageUrl.trim() ? (
+                  <button
+                    type="button"
+                    onClick={() => setForm((f) => ({ ...f, imageUrl: "" }))}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-pf-text-tertiary hover:text-pf-danger"
+                  >
+                    <X className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
+                    Quitar
+                  </button>
+                ) : null}
+              </div>
+
+              <div className="mt-2 flex items-center gap-2.5">
+                <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-dashed border-pf-border bg-pf-surface-soft/50 p-1">
+                  {form.imageUrl.trim() && !imageBroken ? (
+                    <img
+                      src={form.imageUrl.trim()}
+                      alt={form.name || "Vista previa"}
+                      onError={() => setImageBroken(true)}
+                      className="max-h-full max-w-full rounded object-contain"
+                    />
+                  ) : (
+                    <ImageIcon className="h-5 w-5 text-pf-muted opacity-60" strokeWidth={1.75} aria-hidden />
+                  )}
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <Field compact label="URL de imagen">
+                    <Input
+                      id="np-f-imageUrl"
+                      className={COMPACT_CTRL}
+                      placeholder="https://…"
+                      value={form.imageUrl}
+                      onChange={(e) => setForm((f) => ({ ...f, imageUrl: e.target.value }))}
+                      onKeyDown={(e) =>
+                        handleEnterFieldNav(
+                          e,
+                          ["np-f-imageUrl", "np-f-unit"],
+                          "np-f-imageUrl",
+                          NP_SAVE_SELECTOR
+                        )
+                      }
+                    />
+                  </Field>
+                  {imageBroken ? (
+                    <p className="mt-1 text-[11px] text-pf-danger">No se pudo cargar la vista previa</p>
+                  ) : null}
+                </div>
               </div>
             </section>
           </div>

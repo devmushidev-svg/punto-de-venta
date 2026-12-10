@@ -355,7 +355,7 @@ export function Modal({
             ✕
           </button>
         </div>
-        <div className={footer ? "min-h-0 flex-1 overflow-y-auto px-4 py-3.5 sm:px-5" : "p-4"}>{children}</div>
+        <div className={footer ? "min-h-0 flex-1 overflow-y-auto px-4 py-2.5 sm:px-5" : "p-4"}>{children}</div>
         {footer ? (
           <div className="shrink-0 border-t border-pf-border bg-pf-surface-elevated px-4 py-2.5 sm:px-5">
             {footer}
