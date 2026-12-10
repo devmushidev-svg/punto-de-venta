@@ -1539,7 +1539,7 @@ function MovementRow({
       <td className="whitespace-nowrap px-5 py-3 text-pf-text-secondary">{formatTimeOnly(m.createdAt)}</td>
       <td className="px-4 py-3">
         {editing ? (
-          <Select aria-label="Corregir categoría" className="!min-h-9" value={category} onChange={(e) => setCategory(e.target.value)}>
+          <Select aria-label="Corregir categoría" className="!min-h-9 min-w-[145px] text-xs" value={category} onChange={(e) => setCategory(e.target.value)}>
             {CATEGORIES.map((c) => (
               <option key={c.value} value={c.value}>
                 {c.label}

@@ -1,11 +1,14 @@
-import { ArrowLeft, Eraser, FileText, Save, Search, X } from "lucide-react";
+import { ArrowLeft, Eraser, FileText, PackagePlus, Plus, Save, Search, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { apiDownload, apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
-import { Button, Field, Input, Select } from "../components/ui";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { CustomerModal } from "../components/CustomerModal";
+import { NewProductModal } from "../components/NewProductModal";
+import { Button, Field, Input, Select } from "../components/ui";
 import { formatMoney } from "../lib/format";
+import { hasPermission, PERMISSION_KEYS } from "../lib/permissions";
 import { resolveProductUnitPrice } from "../lib/volumePrice";
 import type { Customer, Product } from "../types";
 import { getDesktop } from "../lib/desktop";
@@ -86,12 +89,15 @@ export function NewQuotePage({
   const title = isEdit ? titleEdit ?? titleNew : titleNew;
   const isPreSale = titleNew.toLowerCase().includes("preventa");
 
-  const { token, organization } = useAuth();
+  const { token, organization, user } = useAuth();
+  const canEditProducts = hasPermission(user, PERMISSION_KEYS.PRODUCTS_EDIT);
   const sym = organization?.currencySymbol ?? "L";
   const navigate = useNavigate();
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [customerId, setCustomerId] = useState("");
+  const [newCustomerOpen, setNewCustomerOpen] = useState(false);
+  const [newProductOpen, setNewProductOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [hits, setHits] = useState<Product[]>([]);
   const [hitIdx, setHitIdx] = useState(0);
@@ -356,77 +362,90 @@ export function NewQuotePage({
         {/* COLUMNA IZQUIERDA: Buscador + Artículos */}
         <section className="flex min-w-0 flex-col rounded-2xl border border-pf-border bg-pf-surface-elevated shadow-[var(--pf-shadow-card)] lg:min-h-[530px]">
           <div className="border-b border-pf-border p-3.5 sm:p-4">
-            <div className="relative">
-              <Search
-                className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-pf-text-tertiary"
-                strokeWidth={2}
-                aria-hidden
-              />
-              <Input
-                ref={searchInputRef}
-                autoFocus
-                value={search}
-                onBlur={() => window.setTimeout(() => setHits([]), 140)}
-                onChange={(e) => setSearch(e.target.value)}
-                onKeyDown={(e) => {
-                  if (hits.length === 0) return;
-                  if (e.key === "ArrowDown") {
-                    e.preventDefault();
-                    setHitIdx((i) => Math.min(i + 1, hits.length - 1));
-                  } else if (e.key === "ArrowUp") {
-                    e.preventDefault();
-                    setHitIdx((i) => Math.max(i - 1, 0));
-                  } else if (e.key === "Escape") {
-                    e.preventDefault();
-                    setHits([]);
-                  } else if (e.key === "Enter") {
-                    e.preventDefault();
-                    const chosen = hits[hitIdx];
-                    if (chosen) addProduct(chosen);
-                  }
-                }}
-                placeholder="Buscar producto por nombre o SKU…"
-                className="min-h-[46px] pl-10 pr-3.5 text-sm font-medium sm:text-[15px]"
-                aria-label="Buscar producto para agregar"
-              />
-              {hits.length > 0 ? (
-                <div
-                  role="listbox"
-                  aria-label="Productos sugeridos"
-                  className="absolute left-0 right-0 top-[calc(100%+0.45rem)] z-40 overflow-hidden rounded-xl border border-pf-border-strong bg-pf-surface-elevated shadow-[var(--pf-shadow-lg)]"
-                >
-                  {hits.map((p, idx) => {
-                    const active = idx === hitIdx;
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        role="option"
-                        aria-selected={active}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => addProduct(p)}
-                        className={`flex w-full items-center justify-between gap-3 border-b border-pf-border-soft px-3.5 py-2.5 text-left transition-colors last:border-b-0 ${
-                          active
-                            ? "bg-pf-primary-soft shadow-[inset_4px_0_0_0_var(--pf-primary)]"
-                            : "hover:bg-pf-surface"
-                        }`}
-                      >
-                        <span className="min-w-0">
-                          <span className="block truncate text-sm font-semibold text-pf-text">{p.name}</span>
-                          <span className="block truncate font-mono text-xs text-pf-text-tertiary">
-                            {p.sku} · Exist. {p.stock}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative min-w-0 flex-1">
+                <Search
+                  className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-pf-text-tertiary"
+                  strokeWidth={2}
+                  aria-hidden
+                />
+                <Input
+                  ref={searchInputRef}
+                  autoFocus
+                  value={search}
+                  onBlur={() => window.setTimeout(() => setHits([]), 140)}
+                  onChange={(e) => setSearch(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (hits.length === 0) return;
+                    if (e.key === "ArrowDown") {
+                      e.preventDefault();
+                      setHitIdx((i) => Math.min(i + 1, hits.length - 1));
+                    } else if (e.key === "ArrowUp") {
+                      e.preventDefault();
+                      setHitIdx((i) => Math.max(i - 1, 0));
+                    } else if (e.key === "Escape") {
+                      e.preventDefault();
+                      setHits([]);
+                    } else if (e.key === "Enter") {
+                      e.preventDefault();
+                      const chosen = hits[hitIdx];
+                      if (chosen) addProduct(chosen);
+                    }
+                  }}
+                  placeholder="Buscar producto por nombre o SKU…"
+                  className="min-h-[46px] pl-10 pr-3.5 text-sm font-medium sm:text-[15px]"
+                  aria-label="Buscar producto para agregar"
+                />
+                {hits.length > 0 ? (
+                  <div
+                    role="listbox"
+                    aria-label="Productos sugeridos"
+                    className="absolute left-0 right-0 top-[calc(100%+0.45rem)] z-40 overflow-hidden rounded-xl border border-pf-border-strong bg-pf-surface-elevated shadow-[var(--pf-shadow-lg)]"
+                  >
+                    {hits.map((p, idx) => {
+                      const active = idx === hitIdx;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          role="option"
+                          aria-selected={active}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => addProduct(p)}
+                          className={`flex w-full items-center justify-between gap-3 border-b border-pf-border-soft px-3.5 py-2.5 text-left transition-colors last:border-b-0 ${
+                            active
+                              ? "bg-pf-primary-soft shadow-[inset_4px_0_0_0_var(--pf-primary)]"
+                              : "hover:bg-pf-surface"
+                          }`}
+                        >
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-semibold text-pf-text">{p.name}</span>
+                            <span className="block truncate font-mono text-xs text-pf-text-tertiary">
+                              {p.sku} · Exist. {p.stock}
+                            </span>
                           </span>
-                        </span>
-                        <span className="shrink-0 text-sm font-bold tabular-nums text-pf-text">
-                          {formatMoney(sym, resolveProductUnitPrice(p, 1, priceTier))}
-                        </span>
-                      </button>
-                    );
-                  })}
-                  <div className="border-t border-pf-border bg-pf-surface-soft px-3.5 py-1.5 text-xs font-medium text-pf-text-tertiary">
-                    ↓ ↑ mover · Enter agregar · Esc cerrar
+                          <span className="shrink-0 text-sm font-bold tabular-nums text-pf-text">
+                            {formatMoney(sym, resolveProductUnitPrice(p, 1, priceTier))}
+                          </span>
+                        </button>
+                      );
+                    })}
+                    <div className="border-t border-pf-border bg-pf-surface-soft px-3.5 py-1.5 text-xs font-medium text-pf-text-tertiary">
+                      ↓ ↑ mover · Enter agregar · Esc cerrar
+                    </div>
                   </div>
-                </div>
+                ) : null}
+              </div>
+              {canEditProducts ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="min-h-[46px] shrink-0 text-xs"
+                  onClick={() => setNewProductOpen(true)}
+                >
+                  <PackagePlus className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                  Nuevo producto
+                </Button>
               ) : null}
             </div>
           </div>
@@ -557,11 +576,30 @@ export function NewQuotePage({
         {/* COLUMNA DERECHA: Datos y resumen estilo recibo */}
         <aside className="flex min-w-0 flex-col gap-4 rounded-2xl border border-pf-border bg-pf-surface-elevated p-4 shadow-[var(--pf-shadow-card)] sm:p-5 lg:sticky lg:top-[4.5rem]">
           <div className="space-y-3">
-            <Field label="Cliente" compact>
+            <Field
+              label="Cliente"
+              htmlFor="quote-customer-select"
+              compact
+              labelAction={
+                <button
+                  type="button"
+                  onClick={() => setNewCustomerOpen(true)}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-pf-primary-hover hover:underline underline-offset-2"
+                >
+                  <Plus className="h-3.5 w-3.5" strokeWidth={2.2} aria-hidden />
+                  Nuevo cliente
+                </button>
+              }
+            >
               <Select
+                id="quote-customer-select"
                 value={customerId}
                 onChange={(e) => {
                   const id = e.target.value;
+                  if (id === "__ADD_NEW__") {
+                    setNewCustomerOpen(true);
+                    return;
+                  }
                   setCustomerId(id);
                   const cust = customers.find((c) => c.id === id);
                   if (cust?.defaultPriceTier && cust.defaultPriceTier >= 1 && cust.defaultPriceTier <= 4) {
@@ -570,12 +608,13 @@ export function NewQuotePage({
                 }}
                 className="!min-h-10 text-sm font-medium"
               >
-                <option value="">Sin cliente</option>
+                <option value="">Consumidor final / sin cliente</option>
                 {customers.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
                   </option>
                 ))}
+                <option value="__ADD_NEW__">＋ Añadir nuevo cliente…</option>
               </Select>
             </Field>
 
@@ -670,6 +709,27 @@ export function NewQuotePage({
           </div>
         </aside>
       </div>
+
+      <CustomerModal
+        open={newCustomerOpen}
+        onClose={() => setNewCustomerOpen(false)}
+        onSaved={(created) => {
+          setCustomers((prev) =>
+            [...prev.filter((c) => c.id !== created.id), created].sort((a, b) => a.name.localeCompare(b.name))
+          );
+          setCustomerId(created.id);
+          if (created.defaultPriceTier && created.defaultPriceTier >= 1 && created.defaultPriceTier <= 4) {
+            changePriceTier(created.defaultPriceTier);
+          }
+        }}
+      />
+
+      <NewProductModal
+        open={newProductOpen}
+        onClose={() => setNewProductOpen(false)}
+        initialValues={search.trim() ? { name: search.trim() } : undefined}
+        onSaved={(created) => addProduct(created)}
+      />
     </div>
   );
 }

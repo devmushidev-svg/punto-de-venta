@@ -1,4 +1,4 @@
-import { BookOpen, Receipt, RefreshCw } from "lucide-react";
+import { BookOpen, Plus, Receipt, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { apiFetch } from "../api/client";
@@ -495,41 +495,92 @@ export function ExpensesPage() {
               }}
             >
               {expenseBooks.length > 0 ? (
-                <Field label="Libro administrativo (opc.)" compact>
+                <Field
+                  label="Libro administrativo (opc.)"
+                  htmlFor="expense-book-select"
+                  compact
+                  labelAction={
+                    isAdmin ? (
+                      <button
+                        type="button"
+                        onClick={() => setBooksModalOpen(true)}
+                        className="inline-flex items-center gap-0.5 text-xs font-semibold text-pf-primary-hover hover:underline underline-offset-2"
+                      >
+                        <Plus className="h-3 w-3" strokeWidth={2.2} aria-hidden />
+                        Nuevo
+                      </button>
+                    ) : undefined
+                  }
+                >
                   <Select
+                    id="expense-book-select"
                     value={bookId}
                     onChange={(e) => {
+                      if (e.target.value === "__ADD_NEW__") {
+                        setBooksModalOpen(true);
+                        return;
+                      }
                       setBookId(e.target.value);
                       setExpenseCategoryId("");
                     }}
                     className="!min-h-10 text-sm"
                   >
-                    <option value="">— Lista rápida —</option>
+                    <option value="">Categorías rápidas (sin libro)</option>
                     {expenseBooks.map((b) => (
                       <option key={b.id} value={b.id}>
                         {b.name}
                       </option>
                     ))}
+                    {isAdmin ? <option value="__ADD_NEW__">＋ Crear libro o categoría…</option> : null}
                   </Select>
                 </Field>
               ) : null}
 
-              <Field label={bookId ? "Categoría del libro" : "Categoría"} compact>
+              <Field
+                label={bookId ? "Categoría del libro" : "Categoría"}
+                htmlFor="expense-category-select"
+                compact
+                labelAction={
+                  isAdmin && (bookId || expenseBooks.length === 0) ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (bookId) setStructureBookId(bookId);
+                        setBooksModalOpen(true);
+                      }}
+                      className="inline-flex items-center gap-0.5 text-xs font-semibold text-pf-primary-hover hover:underline underline-offset-2"
+                    >
+                      <Plus className="h-3 w-3" strokeWidth={2.2} aria-hidden />
+                      {bookId ? "Nueva categoría" : "Crear libro"}
+                    </button>
+                  ) : undefined
+                }
+              >
                 {bookId ? (
                   <Select
+                    id="expense-category-select"
                     value={expenseCategoryId}
-                    onChange={(e) => setExpenseCategoryId(e.target.value)}
+                    onChange={(e) => {
+                      if (e.target.value === "__ADD_NEW__") {
+                        setStructureBookId(bookId);
+                        setBooksModalOpen(true);
+                        return;
+                      }
+                      setExpenseCategoryId(e.target.value);
+                    }}
                     className="!min-h-10 text-sm"
                   >
-                    <option value="">Elija…</option>
+                    <option value="">Seleccionar categoría…</option>
                     {categoriesForBook.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
                       </option>
                     ))}
+                    {isAdmin ? <option value="__ADD_NEW__">＋ Añadir nueva categoría…</option> : null}
                   </Select>
                 ) : (
                   <Select
+                    id="expense-category-select"
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
                     className="!min-h-10 text-sm"

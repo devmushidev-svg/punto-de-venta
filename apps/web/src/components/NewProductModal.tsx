@@ -25,6 +25,7 @@ import {
   taxBreakdownFromGrossPrice,
 } from "../lib/productPricing";
 import { parseVolumePricesJson } from "../lib/volumePrice";
+import { SupplierModal } from "./SupplierModal";
 import { Button, Field, Input, Modal, Select, Textarea } from "./ui";
 import type { Product, Supplier } from "../types";
 
@@ -218,6 +219,7 @@ export function NewProductModal({
 
   const [defaultTaxPercent, setDefaultTaxPercent] = useState(15);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [newSupplierOpen, setNewSupplierOpen] = useState(false);
   const [formTab, setFormTab] = useState<FormTab>("product");
   const [form, setForm] = useState<ProductFormState>(() => createEmptyForm(15));
   const [marginDrafts, setMarginDrafts] = useState<Partial<Record<PriceFieldKey, string>>>({});
@@ -1398,22 +1400,45 @@ export function NewProductModal({
                   />
                 </Field>
 
-                <Field compact label="Proveedor">
+                <Field
+                  compact
+                  label="Proveedor"
+                  htmlFor="np-f-supplier"
+                  labelAction={
+                    isAdmin ? (
+                      <button
+                        type="button"
+                        onClick={() => setNewSupplierOpen(true)}
+                        className="inline-flex items-center gap-0.5 text-xs font-semibold text-pf-primary-hover hover:underline underline-offset-2"
+                      >
+                        <Plus className="h-3 w-3" strokeWidth={2.2} aria-hidden />
+                        Nuevo
+                      </button>
+                    ) : undefined
+                  }
+                >
                   <Select
                     id="np-f-supplier"
                     className={COMPACT_CTRL}
                     value={form.supplierId}
-                    onChange={(e) => setForm((f) => ({ ...f, supplierId: e.target.value }))}
+                    onChange={(e) => {
+                      if (e.target.value === "__ADD_NEW__") {
+                        setNewSupplierOpen(true);
+                        return;
+                      }
+                      setForm((f) => ({ ...f, supplierId: e.target.value }));
+                    }}
                     onKeyDown={(e) =>
                       handleEnterFieldNav(e, productFastOrder, "np-f-supplier", NP_SAVE_SELECTOR)
                     }
                   >
-                    <option value="">— Ninguno —</option>
+                    <option value="">Sin proveedor asignado</option>
                     {suppliers.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.name}
                       </option>
                     ))}
+                    {isAdmin ? <option value="__ADD_NEW__">＋ Añadir nuevo proveedor…</option> : null}
                   </Select>
                 </Field>
               </div>
@@ -1892,6 +1917,17 @@ export function NewProductModal({
           </div>
         </div>
       ) : null}
+
+      <SupplierModal
+        open={newSupplierOpen}
+        onClose={() => setNewSupplierOpen(false)}
+        onSaved={(created) => {
+          setSuppliers((prev) =>
+            [...prev.filter((s) => s.id !== created.id), created].sort((a, b) => a.name.localeCompare(b.name))
+          );
+          setForm((f) => ({ ...f, supplierId: created.id }));
+        }}
+      />
     </Modal>
   );
 }

@@ -513,21 +513,58 @@ export function StockTransfersPage() {
           </p>
           <div className="grid gap-3">
             <Field label="Desde" compact>
-              <Select value={fromId} onChange={(e) => setFromId(e.target.value)}>
+              <Select
+                value={fromId}
+                onChange={(e) => {
+                  if (e.target.value === "__ADD_NEW__") {
+                    setLocModalOpen(true);
+                    return;
+                  }
+                  setFromId(e.target.value);
+                }}
+              >
                 {locOptions.map((l) => (
                   <option key={l.id} value={l.id}>
                     {l.code} — {l.name}
                   </option>
                 ))}
+                {admin ? <option value="__ADD_NEW__">＋ Añadir nueva ubicación…</option> : null}
               </Select>
             </Field>
-            <Field label="Hacia" compact>
-              <Select value={toId} onChange={(e) => setToId(e.target.value)}>
+            <Field
+              label="Hacia"
+              htmlFor="transfer-to-location"
+              compact
+              labelAction={
+                admin ? (
+                  <button
+                    type="button"
+                    onClick={() => setLocModalOpen(true)}
+                    className="inline-flex items-center gap-0.5 text-xs font-semibold text-pf-primary-hover hover:underline underline-offset-2"
+                  >
+                    <Plus className="h-3 w-3" strokeWidth={2.2} aria-hidden />
+                    Nueva
+                  </button>
+                ) : undefined
+              }
+            >
+              <Select
+                id="transfer-to-location"
+                value={toId}
+                onChange={(e) => {
+                  if (e.target.value === "__ADD_NEW__") {
+                    setLocModalOpen(true);
+                    return;
+                  }
+                  setToId(e.target.value);
+                }}
+              >
                 {locOptions.map((l) => (
                   <option key={l.id} value={l.id}>
                     {l.code} — {l.name}
                   </option>
                 ))}
+                {admin ? <option value="__ADD_NEW__">＋ Añadir nueva ubicación…</option> : null}
               </Select>
             </Field>
           </div>

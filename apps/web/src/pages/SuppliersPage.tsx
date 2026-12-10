@@ -4,32 +4,11 @@ import { apiDownload, apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ExcelImportButton } from "../components/ExcelImportButton";
-import { Button, Field, Input, Modal, Select } from "../components/ui";
+import { SupplierModal } from "../components/SupplierModal";
+import { Button, Input } from "../components/ui";
 import { formatMoney } from "../lib/format";
 import type { Supplier } from "../types";
 import "./admin-workspace.css";
-
-type SupplierFormState = {
-  name: string;
-  phone: string;
-  email: string;
-  taxId: string;
-  address: string;
-  creditLimit: string;
-  defaultTerms: "CONTADO" | "CREDITO";
-  active: boolean;
-};
-
-const EMPTY_FORM: SupplierFormState = {
-  name: "",
-  phone: "",
-  email: "",
-  taxId: "",
-  address: "",
-  creditLimit: "0",
-  defaultTerms: "CONTADO",
-  active: true,
-};
 
 export function SuppliersPage() {
   const { token, user, organization } = useAuth();
@@ -39,7 +18,6 @@ export function SuppliersPage() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Supplier | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Supplier | null>(null);
-  const [form, setForm] = useState<SupplierFormState>(EMPTY_FORM);
   const [err, setErr] = useState("");
   const [toast, setToast] = useState("");
   const [query, setQuery] = useState("");
@@ -66,7 +44,6 @@ export function SuppliersPage() {
       if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "n" || e.key === "N")) {
         e.preventDefault();
         setEditing(null);
-        setForm(EMPTY_FORM);
         setErr("");
         setOpen(true);
       }
@@ -88,76 +65,14 @@ export function SuppliersPage() {
 
   function openNewModal() {
     setEditing(null);
-    setForm(EMPTY_FORM);
     setErr("");
     setOpen(true);
   }
 
   function openEditModal(s: Supplier) {
     setEditing(s);
-    setForm({
-      name: s.name,
-      phone: s.phone ?? "",
-      email: s.email ?? "",
-      taxId: s.taxId ?? "",
-      address: s.address ?? "",
-      creditLimit: String(s.creditLimit ?? 0),
-      defaultTerms: (s.defaultTerms ?? "").toUpperCase() === "CREDITO" ? "CREDITO" : "CONTADO",
-      active: s.active !== false,
-    });
     setErr("");
     setOpen(true);
-  }
-
-  async function save() {
-    if (!token) return;
-    setErr("");
-    if (!form.name.trim()) {
-      setErr("El nombre es obligatorio.");
-      return;
-    }
-    const creditLimit = Math.max(0, Number(form.creditLimit) || 0);
-    try {
-      if (editing) {
-        await apiFetch(`/api/suppliers/${editing.id}`, {
-          method: "PATCH",
-          body: JSON.stringify({
-            name: form.name.trim(),
-            phone: form.phone || null,
-            email: form.email || null,
-            taxId: form.taxId || null,
-            address: form.address || null,
-            creditLimit,
-            defaultTerms: form.defaultTerms,
-            active: form.active,
-          }),
-          token,
-        });
-        showToast("Proveedor actualizado.");
-      } else {
-        await apiFetch("/api/suppliers", {
-          method: "POST",
-          body: JSON.stringify({
-            name: form.name.trim(),
-            phone: form.phone || undefined,
-            email: form.email || undefined,
-            taxId: form.taxId || undefined,
-            address: form.address || undefined,
-            creditLimit,
-            defaultTerms: form.defaultTerms,
-            active: true,
-          }),
-          token,
-        });
-        showToast("Proveedor creado.");
-      }
-      setOpen(false);
-      setEditing(null);
-      setForm(EMPTY_FORM);
-      load();
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Error");
-    }
   }
 
   async function confirmDelete(s: Supplier) {
@@ -332,71 +247,19 @@ export function SuppliersPage() {
         ) : null}
       </section>
 
-      <Modal
+      <SupplierModal
         open={open && admin}
-        title={editing ? `Editar proveedor: ${editing.name}` : "Nuevo proveedor"}
+        existingSupplier={editing}
         onClose={() => {
           setOpen(false);
           setEditing(null);
         }}
-        wide
-      >
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Nombre *" className="sm:col-span-2">
-            <Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
-          </Field>
-          <Field label="Teléfono">
-            <Input value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} />
-          </Field>
-          <Field label="Correo">
-            <Input type="email" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} />
-          </Field>
-          <Field label="RTN">
-            <Input value={form.taxId} onChange={(e) => setForm((f) => ({ ...f, taxId: e.target.value }))} />
-          </Field>
-          <Field label="Condición de compra por defecto">
-            <Select
-              value={form.defaultTerms}
-              onChange={(e) => setForm((f) => ({ ...f, defaultTerms: e.target.value as "CONTADO" | "CREDITO" }))}
-            >
-              <option value="CONTADO">Contado</option>
-              <option value="CREDITO">Crédito</option>
-            </Select>
-          </Field>
-          <Field label={`Límite de crédito (${sym}, 0 = sin límite)`}>
-            <Input
-              type="number"
-              step="any"
-              min={0}
-              value={form.creditLimit}
-              onChange={(e) => setForm((f) => ({ ...f, creditLimit: e.target.value }))}
-            />
-          </Field>
-          <Field label="Dirección" className="sm:col-span-2">
-            <Input value={form.address} onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))} />
-          </Field>
-          {editing ? (
-            <label className="flex cursor-pointer items-center gap-2 text-sm text-pf-text-secondary sm:col-span-2">
-              <input
-                type="checkbox"
-                checked={form.active}
-                onChange={(e) => setForm((f) => ({ ...f, active: e.target.checked }))}
-                className="h-4 w-4 rounded border-pf-border accent-[color:var(--pf-primary)]"
-              />
-              <span>Proveedor activo</span>
-            </label>
-          ) : null}
-        </div>
-        {err ? <p className="mt-2 text-sm text-pf-danger">{err}</p> : null}
-        <div className="mt-4 flex justify-end gap-2">
-          <Button variant="secondary" type="button" onClick={() => setOpen(false)}>
-            Cancelar
-          </Button>
-          <Button type="button" onClick={() => void save()} disabled={!form.name.trim()}>
-            Guardar
-          </Button>
-        </div>
-      </Modal>
+        onSaved={(saved) => {
+          load();
+          showToast(editing ? `Proveedor actualizado: ${saved.name}` : `Proveedor guardado: ${saved.name}`);
+        }}
+        allowSaveAndNew
+      />
 
       <ConfirmDialog
         open={deleteTarget != null}
