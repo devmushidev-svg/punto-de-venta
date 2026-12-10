@@ -52,9 +52,101 @@ export function buildCashCloseReportHtml(input: {
   currencySymbol: string;
   diary: CashCloseDiaryShape;
   autoPrint: boolean;
+  format?: "letter" | "thermal";
 }): string {
-  const { orgName, dateStr, userDisplay, currencySymbol: sym, diary: d, autoPrint } = input;
+  const { orgName, dateStr, userDisplay, currencySymbol: sym, diary: d, autoPrint, format = "letter" } = input;
   const sess = d.session;
+  const printScript = autoPrint ? `<script>addEventListener("load",()=>{setTimeout(()=>window.print(),200);});</script>` : "";
+
+  if (format === "thermal") {
+    const opening = sess?.openingCash ?? 0;
+    const creditCash =
+      Math.round(
+        (d.efectivoCajaSugerido - opening - d.efectivoVentasTotal + d.gastosSesion - d.movementNet) * 100,
+      ) / 100 || 0;
+    const movLines = d.movements.length
+      ? d.movements
+          .map(
+            (m) => `<div class="line">
+              <div class="row"><span>${esc(new Date(m.createdAt).toLocaleTimeString("es-HN", { hour: "2-digit", minute: "2-digit" }))} ${esc(m.category)}</span><strong>${money(m.amount, sym)}</strong></div>
+              ${m.note ? `<div class="sub">${esc(m.note)}</div>` : ""}
+            </div>`,
+          )
+          .join("")
+      : `<div class="sub">Sin movimientos manuales</div>`;
+
+    const saleLines = d.sales.length
+      ? d.sales
+          .map(
+            (s) => `<div class="row sm"><span>${esc(new Date(s.saleDate).toLocaleTimeString("es-HN", { hour: "2-digit", minute: "2-digit" }))} ${esc(s.invoiceNumber ?? s.id.slice(0, 6))} (${esc(s.terms)})</span><span>${money(s.total, sym)}</span></div>`,
+          )
+          .join("")
+      : `<div class="sub">Sin ventas registradas</div>`;
+
+    return `<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8"/>
+<title>${esc(`Cierre detallado 80mm ${dateStr}`)}</title>
+<style>
+  @page { size: 80mm auto; margin: 2mm; }
+  body { font-family: "Courier New", Courier, monospace; width: 72mm; margin: 0 auto; color: #000; font-size: 11px; line-height: 1.35; }
+  .center { text-align: center; }
+  .title { font-size: 13px; font-weight: 700; text-transform: uppercase; }
+  .sep { border-top: 1px dashed #000; margin: 6px 0; }
+  .sec { font-weight: 700; text-transform: uppercase; margin: 6px 0 3px; font-size: 11px; }
+  .row { display: flex; justify-content: space-between; gap: 6px; }
+  .row.bold { font-weight: 700; font-size: 12px; }
+  .row.sm { font-size: 10px; }
+  .sub { font-size: 10px; color: #222; padding-left: 4px; }
+  .line { margin-bottom: 3px; }
+  .sig { margin-top: 18px; border-top: 1px solid #000; padding-top: 3px; text-align: center; font-size: 10px; }
+  @media screen { body { border: 1px solid #ccc; padding: 10px; margin: 12px auto; background: #fff; } }
+</style>
+</head>
+<body>
+  <div class="center">
+    <div class="title">${esc(orgName)}</div>
+    <div><strong>CIERRE DETALLADO DE CAJA</strong></div>
+    <div>Fecha: ${esc(dateStr)}</div>
+    <div>Cajero: ${esc(userDisplay)}</div>
+    <div>${sess ? `${esc(new Date(sess.openedAt).toLocaleTimeString("es-HN", { hour: "2-digit", minute: "2-digit" }))} - ${sess.closedAt ? esc(new Date(sess.closedAt).toLocaleTimeString("es-HN", { hour: "2-digit", minute: "2-digit" })) : "ABIERTO"}` : "SIN SESION"}</div>
+  </div>
+  <div class="sep"></div>
+  <div class="sec">Cuadre de efectivo</div>
+  <div class="row"><span>Fondo inicial</span><span>${money(opening, sym)}</span></div>
+  <div class="row"><span>Ventas efectivo</span><span>${money(d.efectivoVentasTotal, sym)}</span></div>
+  <div class="row"><span>Abonos efectivo</span><span>${money(creditCash, sym)}</span></div>
+  <div class="row"><span>Gastos turno</span><span>-${money(d.gastosSesion, sym)}</span></div>
+  <div class="row"><span>Movimientos netos</span><span>${money(d.movementNet, sym)}</span></div>
+  <div class="sep"></div>
+  <div class="row bold"><span>EFECTIVO ESPERADO</span><span>${money(d.efectivoCajaSugerido, sym)}</span></div>
+  <div class="row"><span>Efectivo contado</span><span>${sess && sess.closingCash != null ? money(sess.closingCash, sym) : "—"}</span></div>
+  <div class="row bold"><span>DIFERENCIA</span><span>${d.cashDifference != null ? money(d.cashDifference, sym) : "—"}</span></div>
+  <div class="sep"></div>
+  <div class="sec">Resumen de ventas (${d.saleCount})</div>
+  <div class="row"><span>Efectivo / Contado</span><span>${money(d.efectivoVentasTotal, sym)}</span></div>
+  <div class="row"><span>Tarjeta</span><span>${money(d.tarjetaTotal, sym)}</span></div>
+  <div class="row"><span>Transferencia</span><span>${money(d.transferenciaTotal ?? 0, sym)}</span></div>
+  ${(d.otrosNoEfectivoTotal ?? 0) > 0 ? `<div class="row"><span>Deposito/Cheque</span><span>${money(d.otrosNoEfectivoTotal ?? 0, sym)}</span></div>` : ""}
+  <div class="row"><span>Credito facturado</span><span>${money(d.creditoTotal, sym)}</span></div>
+  <div class="row"><span>Credito pendiente</span><span>${money(d.creditoPendiente, sym)}</span></div>
+  <div class="row bold"><span>TOTAL VENTAS</span><span>${money(d.ventasTotal, sym)}</span></div>
+  <div class="sep"></div>
+  <div class="sec">Movimientos manuales (${d.movements.length})</div>
+  ${movLines}
+  <div class="sep"></div>
+  <div class="sec">Detalle de ventas (${d.sales.length})</div>
+  ${saleLines}
+  <div class="sep"></div>
+  <div class="sig">Firma del cajero</div>
+  <div class="sig">Firma del supervisor</div>
+  <div class="center sub" style="margin-top:8px;">Impreso desde MultiPOS</div>
+${printScript}
+</body>
+</html>`;
+  }
+
   const rows = d.movements
     .map(
       (m) =>
@@ -71,8 +163,6 @@ export function buildCashCloseReportHtml(input: {
         )}</td><td class="r">${esc(money(s.total, sym))}</td><td class="r">${esc(money(s.paid, sym))}</td></tr>`
     )
     .join("");
-
-  const printScript = autoPrint ? `<script>addEventListener("load",()=>{setTimeout(()=>window.print(),200);});</script>` : "";
 
   return `<!DOCTYPE html>
 <html lang="es">

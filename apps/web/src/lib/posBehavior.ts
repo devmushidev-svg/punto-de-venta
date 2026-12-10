@@ -18,6 +18,8 @@ export type PosBehavior = {
   autoPrintImmediateSale: boolean;
   /** Caja compartida: no deja cobrar sin elegir quién atendió. */
   requireSeller: boolean;
+  /** Minutos de inactividad antes de bloquear la pantalla automáticamente (0 = desactivado). */
+  autoLockMinutes: number;
   /**
    * 2 = la lista de formas de pago ya conoce TRANSFERENCIA. Una lista guardada antes (sin este
    * número) la recibe activada; desde que se guarda de nuevo, manda lo que eligió el negocio.
@@ -41,6 +43,7 @@ export const DEFAULT_POS_BEHAVIOR: PosBehavior = {
   returnsRequireInvoice: true,
   autoPrintImmediateSale: false,
   requireSeller: false,
+  autoLockMinutes: 0,
   saleTermsVersion: 2,
 };
 
@@ -66,6 +69,8 @@ export function parsePosBehavior(v: unknown): PosBehavior {
   const defaultTaxPercent = typeof o.defaultTaxPercent === "number" && Number.isFinite(o.defaultTaxPercent)
     ? Math.min(100, Math.max(0, o.defaultTaxPercent))
     : 15;
+  const rawAutoLock = Number(o.autoLockMinutes);
+  const autoLockMinutes = Number.isFinite(rawAutoLock) && rawAutoLock > 0 ? Math.min(240, Math.round(rawAutoLock)) : 0;
   return {
     warnOutOfStock: o.warnOutOfStock === true,
     barcodeAddsLineDirectly: o.barcodeAddsLineDirectly !== false,
@@ -83,6 +88,7 @@ export function parsePosBehavior(v: unknown): PosBehavior {
     returnsRequireInvoice: o.returnsRequireInvoice !== false,
     autoPrintImmediateSale: o.autoPrintImmediateSale === true,
     requireSeller: o.requireSeller === true,
+    autoLockMinutes,
     saleTermsVersion: 2,
   };
 }

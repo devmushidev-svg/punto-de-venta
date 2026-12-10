@@ -112,4 +112,17 @@ describe("PDF de comprobante / factura carta", () => {
     expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
     expect(pdf.length).toBeGreaterThan(1800);
   });
+
+  it("genera PDF en formato media carta (8.5 × 5.5 in) y preimpreso", async () => {
+    const half = await buildSaleComprobantePdf(company, sale, {
+      comprobante: { paperFormat: "half_letter" },
+    });
+    expect(half.subarray(0, 5).toString()).toBe("%PDF-");
+    // MediaBox [0 0 612 396] identifica media carta en PDFKit
+    expect(half.toString("latin1")).toContain("612 396");
+
+    const preprinted = await buildSaleComprobantePdf(company, sale, {}, "preprinted");
+    expect(preprinted.subarray(0, 5).toString()).toBe("%PDF-");
+    expect(preprinted.length).toBeGreaterThan(900);
+  });
 });

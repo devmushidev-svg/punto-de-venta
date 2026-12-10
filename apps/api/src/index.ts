@@ -51,7 +51,8 @@ import { ensureSalePaymentColumns, normalizePaymentMethod, resolveSalePayment } 
 import { DECLARED_ROUTES } from "./lib/authorizationManifest.js";
 import { getProductMovements } from "./lib/productMovements.js";
 import { filterExactPosProductMatches } from "./lib/productLookup.js";
-import { buildSaleComprobantePdf } from "./lib/saleComprobantePdf.js";
+import { buildSaleComprobantePdf, normalizeComprobantePaperFormat } from "./lib/saleComprobantePdf.js";
+import { summarizeInventoryAudit } from "./lib/inventoryAudit.js";
 import {
   effectivePermissionList,
   parsePermissionsJson,
@@ -2875,7 +2876,12 @@ api.get("/sales/:saleId/comprobante.pdf", async (c) => {
     settings = await prisma.organizationSettings.create({ data: { organizationId: jwt.orgId } });
   }
   const invoice = JSON.parse(settings.invoiceJson || "{}") as Record<string, unknown>;
-  const buf = await buildSaleComprobantePdf(org, sale, invoice);
+  const rawFormat = c.req.query("format")?.trim();
+  const formatOverride =
+    rawFormat === "letter" || rawFormat === "half_letter" || rawFormat === "preprinted"
+      ? normalizeComprobantePaperFormat(rawFormat)
+      : undefined;
+  const buf = await buildSaleComprobantePdf(org, sale, invoice, formatOverride);
   const raw = (sale.invoiceNumber ?? sale.id.slice(0, 8)).replace(/[^\w.\-]+/g, "_");
   const fname = `comprobante-${raw}.pdf`;
   c.header("Content-Type", "application/pdf");
@@ -3591,6 +3597,7 @@ async function buildCashDiaryForSession(
       organizationId: orgId,
       userId,
       paymentMethod: "EFECTIVO",
+      fromCashMovement: false,
       expenseDate: { gte: session.openedAt, lte: end },
     },
     _sum: { amount: true },
@@ -3606,6 +3613,8 @@ async function buildCashDiaryForSession(
       amount: true,
       hasVoucher: true,
       note: true,
+      linkedExpenseId: true,
+      linkedAdvanceId: true,
       createdAt: true,
     },
   });
@@ -3792,6 +3801,7 @@ api.get("/cash-diary/close-report.html", async (c) => {
   ]);
   const userLabel = targetUser ? `${targetUser.displayName} (${targetUser.username})` : targetUserId;
   const autoPrint = c.req.query("print") === "1";
+  const format = c.req.query("format") === "thermal" ? "thermal" : "letter";
   const html = buildCashCloseReportHtml({
     orgName: org?.name ?? "Organización",
     dateStr,
@@ -3799,6 +3809,7 @@ api.get("/cash-diary/close-report.html", async (c) => {
     currencySymbol: org?.currencySymbol?.trim() || "L",
     diary,
     autoPrint,
+    format,
   });
   return c.html(html);
 });
@@ -3872,6 +3883,65 @@ api.patch("/cash-movements/:id", requireAdmin, async (c) => {
   }
   const updated = await prisma.cashMovement.update({ where: { id }, data });
   return c.json(updated);
+});
+
+api.post("/cash-movements/:id/to-expense", requireAdmin, async (c) => {
+  const jwt = c.get("jwt");
+  const id = c.req.param("id");
+  const body = await c.req.json<{
+    category?: string;
+    bookId?: string | null;
+    categoryId?: string | null;
+    notes?: string | null;
+  }>();
+  const mov = await prisma.cashMovement.findFirst({ where: { id, organizationId: jwt.orgId } });
+  if (!mov) return c.json({ error: "Movimiento no encontrado" }, 404);
+  if (mov.linkedExpenseId) return c.json({ error: "Este movimiento ya fue registrado en Gastos." }, 409);
+  if (mov.linkedAdvanceId) return c.json({ error: "Este movimiento ya fue registrado como adelanto de planilla." }, 409);
+  if (mov.category !== "GASTO" && mov.category !== "RETIRO") {
+    return c.json({ error: "Solo los movimientos de tipo Gasto o Retiro pueden enviarse a Gastos." }, 400);
+  }
+
+  let categoryName = strOrEmpty(body.category) || "Gasto de caja";
+  let bookId: string | null = strOrEmpty(body.bookId) || null;
+  let categoryId: string | null = strOrEmpty(body.categoryId) || null;
+  if (categoryId) {
+    const ec = await prisma.expenseCategory.findFirst({
+      where: { id: categoryId, book: { organizationId: jwt.orgId } },
+    });
+    if (!ec) return c.json({ error: "Categoría de gasto no encontrada" }, 400);
+    categoryName = ec.name;
+    bookId = ec.bookId;
+  }
+  if (bookId) {
+    const b = await prisma.expenseBook.findFirst({ where: { id: bookId, organizationId: jwt.orgId } });
+    if (!b) return c.json({ error: "Libro de gastos no encontrado" }, 400);
+  }
+
+  const notes = strOrEmpty(body.notes) || mov.note || "Registrado desde Diario Digital";
+  const result = await prisma.$transaction(async (tx) => {
+    const expense = await tx.expense.create({
+      data: {
+        organizationId: jwt.orgId,
+        userId: mov.userId,
+        category: categoryName,
+        amount: mov.amount,
+        paymentMethod: "EFECTIVO",
+        fromCashMovement: true,
+        expenseDate: mov.createdAt,
+        notes,
+        bookId,
+        categoryId,
+      },
+      include: expenseInclude,
+    });
+    const movement = await tx.cashMovement.update({
+      where: { id: mov.id },
+      data: { linkedExpenseId: expense.id },
+    });
+    return { expense, movement };
+  });
+  return c.json(result, 201);
 });
 
 api.post("/admin/migrate-product-stock", requireAdmin, async (c) => {
@@ -6248,6 +6318,302 @@ api.post("/stock-adjustments", requireAdmin, async (c) => {
   }
 });
 
+const inventoryAuditInclude = {
+  user: { select: { id: true, displayName: true, username: true } },
+  lines: {
+    include: {
+      product: {
+        select: {
+          id: true,
+          sku: true,
+          barcode: true,
+          name: true,
+          category: true,
+          location: true,
+          unit: true,
+          stock: true,
+          cost: true,
+          price: true,
+        },
+      },
+    },
+    orderBy: { product: { name: "asc" as const } },
+  },
+} as const;
+
+api.get("/inventory-audits", requireAdmin, async (c) => {
+  const jwt = c.get("jwt");
+  const list = await prisma.inventoryAudit.findMany({
+    where: { organizationId: jwt.orgId },
+    orderBy: { createdAt: "desc" },
+    take: 80,
+    include: {
+      user: { select: { id: true, displayName: true, username: true } },
+      lines: { select: { systemStock: true, countedStock: true, unitCost: true } },
+    },
+  });
+  return c.json(
+    list.map((a) => ({
+      id: a.id,
+      auditNumber: a.auditNumber,
+      title: a.title,
+      categoryFilter: a.categoryFilter,
+      status: a.status,
+      notes: a.notes,
+      adjustmentId: a.adjustmentId,
+      createdAt: a.createdAt,
+      finalizedAt: a.finalizedAt,
+      user: a.user,
+      summary: summarizeInventoryAudit(a.lines),
+    })),
+  );
+});
+
+api.get("/inventory-audits/:id", requireAdmin, async (c) => {
+  const jwt = c.get("jwt");
+  const id = c.req.param("id");
+  const audit = await prisma.inventoryAudit.findFirst({
+    where: { id, organizationId: jwt.orgId },
+    include: inventoryAuditInclude,
+  });
+  if (!audit) return c.json({ error: "Auditoría no encontrada" }, 404);
+  return c.json({
+    ...audit,
+    summary: summarizeInventoryAudit(audit.lines),
+  });
+});
+
+api.post("/inventory-audits", requireAdmin, async (c) => {
+  const jwt = c.get("jwt");
+  const body = await c.req.json<{
+    title?: string;
+    categoryFilter?: string | null;
+    notes?: string | null;
+  }>();
+  const categoryFilter = strOrEmpty(body.categoryFilter) || null;
+  const products = await prisma.product.findMany({
+    where: {
+      organizationId: jwt.orgId,
+      active: true,
+      deletedAt: null,
+      productType: "PRODUCTO",
+      ...(categoryFilter ? { category: categoryFilter } : {}),
+    },
+    orderBy: { name: "asc" },
+    select: { id: true, stock: true, cost: true },
+  });
+  if (products.length === 0) {
+    return c.json({ error: "No hay productos inventariables activos para esta selección." }, 400);
+  }
+  const title =
+    strOrEmpty(body.title).slice(0, 140) ||
+    (categoryFilter ? `Conteo físico · ${categoryFilter}` : `Conteo físico · ${new Date().toLocaleDateString("es-HN")}`);
+
+  const created = await prisma.$transaction(async (tx) => {
+    const auditNumber = await allocateDocumentNumber(tx, jwt.orgId, "INVENTORY_AUDIT", "AUD-", 5, () =>
+      tx.inventoryAudit.count({ where: { organizationId: jwt.orgId } }),
+    );
+    return tx.inventoryAudit.create({
+      data: {
+        organizationId: jwt.orgId,
+        userId: jwt.sub,
+        auditNumber,
+        title,
+        categoryFilter,
+        status: "EN_PROCESO",
+        notes: strOrEmpty(body.notes).slice(0, 500) || null,
+        lines: {
+          create: products.map((p) => ({
+            productId: p.id,
+            systemStock: p.stock,
+            countedStock: null,
+            unitCost: p.cost,
+          })),
+        },
+      },
+      include: inventoryAuditInclude,
+    });
+  });
+  return c.json({ ...created, summary: summarizeInventoryAudit(created.lines) }, 201);
+});
+
+api.patch("/inventory-audits/:id/lines", requireAdmin, async (c) => {
+  const jwt = c.get("jwt");
+  const id = c.req.param("id");
+  const body = await c.req.json<{
+    mode?: "set" | "increment";
+    lines: { lineId?: string; productId?: string; countedStock: number | null; notes?: string | null }[];
+  }>();
+  if (!Array.isArray(body.lines) || body.lines.length === 0) {
+    return c.json({ error: "Envíe al menos una línea para actualizar." }, 400);
+  }
+  const audit = await prisma.inventoryAudit.findFirst({
+    where: { id, organizationId: jwt.orgId },
+    include: { lines: { select: { id: true, productId: true, countedStock: true } } },
+  });
+  if (!audit) return c.json({ error: "Auditoría no encontrada" }, 404);
+  if (audit.status !== "EN_PROCESO") {
+    return c.json({ error: "Solo se pueden editar conteos de una auditoría en proceso." }, 400);
+  }
+
+  const byLineId = new Map(audit.lines.map((l) => [l.id, l]));
+  const byProductId = new Map(audit.lines.map((l) => [l.productId, l]));
+  const mode = body.mode === "increment" ? "increment" : "set";
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      for (const item of body.lines) {
+        const existing = item.lineId ? byLineId.get(item.lineId) : item.productId ? byProductId.get(item.productId) : undefined;
+        if (!existing) continue;
+        let nextCount: number | null;
+        if (item.countedStock === null) {
+          nextCount = null;
+        } else {
+          const num = Number(item.countedStock);
+          if (!Number.isFinite(num) || (mode === "set" && num < 0)) {
+            throw new Error("AUDIT_BAD_COUNT");
+          }
+          nextCount = mode === "increment" ? Math.max(0, Math.round(((existing.countedStock ?? 0) + num) * 10000) / 10000) : num;
+        }
+        await tx.inventoryAuditLine.update({
+          where: { id: existing.id },
+          data: {
+            countedStock: nextCount,
+            ...(item.notes !== undefined ? { notes: strOrEmpty(item.notes).slice(0, 300) || null } : {}),
+          },
+        });
+      }
+    });
+  } catch (e) {
+    if (e instanceof Error && e.message === "AUDIT_BAD_COUNT") {
+      return c.json({ error: "Cantidad contada inválida (debe ser 0 o mayor)." }, 400);
+    }
+    throw e;
+  }
+
+  const refreshed = await prisma.inventoryAudit.findFirst({
+    where: { id, organizationId: jwt.orgId },
+    include: inventoryAuditInclude,
+  });
+  if (!refreshed) return c.json({ error: "Auditoría no encontrada" }, 404);
+  return c.json({ ...refreshed, summary: summarizeInventoryAudit(refreshed.lines) });
+});
+
+api.post("/inventory-audits/:id/zero-uncounted", requireAdmin, async (c) => {
+  const jwt = c.get("jwt");
+  const id = c.req.param("id");
+  const audit = await prisma.inventoryAudit.findFirst({ where: { id, organizationId: jwt.orgId } });
+  if (!audit) return c.json({ error: "Auditoría no encontrada" }, 404);
+  if (audit.status !== "EN_PROCESO") {
+    return c.json({ error: "La auditoría ya no está en proceso." }, 400);
+  }
+  const updated = await prisma.inventoryAuditLine.updateMany({
+    where: { auditId: id, countedStock: null },
+    data: { countedStock: 0 },
+  });
+  const refreshed = await prisma.inventoryAudit.findFirst({
+    where: { id, organizationId: jwt.orgId },
+    include: inventoryAuditInclude,
+  });
+  return c.json({
+    updatedCount: updated.count,
+    audit: refreshed ? { ...refreshed, summary: summarizeInventoryAudit(refreshed.lines) } : null,
+  });
+});
+
+api.post("/inventory-audits/:id/finalize", requireAdmin, async (c) => {
+  const jwt = c.get("jwt");
+  const id = c.req.param("id");
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      await lockRows(tx, "InventoryAudit", [id]);
+      const audit = await tx.inventoryAudit.findFirst({
+        where: { id, organizationId: jwt.orgId },
+        include: { lines: true },
+      });
+      if (!audit) throw new Error("AUDIT_NOT_FOUND");
+      if (audit.status !== "EN_PROCESO") throw new Error("AUDIT_ALREADY_CLOSED");
+
+      const counted = audit.lines.filter((l) => l.countedStock !== null);
+      if (counted.length === 0) throw new Error("AUDIT_NO_COUNTED");
+
+      await lockRows(tx, "Product", counted.map((l) => l.productId));
+      const products = await tx.product.findMany({
+        where: { id: { in: counted.map((l) => l.productId) }, organizationId: jwt.orgId },
+        select: { id: true, stock: true, cost: true },
+      });
+      const stockMap = new Map(products.map((p) => [p.id, p]));
+
+      const adjLines: { productId: string; qtyDelta: number }[] = [];
+      for (const line of counted) {
+        const prod = stockMap.get(line.productId);
+        if (!prod || line.countedStock === null) continue;
+        const delta = Math.round((line.countedStock - prod.stock) * 10000) / 10000;
+        if (Math.abs(prod.stock - line.systemStock) > 1e-6) {
+          await tx.inventoryAuditLine.update({
+            where: { id: line.id },
+            data: { systemStock: prod.stock },
+          });
+        }
+        if (Math.abs(delta) > 1e-6) {
+          adjLines.push({ productId: line.productId, qtyDelta: delta });
+        }
+      }
+
+      let adjustmentId: string | null = null;
+      if (adjLines.length > 0) {
+        const createdAdj = await recordStockAdjustment(
+          tx,
+          jwt.orgId,
+          jwt.sub,
+          `Auditoría física ${audit.auditNumber ?? audit.title}`,
+          audit.notes ?? null,
+          adjLines,
+        );
+        adjustmentId = createdAdj.id;
+        for (const l of adjLines) {
+          await adjustProductStock(tx, jwt.orgId, l.productId, l.qtyDelta);
+        }
+      }
+
+      const finalized = await tx.inventoryAudit.update({
+        where: { id: audit.id },
+        data: {
+          status: "FINALIZADA",
+          finalizedAt: new Date(),
+          adjustmentId,
+        },
+        include: inventoryAuditInclude,
+      });
+      return {
+        audit: { ...finalized, summary: summarizeInventoryAudit(finalized.lines) },
+        adjustedCount: adjLines.length,
+      };
+    });
+    return c.json(result);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "";
+    if (msg === "AUDIT_NOT_FOUND") return c.json({ error: "Auditoría no encontrada" }, 404);
+    if (msg === "AUDIT_ALREADY_CLOSED") return c.json({ error: "Esta auditoría ya fue finalizada." }, 400);
+    if (msg === "AUDIT_NO_COUNTED") {
+      return c.json({ error: "Cuente al menos un producto (o use 'Poner sin contar en 0') antes de finalizar." }, 400);
+    }
+    throw e;
+  }
+});
+
+api.delete("/inventory-audits/:id", requireAdmin, async (c) => {
+  const jwt = c.get("jwt");
+  const id = c.req.param("id");
+  const audit = await prisma.inventoryAudit.findFirst({ where: { id, organizationId: jwt.orgId } });
+  if (!audit) return c.json({ error: "Auditoría no encontrada" }, 404);
+  if (audit.status === "FINALIZADA") {
+    return c.json({ error: "No se puede eliminar una auditoría finalizada." }, 400);
+  }
+  await prisma.inventoryAudit.delete({ where: { id } });
+  return c.json({ ok: true });
+});
+
 const employeeSelect = {
   id: true,
   employeeCode: true,
@@ -6580,6 +6946,167 @@ const payrollPeriodInclude = {
   },
 } as const;
 
+const employeeAdvanceInclude = {
+  employee: { select: { id: true, name: true, employeeCode: true, position: true } },
+  user: { select: { id: true, displayName: true, username: true } },
+  payrollPeriod: { select: { id: true, year: true, month: true, status: true } },
+} as const;
+
+api.get("/employee-advances", requireAdmin, async (c) => {
+  const jwt = c.get("jwt");
+  const status = c.req.query("status")?.trim().toUpperCase();
+  const employeeId = c.req.query("employeeId")?.trim();
+  const list = await prisma.employeeAdvance.findMany({
+    where: {
+      organizationId: jwt.orgId,
+      ...(status === "PENDIENTE" || status === "DESCONTADO" ? { status } : {}),
+      ...(employeeId ? { employeeId } : {}),
+    },
+    orderBy: { advanceDate: "desc" },
+    take: 200,
+    include: employeeAdvanceInclude,
+  });
+  return c.json(list);
+});
+
+api.post("/employee-advances", requireAdmin, async (c) => {
+  const jwt = c.get("jwt");
+  const body = await c.req.json<{
+    employeeId: string;
+    amount?: number;
+    paymentMethod?: string;
+    notes?: string | null;
+    advanceDate?: string;
+    cashMovementId?: string | null;
+    recordInCash?: boolean;
+  }>();
+  const employeeId = strOrEmpty(body.employeeId);
+  if (!employeeId) return c.json({ error: "Seleccione un empleado" }, 400);
+  const emp = await prisma.employee.findFirst({
+    where: { id: employeeId, organizationId: jwt.orgId },
+    select: { id: true, name: true, active: true },
+  });
+  if (!emp) return c.json({ error: "Empleado no encontrado" }, 404);
+
+  const cashMovementId = strOrEmpty(body.cashMovementId) || null;
+  if (cashMovementId) {
+    const mov = await prisma.cashMovement.findFirst({
+      where: { id: cashMovementId, organizationId: jwt.orgId },
+    });
+    if (!mov) return c.json({ error: "Movimiento de caja no encontrado" }, 404);
+    if (mov.linkedAdvanceId) return c.json({ error: "Este movimiento ya fue registrado como adelanto." }, 409);
+    if (mov.linkedExpenseId) return c.json({ error: "Este movimiento ya fue registrado en Gastos." }, 409);
+    if (mov.category !== "GASTO" && mov.category !== "RETIRO") {
+      return c.json({ error: "Solo los movimientos de tipo Gasto o Retiro pueden convertirse en adelanto." }, 400);
+    }
+    const adv = await prisma.$transaction(async (tx) => {
+      const created = await tx.employeeAdvance.create({
+        data: {
+          organizationId: jwt.orgId,
+          employeeId: emp.id,
+          userId: jwt.sub,
+          cashMovementId: mov.id,
+          amount: mov.amount,
+          paymentMethod: "EFECTIVO",
+          status: "PENDIENTE",
+          notes: strOrEmpty(body.notes) || mov.note || "Adelanto desde Diario Digital",
+          advanceDate: mov.createdAt,
+        },
+        include: employeeAdvanceInclude,
+      });
+      await tx.cashMovement.update({
+        where: { id: mov.id },
+        data: { linkedAdvanceId: created.id },
+      });
+      return created;
+    });
+    return c.json(adv, 201);
+  }
+
+  const amount = Number(body.amount);
+  if (!Number.isFinite(amount) || amount <= 0) return c.json({ error: "Monto inválido" }, 400);
+  const paymentMethod = normalizePaymentMethod(body.paymentMethod);
+  const advanceDate = optionalDate(body.advanceDate, "Fecha del adelanto") ?? new Date();
+  const notes = strOrEmpty(body.notes).slice(0, 500) || null;
+
+  try {
+    const created = await prisma.$transaction(async (tx) => {
+      let createdMovementId: string | null = null;
+      if (body.recordInCash && paymentMethod === "EFECTIVO") {
+        const sess = await tx.cashSession.findFirst({
+          where: { organizationId: jwt.orgId, userId: jwt.sub, closedAt: null, openedAt: { gte: currentDayStart() } },
+        });
+        if (!sess) throw new Error("CASH_SESSION_REQUIRED");
+        const { efectivoCajaSugerido } = await buildCashDiaryForSession(jwt.orgId, jwt.sub, sess, new Date(), tx);
+        if (efectivoCajaSugerido - amount < -0.0001) throw new Error("CASH_INSUFFICIENT");
+        const mov = await tx.cashMovement.create({
+          data: {
+            organizationId: jwt.orgId,
+            sessionId: sess.id,
+            userId: jwt.sub,
+            category: "RETIRO",
+            amount,
+            hasVoucher: false,
+            note: `Adelanto sueldo: ${emp.name}${notes ? ` · ${notes}` : ""}`.slice(0, 500),
+          },
+        });
+        createdMovementId = mov.id;
+      }
+      const adv = await tx.employeeAdvance.create({
+        data: {
+          organizationId: jwt.orgId,
+          employeeId: emp.id,
+          userId: jwt.sub,
+          cashMovementId: createdMovementId,
+          amount,
+          paymentMethod,
+          status: "PENDIENTE",
+          notes,
+          advanceDate,
+        },
+        include: employeeAdvanceInclude,
+      });
+      if (createdMovementId) {
+        await tx.cashMovement.update({
+          where: { id: createdMovementId },
+          data: { linkedAdvanceId: adv.id },
+        });
+      }
+      return adv;
+    });
+    return c.json(created, 201);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "";
+    if (msg === "CASH_SESSION_REQUIRED") {
+      return c.json({ error: "No tiene una caja abierta hoy para descontar el efectivo." }, 400);
+    }
+    if (msg === "CASH_INSUFFICIENT") {
+      return c.json({ error: "No hay suficiente efectivo en su caja abierta para este adelanto." }, 400);
+    }
+    throw e;
+  }
+});
+
+api.delete("/employee-advances/:id", requireAdmin, async (c) => {
+  const jwt = c.get("jwt");
+  const id = c.req.param("id");
+  const adv = await prisma.employeeAdvance.findFirst({ where: { id, organizationId: jwt.orgId } });
+  if (!adv) return c.json({ error: "Adelanto no encontrado" }, 404);
+  if (adv.status !== "PENDIENTE") {
+    return c.json({ error: "No se puede eliminar un adelanto ya descontado en planilla." }, 400);
+  }
+  await prisma.$transaction(async (tx) => {
+    if (adv.cashMovementId) {
+      await tx.cashMovement.updateMany({
+        where: { id: adv.cashMovementId, organizationId: jwt.orgId, linkedAdvanceId: adv.id },
+        data: { linkedAdvanceId: null },
+      });
+    }
+    await tx.employeeAdvance.delete({ where: { id: adv.id } });
+  });
+  return c.json({ ok: true });
+});
+
 api.get("/payroll-periods", requirePermission(PERMISSION_KEYS.PAYROLL_VIEW), async (c) => {
   const jwt = c.get("jwt");
   const list = await prisma.payrollPeriod.findMany({
@@ -6612,6 +7139,7 @@ api.post("/payroll-periods", requireAdmin, async (c) => {
     month: number;
     notes?: string | null;
     lines: PayrollLineBody[];
+    advanceIds?: string[];
   }>();
   const year = Math.floor(Number(body.year));
   const month = Math.floor(Number(body.month));
@@ -6619,6 +7147,9 @@ api.post("/payroll-periods", requireAdmin, async (c) => {
     return c.json({ error: "Año o mes inválido" }, 400);
   }
   if (!Array.isArray(body.lines) || !body.lines.length) return c.json({ error: "Agregue al menos una línea de planilla" }, 400);
+  const advanceIds = Array.isArray(body.advanceIds)
+    ? body.advanceIds.filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+    : [];
   try {
     const created = await prisma.$transaction(async (tx) => {
       const exists = await tx.payrollPeriod.findUnique({
@@ -6634,7 +7165,7 @@ api.post("/payroll-periods", requireAdmin, async (c) => {
         if (!emp) throw new Error("EMP_NOT_FOUND");
         resolvePayrollLineBody(L);
       }
-      return tx.payrollPeriod.create({
+      const period = await tx.payrollPeriod.create({
         data: {
           organizationId: jwt.orgId,
           userId: jwt.sub,
@@ -6667,6 +7198,20 @@ api.post("/payroll-periods", requireAdmin, async (c) => {
         },
         include: payrollPeriodInclude,
       });
+      if (advanceIds.length > 0) {
+        await tx.employeeAdvance.updateMany({
+          where: {
+            id: { in: advanceIds },
+            organizationId: jwt.orgId,
+            status: "PENDIENTE",
+          },
+          data: {
+            status: "DESCONTADO",
+            payrollPeriodId: period.id,
+          },
+        });
+      }
+      return period;
     });
     return c.json(created, 201);
   } catch (e) {

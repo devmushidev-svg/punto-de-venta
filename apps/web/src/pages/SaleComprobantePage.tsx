@@ -13,9 +13,12 @@ import { DEFAULT_TICKET_SETTINGS, parseTicketSettings, type TicketSettings } fro
 import { formatCalendarDate } from "../lib/dateOnly";
 import { saleTermsLabel } from "../lib/saleTerms";
 
+type ComprobantePaperFormat = "letter" | "half_letter" | "preprinted";
+
 type ComprobanteCfg = {
   title?: string;
   showSku?: boolean;
+  paperFormat?: ComprobantePaperFormat;
 };
 
 /** Datos de facturación SAR configurados en Configuración → Facturación (los mismos que usa el ticket). */
@@ -25,9 +28,11 @@ function parseComprobante(inv: Record<string, unknown> | undefined): Comprobante
   const c = inv?.comprobante;
   if (!c || typeof c !== "object") return {};
   const o = c as Record<string, unknown>;
+  const rawPaper = o.paperFormat;
   return {
     title: typeof o.title === "string" ? o.title : undefined,
     showSku: typeof o.showSku === "boolean" ? o.showSku : undefined,
+    paperFormat: rawPaper === "half_letter" || rawPaper === "preprinted" ? rawPaper : "letter",
   };
 }
 
@@ -42,6 +47,7 @@ export function SaleComprobantePage() {
   const [org, setOrg] = useState<OrganizationFull | null>(null);
   const [ticket, setTicket] = useState<TicketSettings>(DEFAULT_TICKET_SETTINGS);
   const [comp, setComp] = useState<ComprobanteCfg>({});
+  const [paperFormatOverride, setPaperFormatOverride] = useState<ComprobantePaperFormat | null>(null);
   const [sar, setSar] = useState<SarCfg>({});
   const [pdfBusy, setPdfBusy] = useState(false);
   const [metaLoaded, setMetaLoaded] = useState(0);
@@ -80,13 +86,19 @@ export function SaleComprobantePage() {
       .finally(() => setMetaLoaded((n) => n + 1));
   }, [token]);
 
-  // Esta página se imprime en carta: su @page va después del de 80 mm del ticket y lo reemplaza.
+  const paperFormat: ComprobantePaperFormat = paperFormatOverride ?? comp.paperFormat ?? "letter";
+  const isHalfLetter = paperFormat === "half_letter";
+  const isPreprinted = paperFormat === "preprinted";
+
+  // Regla @page dinámica según formato: carta completa, media carta (8.5×5.5 in) o preimpreso.
   useEffect(() => {
     const style = document.createElement("style");
-    style.textContent = "@media print { @page { size: letter; margin: 12mm; } }";
+    style.textContent = isHalfLetter
+      ? "@media print { @page { size: 8.5in 5.5in; margin: 7mm; } }"
+      : "@media print { @page { size: letter; margin: 12mm; } }";
     document.head.appendChild(style);
     return () => style.remove();
-  }, []);
+  }, [isHalfLetter]);
 
   // La app de escritorio espera esta señal antes de imprimir en segundo plano.
   useEffect(() => {
@@ -124,7 +136,7 @@ export function SaleComprobantePage() {
     if (!token || !id) return;
     setPdfBusy(true);
     try {
-      const blob = await apiDownload(`/api/sales/${id}/comprobante.pdf`, token);
+      const blob = await apiDownload(`/api/sales/${id}/comprobante.pdf?format=${paperFormat}`, token);
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
       const num = sale?.invoiceNumber?.replace(/[^\w.\-]+/g, "_") ?? id.slice(0, 8);
@@ -229,7 +241,39 @@ export function SaleComprobantePage() {
               Lista de ventas
             </Button>
           </Link>
+          <div
+            className="inline-flex rounded-xl border border-pf-border bg-pf-surface-elevated p-1 sm:ml-auto"
+            role="group"
+            aria-label="Formato de papel"
+          >
+            {(
+              [
+                ["letter", "Carta"],
+                ["half_letter", "Media carta"],
+                ["preprinted", "Preimpreso"],
+              ] as [ComprobantePaperFormat, string][]
+            ).map(([fmt, label]) => (
+              <button
+                key={fmt}
+                type="button"
+                aria-pressed={paperFormat === fmt}
+                onClick={() => setPaperFormatOverride(fmt)}
+                className={`min-h-9 rounded-lg px-3 text-xs font-semibold transition ${
+                  paperFormat === fmt
+                    ? "bg-pf-primary text-[color:var(--pf-primary-foreground)] shadow-sm"
+                    : "text-pf-text-secondary hover:text-pf-text"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
+        {isPreprinted ? (
+          <Card className="border-pf-warning-soft bg-pf-warning-soft/75 p-3.5 text-xs text-pf-text">
+            <strong>Modo formulario preimpreso:</strong> el encabezado de empresa, logo, títulos y líneas fijas se atenúan en pantalla y <strong>se ocultan al imprimir / generar PDF</strong> para calzar en papelería impresa.
+          </Card>
+        ) : null}
         <Card className="border-pf-info-soft bg-pf-info-soft p-4 text-sm text-pf-text shadow-md">
           <p className="font-medium text-pf-text">Impresión y PDF</p>
           <p className="mt-1 text-pf-text-tertiary">
@@ -251,52 +295,56 @@ export function SaleComprobantePage() {
       <article
         key={copy}
         id={copy === 0 ? "pf-comprobante-print" : undefined}
-        className={`rounded-xl border border-pf-border bg-white p-6 shadow-sm print:rounded-none print:border-0 print:shadow-none md:p-8 ${
-          copy > 0 ? "hidden print:block print:[break-before:page]" : ""
-        }`}
+        className={`rounded-xl border border-pf-border bg-white shadow-sm print:rounded-none print:border-0 print:shadow-none ${
+          isHalfLetter ? "p-4 md:p-5 text-xs" : "p-6 md:p-8"
+        } ${copy > 0 ? "hidden print:block print:[break-before:page]" : ""}`}
       >
-        <header className="flex flex-col gap-4 border-b border-pf-border pb-6 sm:flex-row sm:justify-between sm:items-start">
-          <div className="min-w-0 space-y-2">
+        <header
+          className={`flex flex-col gap-3 border-b border-pf-border sm:flex-row sm:justify-between sm:items-start ${
+            isHalfLetter ? "pb-3" : "pb-6"
+          } ${isPreprinted ? "print:border-transparent" : ""}`}
+        >
+          <div className={`min-w-0 ${isHalfLetter ? "space-y-1" : "space-y-2"} ${isPreprinted ? "opacity-30 print:invisible" : ""}`}>
             {o?.logoUrl ? (
-              <img src={o.logoUrl} alt="" className="h-14 w-auto max-w-[200px] object-contain" />
+              <img src={o.logoUrl} alt="" className={`${isHalfLetter ? "h-9" : "h-14"} w-auto max-w-[200px] object-contain`} />
             ) : null}
-            <h1 className="text-xl font-semibold tracking-tight text-pf-text">{o?.name ?? organization?.name ?? "Empresa"}</h1>
-            {o?.slogan ? <p className="text-sm text-pf-text-tertiary">{o.slogan}</p> : null}
+            <h1 className={`${isHalfLetter ? "text-base" : "text-xl"} font-semibold tracking-tight text-pf-text`}>{o?.name ?? organization?.name ?? "Empresa"}</h1>
+            {o?.slogan && !isHalfLetter ? <p className="text-sm text-pf-text-tertiary">{o.slogan}</p> : null}
             {ticket.headerLine ? (
-              <p className="text-sm text-pf-text-secondary whitespace-pre-line">{ticket.headerLine}</p>
+              <p className={`${isHalfLetter ? "text-xs" : "text-sm"} text-pf-text-secondary whitespace-pre-line`}>{ticket.headerLine}</p>
             ) : null}
-            {addrLine ? <p className="text-sm text-pf-text-secondary">{addrLine}</p> : null}
-            <div className="text-sm text-pf-text-tertiary space-y-0.5">
+            {addrLine ? <p className={`${isHalfLetter ? "text-xs" : "text-sm"} text-pf-text-secondary`}>{addrLine}</p> : null}
+            <div className={`${isHalfLetter ? "text-xs" : "text-sm"} text-pf-text-tertiary space-y-0.5`}>
               {o?.taxId ? (
                 <p>
                   <span className="text-pf-muted">{o.taxIdType ?? "RTN"}</span> {o.taxId}
                 </p>
               ) : null}
               {o?.phone ? <p>Tel. {o.phone}</p> : null}
-              {o?.email ? <p className="break-all">{o.email}</p> : null}
+              {o?.email && !isHalfLetter ? <p className="break-all">{o.email}</p> : null}
             </div>
           </div>
-          <div className="shrink-0 text-left sm:text-right space-y-1">
+          <div className={`shrink-0 text-left sm:text-right ${isHalfLetter ? "space-y-0.5" : "space-y-1"}`}>
             {copies.length > 1 ? (
               <p className="text-xs font-bold text-pf-text">{copy === 0 ? "ORIGINAL: CLIENTE" : "COPIA: EMISOR"}</p>
             ) : null}
-            <p className="text-xs font-semibold text-pf-muted">{title}</p>
-            <p className="text-lg font-mono font-semibold text-pf-text">No. {sale.invoiceNumber ?? sale.id.slice(0, 8)}</p>
-            <p className="text-sm text-pf-text-tertiary">{formatDate(sale.saleDate)}</p>
+            <p className={`text-xs font-semibold text-pf-muted ${isPreprinted ? "opacity-30 print:invisible" : ""}`}>{title}</p>
+            <p className={`${isHalfLetter ? "text-sm" : "text-lg"} font-mono font-semibold text-pf-text`}>No. {sale.invoiceNumber ?? sale.id.slice(0, 8)}</p>
+            <p className={`${isHalfLetter ? "text-xs" : "text-sm"} text-pf-text-tertiary`}>{formatDate(sale.saleDate)}</p>
             {sale.terms ? (
-              <p className="text-sm">
+              <p className={isHalfLetter ? "text-xs" : "text-sm"}>
                 <span className="text-pf-muted">Términos: </span>
                 {saleTermsLabel(sale.terms)}
               </p>
             ) : null}
             {cai ? (
-              <p className="text-xs text-pf-text-secondary [overflow-wrap:anywhere]">
+              <p className={`text-xs text-pf-text-secondary [overflow-wrap:anywhere] ${isPreprinted ? "opacity-30 print:invisible" : ""}`}>
                 <span className="text-pf-muted">CAI: </span>
                 {cai}
               </p>
             ) : null}
             {sale.dueDate ? (
-              <p className="text-sm">
+              <p className={isHalfLetter ? "text-xs" : "text-sm"}>
                 <span className="text-pf-muted">Vence: </span>
                 {formatDate(sale.dueDate)}
               </p>
@@ -304,8 +352,8 @@ export function SaleComprobantePage() {
           </div>
         </header>
 
-        <section className="py-5 space-y-1 text-sm">
-          <h2 className="text-xs font-semibold text-pf-muted">Cliente</h2>
+        <section className={`${isHalfLetter ? "py-2.5 text-xs" : "py-5 text-sm"} space-y-1`}>
+          <h2 className={`text-xs font-semibold text-pf-muted ${isPreprinted ? "opacity-30 print:invisible" : ""}`}>Cliente</h2>
           {sale.customer ? (
             <div className="text-pf-text">
               <p className="font-medium text-pf-text">{sale.customer.name}</p>
@@ -321,33 +369,33 @@ export function SaleComprobantePage() {
           )}
         </section>
 
-        <div className="overflow-x-auto border border-pf-border rounded-lg print:border-pf-border">
-          <table className="w-full min-w-[640px] text-sm">
-            <thead>
+        <div className={`overflow-x-auto border border-pf-border rounded-lg ${isPreprinted ? "print:border-transparent" : "print:border-pf-border"}`}>
+          <table className={`w-full min-w-[640px] ${isHalfLetter ? "text-xs" : "text-sm"}`}>
+            <thead className={isPreprinted ? "opacity-30 print:invisible" : ""}>
               <tr className="bg-pf-surface border-b border-pf-border text-left text-xs font-medium text-pf-muted">
-                {showSku ? <th className="p-2 w-24">Código</th> : null}
-                <th className="p-2">Descripción</th>
-                <th className="p-2 text-right w-20">Cant.</th>
-                <th className="p-2 text-right whitespace-nowrap">P. unit.</th>
-                <th className="p-2 text-right w-14">%Desc.</th>
-                <th className="p-2 text-right w-14">ISV</th>
-                <th className="p-2 text-right whitespace-nowrap">Total</th>
+                {showSku ? <th className={`${isHalfLetter ? "p-1.5" : "p-2"} w-24`}>Código</th> : null}
+                <th className={isHalfLetter ? "p-1.5" : "p-2"}>Descripción</th>
+                <th className={`${isHalfLetter ? "p-1.5" : "p-2"} text-right w-20`}>Cant.</th>
+                <th className={`${isHalfLetter ? "p-1.5" : "p-2"} text-right whitespace-nowrap`}>P. unit.</th>
+                <th className={`${isHalfLetter ? "p-1.5" : "p-2"} text-right w-14`}>%Desc.</th>
+                <th className={`${isHalfLetter ? "p-1.5" : "p-2"} text-right w-14`}>ISV</th>
+                <th className={`${isHalfLetter ? "p-1.5" : "p-2"} text-right whitespace-nowrap`}>Total</th>
               </tr>
             </thead>
             <tbody>
               {sale.lines.map((l) => (
-                <tr key={l.id} className="border-b border-pf-border">
+                <tr key={l.id} className={`border-b border-pf-border ${isPreprinted ? "print:border-transparent" : ""}`}>
                   {showSku ? (
-                    <td className="p-2 font-mono text-xs text-pf-text-secondary align-top">{l.product.sku}</td>
+                    <td className={`${isHalfLetter ? "p-1.5" : "p-2"} font-mono text-xs text-pf-text-secondary align-top`}>{l.product.sku}</td>
                   ) : null}
-                  <td className="p-2 text-pf-text align-top">{l.product.name}</td>
-                  <td className="p-2 text-right tabular-nums align-top">{l.qty}</td>
-                  <td className="p-2 text-right tabular-nums whitespace-nowrap align-top">
+                  <td className={`${isHalfLetter ? "p-1.5" : "p-2"} text-pf-text align-top`}>{l.product.name}</td>
+                  <td className={`${isHalfLetter ? "p-1.5" : "p-2"} text-right tabular-nums align-top`}>{l.qty}</td>
+                  <td className={`${isHalfLetter ? "p-1.5" : "p-2"} text-right tabular-nums whitespace-nowrap align-top`}>
                     {formatMoney(sym, l.unitPrice)}
                   </td>
-                  <td className="p-2 text-right tabular-nums align-top">{l.discountPercent > 0 ? l.discountPercent : "—"}</td>
-                  <td className="p-2 text-right tabular-nums align-top">{l.taxPercent > 0 ? `${l.taxPercent}%` : "—"}</td>
-                  <td className="p-2 text-right font-medium tabular-nums whitespace-nowrap align-top">
+                  <td className={`${isHalfLetter ? "p-1.5" : "p-2"} text-right tabular-nums align-top`}>{l.discountPercent > 0 ? l.discountPercent : "—"}</td>
+                  <td className={`${isHalfLetter ? "p-1.5" : "p-2"} text-right tabular-nums align-top`}>{l.taxPercent > 0 ? `${l.taxPercent}%` : "—"}</td>
+                  <td className={`${isHalfLetter ? "p-1.5" : "p-2"} text-right font-medium tabular-nums whitespace-nowrap align-top`}>
                     {formatMoney(sym, l.lineTotal)}
                   </td>
                 </tr>
@@ -356,7 +404,7 @@ export function SaleComprobantePage() {
           </table>
         </div>
 
-        <footer className="mt-6 flex flex-col gap-4 sm:flex-row sm:justify-between sm:items-end">
+        <footer className={`${isHalfLetter ? "mt-3 gap-3" : "mt-6 gap-4"} flex flex-col sm:flex-row sm:justify-between sm:items-end`}>
           <div className="text-sm text-pf-text-tertiary space-y-1">
             {seller ? (
               <p>
@@ -442,7 +490,11 @@ export function SaleComprobantePage() {
         ) : null}
 
         {hasSarBlock ? (
-          <div className="mt-6 space-y-0.5 text-center text-xs text-pf-text-secondary whitespace-pre-line">
+          <div
+            className={`${isHalfLetter ? "mt-3" : "mt-6"} space-y-0.5 text-center text-xs text-pf-text-secondary whitespace-pre-line ${
+              isPreprinted ? "opacity-30 print:invisible" : ""
+            }`}
+          >
             {cai ? <p className="[overflow-wrap:anywhere]">CAI: {cai}</p> : null}
             {rangeStart && rangeEnd ? (
               <p>
@@ -454,7 +506,11 @@ export function SaleComprobantePage() {
           </div>
         ) : null}
 
-        <p className="text-center text-xs text-pf-muted mt-8 pt-6 border-t border-pf-border whitespace-pre-line">
+        <p
+          className={`text-center text-xs text-pf-muted ${isHalfLetter ? "mt-4 pt-3" : "mt-8 pt-6"} border-t border-pf-border whitespace-pre-line ${
+            isPreprinted ? "opacity-30 print:invisible print:border-transparent" : ""
+          }`}
+        >
           {ticket.footerLine.trim() || "Documento generado electrónicamente — válido como comprobante de operación."}
         </p>
       </article>

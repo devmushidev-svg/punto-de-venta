@@ -10,7 +10,9 @@ export type SaleComprobanteModel = Sale & {
   lines: (SaleLine & { product: Product })[];
 };
 
-type ComprobanteCfg = { title?: string; showSku?: boolean };
+export type ComprobantePaperFormat = "letter" | "half_letter" | "preprinted";
+
+type ComprobanteCfg = { title?: string; showSku?: boolean; paperFormat?: ComprobantePaperFormat };
 type TicketCfg = { headerLine?: string; footerLine?: string; showTaxBreakdown?: boolean };
 type SarCfg = {
   footerSar?: string;
@@ -19,6 +21,11 @@ type SarCfg = {
   rangeEndLabel?: string;
   rangeValidUntil?: string;
 };
+
+export function normalizeComprobantePaperFormat(v: unknown): ComprobantePaperFormat {
+  if (v === "half_letter" || v === "preprinted") return v;
+  return "letter";
+}
 
 function parseInvoice(invoice: Record<string, unknown>): { comp: ComprobanteCfg; ticket: TicketCfg; sar: SarCfg } {
   const ticket = (invoice.ticket as TicketCfg) ?? {};
@@ -29,6 +36,7 @@ function parseInvoice(invoice: Record<string, unknown>): { comp: ComprobanteCfg;
     const o = c as Record<string, unknown>;
     if (typeof o.title === "string") comp.title = o.title;
     if (typeof o.showSku === "boolean") comp.showSku = o.showSku;
+    if (typeof o.paperFormat === "string") comp.paperFormat = normalizeComprobantePaperFormat(o.paperFormat);
   }
   return { comp, ticket, sar };
 }
@@ -143,13 +151,17 @@ async function loadLogoBufferForPdf(org: Organization): Promise<Buffer | null> {
   return null;
 }
 
-/** Genera PDF tipo carta alineado a la vista web del comprobante (incluye datos SAR). */
+/** Genera PDF en formato carta, media carta o formulario preimpreso (incluye datos SAR). */
 export async function buildSaleComprobantePdf(
   org: Organization,
   sale: SaleComprobanteModel,
-  invoiceJson: Record<string, unknown>
+  invoiceJson: Record<string, unknown>,
+  paperFormatOverride?: ComprobantePaperFormat,
 ): Promise<Buffer> {
   const { comp, ticket, sar } = parseInvoice(invoiceJson);
+  const paperFormat = paperFormatOverride ?? comp.paperFormat ?? "letter";
+  const isHalf = paperFormat === "half_letter";
+  const isPreprinted = paperFormat === "preprinted";
   const cai = sar.cai?.trim() || "";
   const rangeStart = sar.rangeStartLabel?.trim() || "";
   const rangeEnd = sar.rangeEndLabel?.trim() || "";
@@ -166,46 +178,50 @@ export async function buildSaleComprobantePdf(
   const addrLine = [org.address, org.city, org.department, org.zip].filter(Boolean).join(", ");
   const taxGroups = computeSarTaxGroups(sale.lines);
 
-  const logoBuf = await loadLogoBufferForPdf(org);
+  const logoBuf = isPreprinted ? null : await loadLogoBufferForPdf(org);
+  const margin = isHalf ? 28 : 48;
+  const pageSize: "LETTER" | [number, number] = isHalf ? [612, 396] : "LETTER";
 
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ margin: 48, size: "LETTER", bufferPages: true });
+    const doc = new PDFDocument({ margin, size: pageSize, bufferPages: true });
     const chunks: Buffer[] = [];
     doc.on("data", (chunk: Buffer) => chunks.push(chunk));
     doc.on("end", () => resolve(Buffer.concat(chunks)));
     doc.on("error", reject);
 
-    const pageBottom = 720;
+    const pageBottom = isHalf ? 364 : 720;
     const ensureSpace = (need: number) => {
       if (doc.y + need > pageBottom) doc.addPage();
     };
 
-    const rightW = 210;
-    const rightX = doc.page.width - 48 - rightW;
-    const topY = 48;
-    let leftColX = 48;
+    const rightW = isHalf ? 195 : 210;
+    const rightX = doc.page.width - margin - rightW;
+    const topY = isPreprinted ? 92 : margin;
+    let leftColX = margin;
     if (logoBuf) {
       try {
-        doc.image(logoBuf, 48, topY, { fit: [LOGO_FIT_W, LOGO_FIT_H] });
-        leftColX = 48 + LOGO_FIT_W + LEFT_COL_GAP;
+        doc.image(logoBuf, margin, topY, { fit: isHalf ? [88, 36] : [LOGO_FIT_W, LOGO_FIT_H] });
+        leftColX = margin + (isHalf ? 88 : LOGO_FIT_W) + LEFT_COL_GAP;
       } catch {
-        leftColX = 48;
+        leftColX = margin;
       }
     }
     const leftColW = Math.max(80, rightX - leftColX - LEFT_COL_GAP);
 
     let ry = topY;
-    doc.fontSize(8).font("Helvetica-Bold").text(title.toUpperCase(), rightX, ry, { width: rightW, align: "right" });
-    ry = doc.y + 4;
-    doc.font("Helvetica-Bold").fontSize(11).text(`No. ${docNo}`, rightX, ry, { width: rightW, align: "right" });
-    ry = doc.y + 3;
-    doc.font("Helvetica").fontSize(9).text(fmtDate(sale.saleDate), rightX, ry, { width: rightW, align: "right" });
+    if (!isPreprinted) {
+      doc.fontSize(isHalf ? 7.5 : 8).font("Helvetica-Bold").text(title.toUpperCase(), rightX, ry, { width: rightW, align: "right" });
+      ry = doc.y + (isHalf ? 2 : 4);
+    }
+    doc.font("Helvetica-Bold").fontSize(isHalf ? 9.5 : 11).text(`No. ${docNo}`, rightX, ry, { width: rightW, align: "right" });
+    ry = doc.y + 2;
+    doc.font("Helvetica").fontSize(isHalf ? 8 : 9).text(fmtDate(sale.saleDate), rightX, ry, { width: rightW, align: "right" });
     ry = doc.y + 2;
     doc.text(`Términos: ${safeLine(saleTermsLabel(sale.terms), 40)}`, rightX, ry, { width: rightW, align: "right" });
     ry = doc.y + 2;
-    if (cai) {
-      doc.fontSize(7.5).fillColor("#444444").text(`CAI: ${safeLine(cai, 80)}`, rightX, ry, { width: rightW, align: "right" });
-      doc.fillColor("#000000").fontSize(9);
+    if (cai && !isPreprinted) {
+      doc.fontSize(isHalf ? 6.5 : 7.5).fillColor("#444444").text(`CAI: ${safeLine(cai, 80)}`, rightX, ry, { width: rightW, align: "right" });
+      doc.fillColor("#000000").fontSize(isHalf ? 8 : 9);
       ry = doc.y + 2;
     }
     if (sale.dueDate) {
@@ -214,40 +230,50 @@ export async function buildSaleComprobantePdf(
     }
     const rightBottom = ry;
 
-    doc.fontSize(16).font("Helvetica-Bold").text(safeLine(org.name), leftColX, topY, { width: leftColW });
-    doc.x = leftColX;
-    doc.moveDown(0.25);
-    doc.fontSize(9).font("Helvetica");
-    if (org.slogan) doc.text(safeLine(org.slogan), { width: leftColW });
-    if (ticket.headerLine) doc.text(safeLine(ticket.headerLine, 400), { width: Math.min(320, leftColW) });
-    if (addrLine) doc.text(safeLine(addrLine), { width: leftColW });
-    if (org.taxId) doc.text(`${org.taxIdType ?? "RTN"} ${org.taxId}`);
-    if (org.phone) doc.text(`Tel. ${safeLine(org.phone, 40)}`);
-    if (org.email) doc.text(safeLine(org.email, 60), { width: leftColW });
+    if (!isPreprinted) {
+      doc.fontSize(isHalf ? 12.5 : 16).font("Helvetica-Bold").text(safeLine(org.name), leftColX, topY, { width: leftColW });
+      doc.x = leftColX;
+      doc.moveDown(isHalf ? 0.15 : 0.25);
+      doc.fontSize(isHalf ? 7.5 : 9).font("Helvetica");
+      if (org.slogan && !isHalf) doc.text(safeLine(org.slogan), { width: leftColW });
+      if (ticket.headerLine) doc.text(safeLine(ticket.headerLine, 400), { width: Math.min(320, leftColW) });
+      if (addrLine) doc.text(safeLine(addrLine), { width: leftColW });
+      if (org.taxId) doc.text(`${org.taxIdType ?? "RTN"} ${org.taxId}`);
+      if (org.phone) doc.text(`Tel. ${safeLine(org.phone, 40)}`);
+      if (org.email && !isHalf) doc.text(safeLine(org.email, 60), { width: leftColW });
+    }
 
-    const headerFloor = Math.max(topY + 88, rightBottom + 4, topY + (logoBuf ? LOGO_FIT_H : 0) + 4);
+    const headerFloor = isPreprinted
+      ? rightBottom + 6
+      : Math.max(topY + (isHalf ? 54 : 88), rightBottom + 4, topY + (logoBuf ? (isHalf ? 36 : LOGO_FIT_H) : 0) + 4);
     doc.y = Math.max(doc.y, headerFloor);
-    doc.moveDown(0.75);
-    doc.moveTo(48, doc.y).lineTo(doc.page.width - 48, doc.y).strokeColor("#cccccc").stroke();
-    doc.moveDown(0.75);
-
-    doc.fontSize(9).font("Helvetica-Bold").text("CLIENTE", 48, doc.y);
-    doc.moveDown(0.35);
-    doc.font("Helvetica");
-    if (sale.customer) {
-      doc.font("Helvetica-Bold").text(safeLine(sale.customer.name));
-      doc.font("Helvetica");
-      if (sale.customer.taxId) doc.text(`ID fiscal: ${safeLine(sale.customer.taxId)}`);
-      const cx = [sale.customer.address, sale.customer.phone].filter(Boolean).join(" · ");
-      if (cx) doc.text(safeLine(cx, 200));
+    if (!isPreprinted) {
+      doc.moveDown(isHalf ? 0.35 : 0.75);
+      doc.moveTo(margin, doc.y).lineTo(doc.page.width - margin, doc.y).strokeColor("#cccccc").stroke();
+      doc.moveDown(isHalf ? 0.35 : 0.75);
     } else {
-      doc.fillColor("#666666").text("Consumidor final / sin cliente registrado");
+      doc.moveDown(0.4);
+    }
+
+    if (!isPreprinted) {
+      doc.fontSize(isHalf ? 8 : 9).font("Helvetica-Bold").text("CLIENTE", margin, doc.y);
+      doc.moveDown(0.2);
+    }
+    doc.fontSize(isHalf ? 8 : 9).font("Helvetica");
+    if (sale.customer) {
+      doc.font("Helvetica-Bold").text(safeLine(sale.customer.name), margin, doc.y);
+      doc.font("Helvetica");
+      if (sale.customer.taxId) doc.text(`ID fiscal: ${safeLine(sale.customer.taxId)}`, margin, doc.y);
+      const cx = [sale.customer.address, sale.customer.phone].filter(Boolean).join(" · ");
+      if (cx) doc.text(safeLine(cx, 200), margin, doc.y);
+    } else {
+      doc.fillColor("#666666").text("Consumidor final / sin cliente registrado", margin, doc.y);
       doc.fillColor("#000000");
     }
-    doc.moveDown(1);
+    doc.moveDown(isHalf ? 0.5 : 1);
 
-    const left = 48;
-    const right = doc.page.width - 48;
+    const left = margin;
+    const right = doc.page.width - margin;
     const w = right - left;
     const colSku = left;
     const colDesc = showSku ? left + 58 : left;
@@ -256,25 +282,27 @@ export async function buildSaleComprobantePdf(
     const colDisc = left + w * 0.72;
     const colTax = left + w * 0.8;
     const colTot = left + w * 0.86;
-    const rowH = 13;
+    const rowH = isHalf ? 11 : 13;
 
-    ensureSpace(36);
+    ensureSpace(30);
     const headerY = doc.y;
-    doc.fontSize(8).font("Helvetica-Bold");
-    if (showSku) doc.text("Código", colSku, headerY, { width: 54 });
-    doc.text("Descripción", colDesc, headerY, { width: colQty - colDesc - 4 });
-    doc.text("Cant.", colQty, headerY, { width: 34, align: "right" });
-    doc.text("P.unit.", colUnit, headerY, { width: 48, align: "right" });
-    doc.text("%D", colDisc, headerY, { width: 22, align: "right" });
-    doc.text("ISV", colTax, headerY, { width: 26, align: "right" });
-    doc.text("Total", colTot, headerY, { width: right - colTot, align: "right" });
-    doc.y = headerY + rowH;
-    doc.moveTo(left, doc.y).lineTo(right, doc.y).strokeColor("#e5e5e5").stroke();
-    doc.moveDown(0.35);
+    if (!isPreprinted) {
+      doc.fontSize(isHalf ? 7.5 : 8).font("Helvetica-Bold");
+      if (showSku) doc.text("Código", colSku, headerY, { width: 54 });
+      doc.text("Descripción", colDesc, headerY, { width: colQty - colDesc - 4 });
+      doc.text("Cant.", colQty, headerY, { width: 34, align: "right" });
+      doc.text("P.unit.", colUnit, headerY, { width: 48, align: "right" });
+      doc.text("%D", colDisc, headerY, { width: 22, align: "right" });
+      doc.text("ISV", colTax, headerY, { width: 26, align: "right" });
+      doc.text("Total", colTot, headerY, { width: right - colTot, align: "right" });
+      doc.y = headerY + rowH;
+      doc.moveTo(left, doc.y).lineTo(right, doc.y).strokeColor("#e5e5e5").stroke();
+      doc.moveDown(0.25);
+    }
 
-    doc.font("Helvetica").fontSize(8);
+    doc.font("Helvetica").fontSize(isHalf ? 7.5 : 8);
     for (const l of sale.lines) {
-      ensureSpace(rowH + 6);
+      ensureSpace(rowH + 5);
       const y0 = doc.y;
       const name = safeLine(l.product.name, 48);
       if (showSku) doc.text(safeLine(l.product.sku, 12), colSku, y0, { width: 54 });
@@ -288,29 +316,31 @@ export async function buildSaleComprobantePdf(
       doc.y = y0 + rowH;
     }
 
-    doc.moveDown(1);
-    ensureSpace(165);
-    const boxW = 220;
-    const boxLeft = doc.page.width - 48 - boxW;
-    const labelW = 132;
+    doc.moveDown(isHalf ? 0.5 : 1);
+    ensureSpace(isHalf ? 115 : 165);
+    const boxW = isHalf ? 205 : 220;
+    const boxLeft = doc.page.width - margin - boxW;
+    const labelW = isHalf ? 124 : 132;
     const valW = boxW - labelW;
     const startTotalsY = doc.y;
 
-    doc.font("Helvetica").fontSize(9);
+    doc.font("Helvetica").fontSize(isHalf ? 8 : 9);
     // Columna izquierda con x y ancho fijos: después de la tabla, doc.x queda en la última columna.
-    const leftCol = { width: boxLeft - 48 - LEFT_COL_GAP };
+    const leftCol = { width: boxLeft - margin - LEFT_COL_GAP };
     const seller = sale.sellerName?.trim() || sale.user?.displayName;
-    if (seller) doc.text(`Vendedor: ${safeLine(seller)}`, 48, startTotalsY, leftCol);
-    if (sale.sellerName?.trim() && sale.user?.displayName) doc.text(`Cajero: ${safeLine(sale.user.displayName)}`, 48, doc.y, leftCol);
-    if (sale.notes) doc.text(`Notas: ${safeLine(sale.notes, 300)}`, 48, doc.y, leftCol);
+    if (seller) doc.text(`Vendedor: ${safeLine(seller)}`, margin, startTotalsY, leftCol);
+    if (sale.sellerName?.trim() && sale.user?.displayName) doc.text(`Cajero: ${safeLine(sale.user.displayName)}`, margin, doc.y, leftCol);
+    if (sale.notes) doc.text(`Notas: ${safeLine(sale.notes, 300)}`, margin, doc.y, leftCol);
     const leftSummaryEndY = doc.y;
 
-    doc.fontSize(9);
+    const lineStep = isHalf ? 11 : 14;
+    const sarStep = isHalf ? 10.5 : 13;
+    doc.fontSize(isHalf ? 8 : 9);
     let ty = startTotalsY;
     if (showTax) {
       doc.text("Subtotal", boxLeft, ty, { width: labelW });
       doc.text(money(sym, sale.subtotal), boxLeft + labelW, ty, { width: valW, align: "right" });
-      ty += 14;
+      ty += lineStep;
       if (sale.lines.length > 0) {
         const isExonerada = Boolean(sale.taxExempt);
         const sarTaxRows: [string, number][] = [
@@ -321,105 +351,107 @@ export async function buildSaleComprobantePdf(
           ["ISV 15%", isExonerada ? 0 : taxGroups["15"].tax],
           ["ISV 18%", isExonerada ? 0 : taxGroups["18"].tax],
         ];
-        doc.fontSize(8.5).fillColor("#444444");
+        doc.fontSize(isHalf ? 7.5 : 8.5).fillColor("#444444");
         for (const [label, amount] of sarTaxRows) {
           doc.text(label, boxLeft, ty, { width: labelW });
           doc.text(money(sym, amount), boxLeft + labelW, ty, { width: valW, align: "right" });
-          ty += 13;
+          ty += sarStep;
         }
-        doc.fillColor("#000000").fontSize(9);
+        doc.fillColor("#000000").fontSize(isHalf ? 8 : 9);
       } else {
         doc.text("Impuesto", boxLeft, ty, { width: labelW });
         doc.text(money(sym, sale.tax), boxLeft + labelW, ty, { width: valW, align: "right" });
-        ty += 14;
+        ty += lineStep;
       }
     }
     ty += 2;
-    doc.font("Helvetica-Bold").fontSize(10).text("Total", boxLeft, ty, { width: labelW });
+    doc.font("Helvetica-Bold").fontSize(isHalf ? 9 : 10).text("Total", boxLeft, ty, { width: labelW });
     doc.text(money(sym, sale.total), boxLeft + labelW, ty, { width: valW, align: "right" });
-    ty += 17;
+    ty += isHalf ? 13 : 17;
     const payment = salePaymentRows(sale);
-    doc.font("Helvetica").fontSize(9).fillColor("#555555");
+    doc.font("Helvetica").fontSize(isHalf ? 8 : 9).fillColor("#555555");
     for (const row of payment.rows) {
       doc.text(row.label, boxLeft, ty, { width: labelW });
       doc.text(money(sym, row.amount), boxLeft + labelW, ty, { width: valW, align: "right" });
-      ty += 14;
+      ty += lineStep;
     }
     if (payment.reference) {
       doc.text(`Transferencia No. ${safeLine(payment.reference, 60)}`, boxLeft, ty, { width: boxW });
-      ty += 14;
+      ty += lineStep;
     }
     doc.fillColor("#000000");
     if (balance > 0.009) {
       doc.fillColor("#8b4513").font("Helvetica-Bold").text("Saldo", boxLeft, ty, { width: labelW });
       doc.text(money(sym, balance), boxLeft + labelW, ty, { width: valW, align: "right" });
       doc.fillColor("#000000").font("Helvetica");
-      ty += 14;
+      ty += lineStep;
     }
 
-    doc.y = Math.max(leftSummaryEndY, ty) + 16;
+    doc.y = Math.max(leftSummaryEndY, ty) + (isHalf ? 10 : 16);
 
     if (sale.taxExempt) {
-      ensureSpace(58);
-      doc.font("Helvetica-Bold").fontSize(8.5).fillColor("#1C1917");
-      doc.text("DATOS DEL ADQUIRIENTE EXONERADO (SAR)", 48, doc.y, { width: doc.page.width - 96 });
-      doc.font("Helvetica").fontSize(8).fillColor("#444444");
+      ensureSpace(46);
+      doc.font("Helvetica-Bold").fontSize(isHalf ? 7.5 : 8.5).fillColor("#1C1917");
+      doc.text("DATOS DEL ADQUIRIENTE EXONERADO (SAR)", margin, doc.y, { width: doc.page.width - margin * 2 });
+      doc.font("Helvetica").fontSize(isHalf ? 7 : 8).fillColor("#444444");
       doc.text(
         `N° Orden de Compra Exenta: ${safeLine(sale.exemptOrderNumber?.trim() || "—", 80)}`,
-        48,
+        margin,
         doc.y + 2,
-        { width: doc.page.width - 96 },
+        { width: doc.page.width - margin * 2 },
       );
       doc.text(
         `N° Constancia de Registro Exonerado: ${safeLine(sale.exemptConstancyNumber?.trim() || "—", 80)}`,
-        48,
+        margin,
         doc.y + 1,
-        { width: doc.page.width - 96 },
+        { width: doc.page.width - margin * 2 },
       );
       doc.text(
         `N° Registro de la SAG: ${safeLine(sale.exemptSagNumber?.trim() || "—", 80)}`,
-        48,
+        margin,
         doc.y + 1,
-        { width: doc.page.width - 96 },
+        { width: doc.page.width - margin * 2 },
       );
-      doc.moveDown(0.8);
+      doc.moveDown(0.5);
     }
 
-    if (hasSarBlock) {
-      ensureSpace(64);
-      doc.fontSize(8).fillColor("#444444");
+    if (hasSarBlock && !isPreprinted) {
+      ensureSpace(isHalf ? 42 : 64);
+      doc.fontSize(isHalf ? 7 : 8).fillColor("#444444");
       if (cai) {
-        doc.text(`CAI: ${safeLine(cai, 100)}`, 48, doc.y, { width: doc.page.width - 96, align: "center" });
+        doc.text(`CAI: ${safeLine(cai, 100)}`, margin, doc.y, { width: doc.page.width - margin * 2, align: "center" });
       }
       if (rangeStart && rangeEnd) {
-        doc.text(`Rango autorizado: ${safeLine(rangeStart, 60)} al ${safeLine(rangeEnd, 60)}`, 48, doc.y + 1, {
-          width: doc.page.width - 96,
+        doc.text(`Rango autorizado: ${safeLine(rangeStart, 60)} al ${safeLine(rangeEnd, 60)}`, margin, doc.y + 1, {
+          width: doc.page.width - margin * 2,
           align: "center",
         });
       }
       if (rangeValidUntilLabel) {
-        doc.text(`Fecha límite de emisión: ${safeLine(rangeValidUntilLabel, 40)}`, 48, doc.y + 1, {
-          width: doc.page.width - 96,
+        doc.text(`Fecha límite de emisión: ${safeLine(rangeValidUntilLabel, 40)}`, margin, doc.y + 1, {
+          width: doc.page.width - margin * 2,
           align: "center",
         });
       }
       if (sarFoot) {
-        doc.text(safeLine(sarFoot, 500), 48, doc.y + 2, {
-          width: doc.page.width - 96,
+        doc.text(safeLine(sarFoot, 500), margin, doc.y + 2, {
+          width: doc.page.width - margin * 2,
           align: "center",
         });
       }
-      doc.moveDown(0.9);
+      doc.moveDown(isHalf ? 0.45 : 0.9);
     }
 
-    ensureSpace(32);
-    const foot =
-      ticket.footerLine?.trim() ||
-      "Documento generado electrónicamente — válido como comprobante de operación.";
-    doc.fontSize(8).fillColor("#666666").text(safeLine(foot, 500), 48, doc.y, {
-      width: doc.page.width - 96,
-      align: "center",
-    });
+    if (!isPreprinted) {
+      ensureSpace(24);
+      const foot =
+        ticket.footerLine?.trim() ||
+        "Documento generado electrónicamente — válido como comprobante de operación.";
+      doc.fontSize(isHalf ? 7 : 8).fillColor("#666666").text(safeLine(foot, 500), margin, doc.y, {
+        width: doc.page.width - margin * 2,
+        align: "center",
+      });
+    }
 
     doc.end();
   });

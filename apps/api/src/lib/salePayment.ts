@@ -18,7 +18,8 @@ export function ensureSalePaymentColumns(): Promise<void> {
            OR (table_name = 'QuoteLine' AND column_name = 'discountPercent')
            OR (table_name = 'Customer' AND column_name IN ('creditLimit', 'defaultTerms', 'taxExempt', 'active'))
            OR (table_name = 'Supplier' AND column_name IN ('creditLimit', 'defaultTerms', 'active'))
-           OR (table_name = 'Expense' AND column_name IN ('paymentMethod', 'paymentReference'))
+           OR (table_name = 'Expense' AND column_name IN ('paymentMethod', 'paymentReference', 'fromCashMovement'))
+           OR (table_name = 'CashMovement' AND column_name IN ('linkedExpenseId', 'linkedAdvanceId'))
          )`,
     );
     const has = (t: string, c: string) => existing.some((r) => r.table_name === t && r.column_name === c);
@@ -83,18 +84,30 @@ export function ensureSalePaymentColumns(): Promise<void> {
            ADD COLUMN IF NOT EXISTS "active" BOOLEAN NOT NULL DEFAULT true`,
       );
     }
-    if (!has("Expense", "paymentMethod") || !has("Expense", "paymentReference")) {
+    if (
+      !has("Expense", "paymentMethod") ||
+      !has("Expense", "paymentReference") ||
+      !has("Expense", "fromCashMovement")
+    ) {
       await prisma.$executeRawUnsafe(
         `ALTER TABLE "Expense"
            ADD COLUMN IF NOT EXISTS "paymentMethod" TEXT NOT NULL DEFAULT 'EFECTIVO',
-           ADD COLUMN IF NOT EXISTS "paymentReference" TEXT`,
+           ADD COLUMN IF NOT EXISTS "paymentReference" TEXT,
+           ADD COLUMN IF NOT EXISTS "fromCashMovement" BOOLEAN NOT NULL DEFAULT false`,
+      );
+    }
+    if (!has("CashMovement", "linkedExpenseId") || !has("CashMovement", "linkedAdvanceId")) {
+      await prisma.$executeRawUnsafe(
+        `ALTER TABLE "CashMovement"
+           ADD COLUMN IF NOT EXISTS "linkedExpenseId" TEXT,
+           ADD COLUMN IF NOT EXISTS "linkedAdvanceId" TEXT`,
       );
     }
 
     const tables = await prisma.$queryRawUnsafe<{ table_name: string }[]>(
       `SELECT table_name FROM information_schema.tables
        WHERE table_schema = current_schema()
-         AND table_name IN ('ReceivablePayment', 'PayablePayment')`,
+         AND table_name IN ('ReceivablePayment', 'PayablePayment', 'InventoryAudit', 'InventoryAuditLine', 'EmployeeAdvance')`,
     );
     const hasTable = (t: string) => tables.some((r) => r.table_name === t);
     if (!hasTable("ReceivablePayment")) {
@@ -163,6 +176,92 @@ export function ensureSalePaymentColumns(): Promise<void> {
       );
       await prisma.$executeRawUnsafe(
         `CREATE INDEX IF NOT EXISTS "PayablePayment_paymentDate_idx" ON "PayablePayment"("paymentDate")`,
+      );
+    }
+    if (!hasTable("InventoryAudit")) {
+      await prisma.$executeRawUnsafe(
+        `CREATE TABLE IF NOT EXISTS "InventoryAudit" (
+          "id" TEXT NOT NULL,
+          "organizationId" TEXT NOT NULL,
+          "userId" TEXT NOT NULL,
+          "auditNumber" TEXT,
+          "title" TEXT NOT NULL,
+          "categoryFilter" TEXT,
+          "status" TEXT NOT NULL DEFAULT 'EN_PROCESO',
+          "notes" TEXT,
+          "adjustmentId" TEXT,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "finalizedAt" TIMESTAMP(3),
+          CONSTRAINT "InventoryAudit_pkey" PRIMARY KEY ("id"),
+          CONSTRAINT "InventoryAudit_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+          CONSTRAINT "InventoryAudit_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE
+        )`,
+      );
+      await prisma.$executeRawUnsafe(
+        `CREATE INDEX IF NOT EXISTS "InventoryAudit_organizationId_idx" ON "InventoryAudit"("organizationId")`,
+      );
+      await prisma.$executeRawUnsafe(
+        `CREATE INDEX IF NOT EXISTS "InventoryAudit_status_idx" ON "InventoryAudit"("status")`,
+      );
+    }
+    if (!hasTable("InventoryAuditLine")) {
+      await prisma.$executeRawUnsafe(
+        `CREATE TABLE IF NOT EXISTS "InventoryAuditLine" (
+          "id" TEXT NOT NULL,
+          "auditId" TEXT NOT NULL,
+          "productId" TEXT NOT NULL,
+          "systemStock" DOUBLE PRECISION NOT NULL,
+          "countedStock" DOUBLE PRECISION,
+          "unitCost" DOUBLE PRECISION NOT NULL DEFAULT 0,
+          "notes" TEXT,
+          CONSTRAINT "InventoryAuditLine_pkey" PRIMARY KEY ("id"),
+          CONSTRAINT "InventoryAuditLine_auditId_fkey" FOREIGN KEY ("auditId") REFERENCES "InventoryAudit"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+          CONSTRAINT "InventoryAuditLine_productId_fkey" FOREIGN KEY ("productId") REFERENCES "Product"("id") ON DELETE RESTRICT ON UPDATE CASCADE
+        )`,
+      );
+      await prisma.$executeRawUnsafe(
+        `CREATE UNIQUE INDEX IF NOT EXISTS "InventoryAuditLine_auditId_productId_key" ON "InventoryAuditLine"("auditId", "productId")`,
+      );
+      await prisma.$executeRawUnsafe(
+        `CREATE INDEX IF NOT EXISTS "InventoryAuditLine_auditId_idx" ON "InventoryAuditLine"("auditId")`,
+      );
+      await prisma.$executeRawUnsafe(
+        `CREATE INDEX IF NOT EXISTS "InventoryAuditLine_productId_idx" ON "InventoryAuditLine"("productId")`,
+      );
+    }
+    if (!hasTable("EmployeeAdvance")) {
+      await prisma.$executeRawUnsafe(
+        `CREATE TABLE IF NOT EXISTS "EmployeeAdvance" (
+          "id" TEXT NOT NULL,
+          "organizationId" TEXT NOT NULL,
+          "employeeId" TEXT NOT NULL,
+          "userId" TEXT NOT NULL,
+          "cashMovementId" TEXT,
+          "amount" DOUBLE PRECISION NOT NULL,
+          "paymentMethod" TEXT NOT NULL DEFAULT 'EFECTIVO',
+          "status" TEXT NOT NULL DEFAULT 'PENDIENTE',
+          "payrollPeriodId" TEXT,
+          "notes" TEXT,
+          "advanceDate" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "EmployeeAdvance_pkey" PRIMARY KEY ("id"),
+          CONSTRAINT "EmployeeAdvance_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+          CONSTRAINT "EmployeeAdvance_employeeId_fkey" FOREIGN KEY ("employeeId") REFERENCES "Employee"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+          CONSTRAINT "EmployeeAdvance_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+          CONSTRAINT "EmployeeAdvance_payrollPeriodId_fkey" FOREIGN KEY ("payrollPeriodId") REFERENCES "PayrollPeriod"("id") ON DELETE SET NULL ON UPDATE CASCADE
+        )`,
+      );
+      await prisma.$executeRawUnsafe(
+        `CREATE INDEX IF NOT EXISTS "EmployeeAdvance_organizationId_idx" ON "EmployeeAdvance"("organizationId")`,
+      );
+      await prisma.$executeRawUnsafe(
+        `CREATE INDEX IF NOT EXISTS "EmployeeAdvance_employeeId_idx" ON "EmployeeAdvance"("employeeId")`,
+      );
+      await prisma.$executeRawUnsafe(
+        `CREATE INDEX IF NOT EXISTS "EmployeeAdvance_status_idx" ON "EmployeeAdvance"("status")`,
+      );
+      await prisma.$executeRawUnsafe(
+        `CREATE INDEX IF NOT EXISTS "EmployeeAdvance_payrollPeriodId_idx" ON "EmployeeAdvance"("payrollPeriodId")`,
       );
     }
   })().catch((e) => {

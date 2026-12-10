@@ -35,9 +35,12 @@ const SETTINGS_SECTIONS = [
 ] as const;
 
 
+type ComprobantePaperFormat = "letter" | "half_letter" | "preprinted";
+
 type ComprobanteSettings = {
   title: string;
   showSku: boolean;
+  paperFormat: ComprobantePaperFormat;
 };
 
 type KitchenSettings = { kitchenPrintEnabled?: boolean; kitchenPrinterName?: string };
@@ -74,7 +77,11 @@ type SyncStatus = {
   storageBucket?: string;
 };
 
-const DEFAULT_COMPROBANTE: ComprobanteSettings = { title: "Comprobante de venta", showSku: true };
+const DEFAULT_COMPROBANTE: ComprobanteSettings = {
+  title: "Comprobante de venta",
+  showSku: true,
+  paperFormat: "letter",
+};
 
 /** Alineado a `general.salesWorkflow` en el API (Manual Smart: modos operación). */
 export type SalesWorkflow = "mixed" | "preorder_focus" | "pos_focus";
@@ -170,9 +177,11 @@ export function SettingsPage() {
       setSalesWorkflow(normalizeSalesWorkflow(gen.salesWorkflow));
       setPosBehavior(parsePosBehavior(gen.posBehavior));
       setTicket(parseTicketSettings(data.invoice?.ticket));
+      const rawPaper = data.invoice?.comprobante?.paperFormat;
       setComprobante({
-          title: data.invoice?.comprobante?.title ?? DEFAULT_COMPROBANTE.title,
-          showSku: data.invoice?.comprobante?.showSku ?? DEFAULT_COMPROBANTE.showSku,
+        title: data.invoice?.comprobante?.title ?? DEFAULT_COMPROBANTE.title,
+        showSku: data.invoice?.comprobante?.showSku ?? DEFAULT_COMPROBANTE.showSku,
+        paperFormat: rawPaper === "half_letter" || rawPaper === "preprinted" ? rawPaper : "letter",
       });
       const k = data.invoice?.kitchen;
       setKitchenPrintEnabled(!!k?.kitchenPrintEnabled);
@@ -672,6 +681,27 @@ export function SettingsPage() {
                   onChange={(v) => setPosBehavior({ ...posBehavior, retainInventoryOnSaleEdit: v })}
                   label="Al editar venta (admin): no recalcular inventario automáticamente"
                 />
+                <div className="border-t border-pf-border-soft pt-4">
+                  <Field label="Bloqueo automático de pantalla por inactividad">
+                    <Select
+                      value={String(posBehavior.autoLockMinutes)}
+                      onChange={(e) =>
+                        setPosBehavior({ ...posBehavior, autoLockMinutes: Number(e.target.value) || 0 })
+                      }
+                      className="w-full max-w-md"
+                    >
+                      <option value="0">Desactivado (solo bloqueo manual)</option>
+                      <option value="5">Después de 5 minutos sin actividad</option>
+                      <option value="10">Después de 10 minutos sin actividad</option>
+                      <option value="15">Después de 15 minutos sin actividad</option>
+                      <option value="30">Después de 30 minutos sin actividad</option>
+                      <option value="60">Después de 60 minutos sin actividad</option>
+                    </Select>
+                  </Field>
+                  <p className="mt-1 text-xs text-pf-muted">
+                    Protege la caja cuando el operador se aleja sin perder la venta en curso. Se desbloquea con la contraseña del usuario.
+                  </p>
+                </div>
               </div>
             </div>
           </Card>
@@ -771,8 +801,26 @@ export function SettingsPage() {
             </Card>
 
             <Card className="space-y-4 p-4 md:p-5">
-              <h2 className="text-base font-semibold text-pf-text">Comprobante (carta / PDF)</h2>
-              <p className="text-xs text-pf-text-tertiary">Configuración del documento impreso en formato carta.</p>
+              <h2 className="text-base font-semibold text-pf-text">Comprobante (carta / media carta / PDF)</h2>
+              <p className="text-xs text-pf-text-tertiary">Configuración del documento impreso y descargado en PDF.</p>
+              <Field label="Formato de papel predeterminado">
+                <Select
+                  value={comprobante.paperFormat}
+                  onChange={(e) =>
+                    setComprobante({
+                      ...comprobante,
+                      paperFormat:
+                        e.target.value === "half_letter" || e.target.value === "preprinted"
+                          ? e.target.value
+                          : "letter",
+                    })
+                  }
+                >
+                  <option value="letter">Carta completa (8.5 × 11 pulgadas)</option>
+                  <option value="half_letter">Media carta compacta (8.5 × 5.5 pulgadas)</option>
+                  <option value="preprinted">Formulario preimpreso (solo datos dinámicos)</option>
+                </Select>
+              </Field>
               <Field label="Título del comprobante">
                 <Input
                   value={comprobante.title}

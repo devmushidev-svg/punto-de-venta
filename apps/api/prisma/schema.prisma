@@ -56,6 +56,8 @@ model Organization {
   syncEvents         SyncEvent[]
   receivablePayments ReceivablePayment[]
   payablePayments    PayablePayment[]
+  inventoryAudits    InventoryAudit[]
+  employeeAdvances   EmployeeAdvance[]
 }
 
 model OrganizationTrial {
@@ -238,6 +240,8 @@ model User {
   receivablePayments   ReceivablePayment[]
   payablePayments      PayablePayment[]
   cashMovements        CashMovement[]
+  inventoryAudits      InventoryAudit[]
+  employeeAdvances     EmployeeAdvance[]
 
   @@unique([organizationId, username])
   @@index([branchId])
@@ -260,8 +264,9 @@ model Employee {
   active         Boolean       @default(true)
   notes          String?
   createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+  updatedAt      DateTime          @updatedAt
   payrollLines   PayrollLine[]
+  advances       EmployeeAdvance[]
 
   @@unique([organizationId, employeeCode])
   @@index([organizationId])
@@ -306,9 +311,11 @@ model Expense {
   category        String
   amount          Float
   /// Forma de pago del gasto: EFECTIVO (descuenta de caja), TRANSFERENCIA, TARJETA, DEPOSITO, CHEQUE.
-  paymentMethod   String           @default("EFECTIVO")
+  paymentMethod    String           @default("EFECTIVO")
   paymentReference String?
-  expenseDate     DateTime         @default(now())
+  /// true cuando el gasto fue organizado desde un movimiento del Diario Digital (evita descontarlo dos veces de caja).
+  fromCashMovement Boolean          @default(false)
+  expenseDate      DateTime         @default(now())
   notes           String?
   createdAt       DateTime         @default(now())
 
@@ -330,8 +337,9 @@ model PayrollPeriod {
   status         String        @default("BORRADOR")
   notes          String?
   createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+  updatedAt      DateTime          @updatedAt
   lines          PayrollLine[]
+  advances       EmployeeAdvance[]
 
   @@unique([organizationId, year, month])
   @@index([organizationId])
@@ -417,6 +425,7 @@ model Product {
   componentOfKits      ProductKitLine[]      @relation("KitComponent")
   stockTransferLines   StockTransferLine[]
   stockAdjustmentLines StockAdjustmentLine[]
+  inventoryAuditLines  InventoryAuditLine[]
   productStocks        ProductStock[]
 
   @@unique([organizationId, sku])
@@ -878,9 +887,11 @@ model CashMovement {
   user           User         @relation(fields: [userId], references: [id])
   category       String
   amount         Float
-  hasVoucher     Boolean      @default(false)
-  note           String?
-  createdAt      DateTime     @default(now())
+  hasVoucher      Boolean      @default(false)
+  note            String?
+  linkedExpenseId String?
+  linkedAdvanceId String?
+  createdAt       DateTime     @default(now())
   syncStatus     String       @default("SYNCED")
   lastSyncedAt   DateTime?
   originDeviceId String?
@@ -1002,4 +1013,66 @@ model AuditLog {
 
   @@index([organizationId, createdAt])
   @@index([entityType, entityId])
+}
+
+/// Auditoría física completa de inventario (en proceso / finalizada).
+model InventoryAudit {
+  id             String               @id @default(cuid())
+  organizationId String
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User                 @relation(fields: [userId], references: [id])
+  auditNumber    String?
+  title          String
+  categoryFilter String?
+  status         String               @default("EN_PROCESO")
+  notes          String?
+  adjustmentId   String?
+  createdAt      DateTime             @default(now())
+  finalizedAt    DateTime?
+  lines          InventoryAuditLine[]
+
+  @@index([organizationId])
+  @@index([status])
+}
+
+model InventoryAuditLine {
+  id           String         @id @default(cuid())
+  auditId      String
+  audit        InventoryAudit @relation(fields: [auditId], references: [id], onDelete: Cascade)
+  productId    String
+  product      Product        @relation(fields: [productId], references: [id], onDelete: Restrict)
+  systemStock  Float
+  countedStock Float?
+  unitCost     Float          @default(0)
+  notes        String?
+
+  @@unique([auditId, productId])
+  @@index([auditId])
+  @@index([productId])
+}
+
+/// Adelantos de sueldo a empleados (desde Planilla o desde Diario Digital), descontables en planilla mensual.
+model EmployeeAdvance {
+  id              String         @id @default(cuid())
+  organizationId  String
+  organization    Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employeeId      String
+  employee        Employee       @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  userId          String
+  user            User           @relation(fields: [userId], references: [id])
+  cashMovementId  String?
+  amount          Float
+  paymentMethod   String         @default("EFECTIVO")
+  status          String         @default("PENDIENTE")
+  payrollPeriodId String?
+  payrollPeriod   PayrollPeriod? @relation(fields: [payrollPeriodId], references: [id], onDelete: SetNull)
+  notes           String?
+  advanceDate     DateTime       @default(now())
+  createdAt       DateTime       @default(now())
+
+  @@index([organizationId])
+  @@index([employeeId])
+  @@index([status])
+  @@index([payrollPeriodId])
 }
