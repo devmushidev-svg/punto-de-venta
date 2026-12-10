@@ -29,6 +29,29 @@ const CATEGORIES = [
   { value: "Otros", label: "Otros" },
 ] as const;
 
+const PAYMENT_METHOD_OPTIONS = [
+  { value: "EFECTIVO", label: "Efectivo (sale de caja)" },
+  { value: "TRANSFERENCIA", label: "Transferencia bancaria" },
+  { value: "TARJETA", label: "Tarjeta" },
+  { value: "DEPOSITO", label: "Depósito bancario" },
+  { value: "CHEQUE", label: "Cheque" },
+] as const;
+
+function paymentMethodBadge(method?: string): string {
+  switch ((method ?? "EFECTIVO").toUpperCase()) {
+    case "TRANSFERENCIA":
+      return "Transferencia";
+    case "TARJETA":
+      return "Tarjeta";
+    case "DEPOSITO":
+      return "Depósito";
+    case "CHEQUE":
+      return "Cheque";
+    default:
+      return "Efectivo";
+  }
+}
+
 function startEndOfTodayISO() {
   const t = new Date();
   const start = new Date(t.getFullYear(), t.getMonth(), t.getDate(), 0, 0, 0, 0);
@@ -56,11 +79,15 @@ export function ExpensesPage() {
   const [expenseBooks, setExpenseBooks] = useState<ExpenseBookRow[]>([]);
   const [bookId, setBookId] = useState("");
   const [expenseCategoryId, setExpenseCategoryId] = useState("");
+  /** Libro elegido en el modal "Libros y categorías" (independiente del formulario de gasto). */
+  const [structureBookId, setStructureBookId] = useState("");
   const [newBookName, setNewBookName] = useState("");
   const [newCategoryName, setNewCategoryName] = useState("");
   const [structureBusy, setStructureBusy] = useState(false);
   const [booksModalOpen, setBooksModalOpen] = useState(false);
   const [amount, setAmount] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<string>("EFECTIVO");
+  const [paymentReference, setPaymentReference] = useState("");
   const [expenseDate, setExpenseDate] = useState(() => localDateInputValue());
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
@@ -124,14 +151,15 @@ export function ExpensesPage() {
     void refreshCashSession();
   }, [refreshCashSession]);
 
-  const cashRequiredBlocked = canRegister && cashSessionChecked && !cashSessionOpen;
-  const cashRequiredLoading = canRegister && !cashSessionChecked;
+  const needsCash = paymentMethod === "EFECTIVO";
+  const cashRequiredBlocked = canRegister && needsCash && cashSessionChecked && !cashSessionOpen;
+  const cashRequiredLoading = canRegister && needsCash && !cashSessionChecked;
 
   async function submit() {
     if (!token || !canRegister) return;
     setErr("");
     if (cashRequiredLoading || cashRequiredBlocked) {
-      setErr("Abra una caja antes de registrar gastos.");
+      setErr("Abra una caja antes de registrar gastos en efectivo (o cambie la forma de pago).");
       return;
     }
     if (bookId && !expenseCategoryId) {
@@ -149,13 +177,18 @@ export function ExpensesPage() {
         method: "POST",
         body: JSON.stringify({
           category,
+          bookId: bookId || undefined,
+          categoryId: bookId ? expenseCategoryId : undefined,
           amount: a,
+          paymentMethod,
+          paymentReference: paymentMethod !== "EFECTIVO" ? paymentReference.trim() || undefined : undefined,
           expenseDate: expenseDate ? new Date(expenseDate + "T12:00:00").toISOString() : undefined,
           notes: notes.trim() || undefined,
         }),
         token,
       });
       setAmount("");
+      setPaymentReference("");
       setNotes("");
       await load();
     } catch (e) {
@@ -190,7 +223,7 @@ export function ExpensesPage() {
   }
 
   async function addCategoryToBook() {
-    if (!token || !isAdmin || !bookId) return;
+    if (!token || !isAdmin || !structureBookId) return;
     const n = newCategoryName.trim();
     if (!n) {
       setErr("Indique el nombre de la categoría.");
@@ -199,7 +232,7 @@ export function ExpensesPage() {
     setStructureBusy(true);
     setErr("");
     try {
-      await apiFetch(`/api/expense-books/${bookId}/categories`, {
+      await apiFetch(`/api/expense-books/${structureBookId}/categories`, {
         method: "POST",
         body: JSON.stringify({ name: n }),
         token,
@@ -336,7 +369,8 @@ export function ExpensesPage() {
                       <div className="min-w-0">
                         <p className="font-bold text-pf-text">{r.expenseCategory?.name ?? r.category}</p>
                         <p className="mt-0.5 text-xs text-pf-text-tertiary">
-                          {formatDate(r.expenseDate)} · {r.user.displayName}
+                          {formatDate(r.expenseDate)} · {paymentMethodBadge(r.paymentMethod)}
+                          {r.paymentReference ? ` (${r.paymentReference})` : ""} · {r.user.displayName}
                         </p>
                       </div>
                       <p className="shrink-0 text-base font-bold tabular-nums text-pf-text">
@@ -357,6 +391,7 @@ export function ExpensesPage() {
                 <tr className="border-b border-pf-border bg-pf-surface-soft text-left text-xs font-bold uppercase tracking-wide text-pf-text-tertiary">
                   <th className="px-4 py-3">Fecha</th>
                   <th className="px-4 py-3">Categoría</th>
+                  <th className="px-4 py-3">Forma de pago</th>
                   <th className="px-4 py-3">Notas</th>
                   <th className="px-4 py-3">Usuario</th>
                   <th className="px-4 py-3 text-right">Monto</th>
@@ -365,13 +400,13 @@ export function ExpensesPage() {
               <tbody className="divide-y divide-pf-border-soft">
                 {loading ? (
                   <tr>
-                    <td colSpan={5} className="p-8 text-center text-pf-muted">
+                    <td colSpan={6} className="p-8 text-center text-pf-muted">
                       Cargando…
                     </td>
                   </tr>
                 ) : list.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="p-10 text-center text-pf-muted">
+                    <td colSpan={6} className="p-10 text-center text-pf-muted">
                       Sin gastos registrados en el periodo seleccionado.
                     </td>
                   </tr>
@@ -389,7 +424,15 @@ export function ExpensesPage() {
                           <span className="block text-xs text-pf-text-tertiary">{r.book.name}</span>
                         ) : null}
                       </td>
-                      <td className="max-w-[240px] truncate px-4 py-3 text-pf-text-tertiary" title={r.notes ?? ""}>
+                      <td className="whitespace-nowrap px-4 py-3">
+                        <span className="inline-flex rounded-full bg-pf-surface px-2.5 py-0.5 text-xs font-semibold text-pf-text-secondary">
+                          {paymentMethodBadge(r.paymentMethod)}
+                        </span>
+                        {r.paymentReference ? (
+                          <span className="mt-0.5 block font-mono text-[11px] text-pf-muted">{r.paymentReference}</span>
+                        ) : null}
+                      </td>
+                      <td className="max-w-[220px] truncate px-4 py-3 text-pf-text-tertiary" title={r.notes ?? ""}>
                         {r.notes ?? "—"}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-pf-text-tertiary">
@@ -413,7 +456,9 @@ export function ExpensesPage() {
               <div>
                 <h2 className="text-base font-bold text-pf-text">Registrar gasto</h2>
                 <p className="mt-0.5 text-xs text-pf-text-tertiary">
-                  Se descuenta automáticamente de la caja abierta.
+                  {needsCash
+                    ? "Al pagar en efectivo se descuenta de la caja abierta."
+                    : "Pagos por banco/tarjeta no descuentan efectivo de la gaveta."}
                 </p>
               </div>
               <Receipt className="h-5 w-5 shrink-0 text-pf-primary-hover" strokeWidth={1.9} aria-hidden />
@@ -497,6 +542,34 @@ export function ExpensesPage() {
                   </Select>
                 )}
               </Field>
+
+              <Field label="Forma de pago" compact>
+                <Select
+                  value={paymentMethod}
+                  onChange={(e) => {
+                    setPaymentMethod(e.target.value);
+                    setErr("");
+                  }}
+                  className="!min-h-10 text-sm"
+                >
+                  {PAYMENT_METHOD_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+
+              {paymentMethod !== "EFECTIVO" ? (
+                <Field label="N° Referencia / Cheque (opc.)" compact>
+                  <Input
+                    value={paymentReference}
+                    onChange={(e) => setPaymentReference(e.target.value)}
+                    placeholder="Ej. Transf. 847392 o Cheque #102"
+                    className="!min-h-10 text-sm"
+                  />
+                </Field>
+              ) : null}
 
               <Field label={`Monto (${sym}) *`} compact>
                 <Input
@@ -588,11 +661,8 @@ export function ExpensesPage() {
             </p>
             <Field label="Libro" compact>
               <Select
-                value={bookId}
-                onChange={(e) => {
-                  setBookId(e.target.value);
-                  setExpenseCategoryId("");
-                }}
+                value={structureBookId}
+                onChange={(e) => setStructureBookId(e.target.value)}
                 className="!min-h-10 text-sm"
               >
                 <option value="">Elija un libro…</option>
@@ -614,7 +684,7 @@ export function ExpensesPage() {
                 type="button"
                 variant="secondary"
                 className="!min-h-10 shrink-0"
-                disabled={structureBusy || !bookId}
+                disabled={structureBusy || !structureBookId}
                 onClick={() => void addCategoryToBook()}
               >
                 Agregar

@@ -52,8 +52,12 @@ model Organization {
   branches         Branch[]
   devices          Device[]
   documentSeries   DocumentSeries[]
-  syncBatches      SyncBatch[]
-  syncEvents       SyncEvent[]
+  syncBatches        SyncBatch[]
+  syncEvents         SyncEvent[]
+  receivablePayments ReceivablePayment[]
+  payablePayments    PayablePayment[]
+  inventoryAudits    InventoryAudit[]
+  employeeAdvances   EmployeeAdvance[]
 }
 
 model OrganizationTrial {
@@ -235,7 +239,11 @@ model User {
   payrollPeriods       PayrollPeriod[]
   receivableSurcharges ReceivableSurcharge[]
   payableSurcharges    PayableSurcharge[]
+  receivablePayments   ReceivablePayment[]
+  payablePayments      PayablePayment[]
   cashMovements        CashMovement[]
+  inventoryAudits      InventoryAudit[]
+  employeeAdvances     EmployeeAdvance[]
 
   @@unique([organizationId, username])
   @@index([branchId])
@@ -258,8 +266,9 @@ model Employee {
   active         Boolean       @default(true)
   notes          String?
   createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+  updatedAt      DateTime          @updatedAt
   payrollLines   PayrollLine[]
+  advances       EmployeeAdvance[]
 
   @@unique([organizationId, employeeCode])
   @@index([organizationId])
@@ -303,7 +312,12 @@ model Expense {
   expenseCategory ExpenseCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   category        String
   amount          Float
-  expenseDate     DateTime         @default(now())
+  /// Forma de pago del gasto: EFECTIVO (descuenta de caja), TRANSFERENCIA, TARJETA, DEPOSITO, CHEQUE.
+  paymentMethod    String           @default("EFECTIVO")
+  paymentReference String?
+  /// true cuando el gasto fue organizado desde un movimiento del Diario Digital (evita descontarlo dos veces de caja).
+  fromCashMovement Boolean          @default(false)
+  expenseDate      DateTime         @default(now())
   notes           String?
   createdAt       DateTime         @default(now())
 
@@ -325,8 +339,9 @@ model PayrollPeriod {
   status         String        @default("BORRADOR")
   notes          String?
   createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+  updatedAt      DateTime          @updatedAt
   lines          PayrollLine[]
+  advances       EmployeeAdvance[]
 
   @@unique([organizationId, year, month])
   @@index([organizationId])
@@ -412,6 +427,7 @@ model Product {
   componentOfKits      ProductKitLine[]      @relation("KitComponent")
   stockTransferLines   StockTransferLine[]
   stockAdjustmentLines StockAdjustmentLine[]
+  inventoryAuditLines  InventoryAuditLine[]
   productStocks        ProductStock[]
 
   @@unique([organizationId, sku])
@@ -558,6 +574,13 @@ model Customer {
   notes            String?
   /// Lista de precio por defecto (1–4) al facturar a este cliente.
   defaultPriceTier Int?
+  /// Límite de crédito permitido (0 = sin límite explícito).
+  creditLimit      Float        @default(0)
+  /// Condición de pago sugerida por defecto al seleccionar este cliente.
+  defaultTerms     String       @default("CONTADO")
+  /// Cliente exonerado de ISV por defecto (SAR Honduras).
+  taxExempt        Boolean      @default(false)
+  active           Boolean      @default(true)
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
   syncStatus       String       @default("SYNCED")
@@ -584,6 +607,9 @@ model Supplier {
   email          String?
   taxId          String?
   address        String?
+  creditLimit    Float           @default(0)
+  defaultTerms   String          @default("CONTADO")
+  active         Boolean         @default(true)
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
   syncStatus     String          @default("SYNCED")
@@ -621,8 +647,13 @@ model Sale {
   /// Número de la transferencia cuando se paga así (TRANSFERENCIA). La API crea la columna si falta.
   paymentReference     String?
   /// Efectivo que entregó el cliente (para imprimir EFECTIVO y CAMBIO). La API crea la columna si falta.
-  amountTendered       Float?
-  terms                String                @default("CONTADO")
+  amountTendered        Float?
+  /// Venta exonerada de ISV (SAR Honduras): exime ISV y registra orden/constancia/SAG.
+  taxExempt             Boolean               @default(false)
+  exemptOrderNumber     String?
+  exemptConstancyNumber String?
+  exemptSagNumber       String?
+  terms                 String                @default("CONTADO")
   status               String                @default("COMPLETADA")
   notes                String?
   priceTier            Int                   @default(1)
@@ -648,6 +679,7 @@ model Sale {
   cashSession          CashSession?          @relation(fields: [cashSessionId], references: [id], onDelete: SetNull)
   lines                SaleLine[]
   receivableSurcharges ReceivableSurcharge[]
+  receivablePayments   ReceivablePayment[]
 
   @@index([organizationId])
   @@index([branchId])
@@ -676,6 +708,32 @@ model ReceivableSurcharge {
   @@index([saleId])
 }
 
+/// Abono individual a una venta a crédito (CxC), con forma de pago, cheque/referencia y recibo.
+model ReceivablePayment {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  saleId         String
+  sale           Sale         @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id])
+  cashSessionId  String?
+  cashMovementId String?
+  receiptNumber  String?
+  amount         Float
+  paymentMethod  String       @default("EFECTIVO")
+  reference      String?
+  bankName       String?
+  checkNumber    String?
+  notes          String?
+  paymentDate    DateTime     @default(now())
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId])
+  @@index([saleId])
+  @@index([paymentDate])
+}
+
 model SaleLine {
   id              String  @id @default(cuid())
   saleId          String
@@ -684,6 +742,8 @@ model SaleLine {
   product         Product @relation(fields: [productId], references: [id])
   qty             Float
   unitPrice       Float
+  /// Costo unitario histórico al momento de la venta (para cálculo exacto de utilidad). La API crea la columna si falta.
+  unitCost        Float?
   discountPercent Float   @default(0)
   taxPercent      Float   @default(0)
   lineTotal       Float
@@ -703,6 +763,9 @@ model Purchase {
   user              User               @relation(fields: [userId], references: [id])
   reference         String?
   terms             String             @default("CONTADO")
+  /// SIN_RECIBIR (borrador pendiente de recepción física) o RECIBIDA (ya ingresó a inventario).
+  status            String             @default("RECIBIDA")
+  notes             String?
   subtotal          Float
   tax               Float
   total             Float
@@ -717,6 +780,7 @@ model Purchase {
   deletedAt         DateTime?
   lines             PurchaseLine[]
   payableSurcharges PayableSurcharge[]
+  payablePayments   PayablePayment[]
 
   @@index([organizationId])
   @@index([branchId])
@@ -739,6 +803,32 @@ model PayableSurcharge {
   createdAt  DateTime @default(now())
 
   @@index([purchaseId])
+}
+
+/// Pago individual a una compra a crédito (CxP), con forma de pago, cheque/referencia y comprobante.
+model PayablePayment {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  purchaseId     String
+  purchase       Purchase     @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id])
+  cashSessionId  String?
+  cashMovementId String?
+  receiptNumber  String?
+  amount         Float
+  paymentMethod  String       @default("EFECTIVO")
+  reference      String?
+  bankName       String?
+  checkNumber    String?
+  notes          String?
+  paymentDate    DateTime     @default(now())
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId])
+  @@index([purchaseId])
+  @@index([paymentDate])
 }
 
 model PurchaseLine {
@@ -799,9 +889,11 @@ model CashMovement {
   user           User         @relation(fields: [userId], references: [id])
   category       String
   amount         Float
-  hasVoucher     Boolean      @default(false)
-  note           String?
-  createdAt      DateTime     @default(now())
+  hasVoucher      Boolean      @default(false)
+  note            String?
+  linkedExpenseId String?
+  linkedAdvanceId String?
+  createdAt       DateTime     @default(now())
   syncStatus     String       @default("SYNCED")
   lastSyncedAt   DateTime?
   originDeviceId String?
@@ -838,6 +930,7 @@ model Quote {
   userId         String
   quoteNumber    String?
   status         String       @default("BORRADOR")
+  priceTier      Int          @default(1)
   validUntil     DateTime?
   subtotal       Float
   tax            Float
@@ -868,10 +961,11 @@ model QuoteLine {
   quote      Quote   @relation(fields: [quoteId], references: [id], onDelete: Cascade)
   productId  String
   product    Product @relation(fields: [productId], references: [id])
-  qty        Float
-  unitPrice  Float
-  taxPercent Float   @default(0)
-  lineTotal  Float
+  qty             Float
+  unitPrice       Float
+  discountPercent Float   @default(0)
+  taxPercent      Float   @default(0)
+  lineTotal       Float
 }
 
 model SupplierOrder {
@@ -921,4 +1015,66 @@ model AuditLog {
 
   @@index([organizationId, createdAt])
   @@index([entityType, entityId])
+}
+
+/// Auditoría física completa de inventario (en proceso / finalizada).
+model InventoryAudit {
+  id             String               @id @default(cuid())
+  organizationId String
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User                 @relation(fields: [userId], references: [id])
+  auditNumber    String?
+  title          String
+  categoryFilter String?
+  status         String               @default("EN_PROCESO")
+  notes          String?
+  adjustmentId   String?
+  createdAt      DateTime             @default(now())
+  finalizedAt    DateTime?
+  lines          InventoryAuditLine[]
+
+  @@index([organizationId])
+  @@index([status])
+}
+
+model InventoryAuditLine {
+  id           String         @id @default(cuid())
+  auditId      String
+  audit        InventoryAudit @relation(fields: [auditId], references: [id], onDelete: Cascade)
+  productId    String
+  product      Product        @relation(fields: [productId], references: [id], onDelete: Restrict)
+  systemStock  Float
+  countedStock Float?
+  unitCost     Float          @default(0)
+  notes        String?
+
+  @@unique([auditId, productId])
+  @@index([auditId])
+  @@index([productId])
+}
+
+/// Adelantos de sueldo a empleados (desde Planilla o desde Diario Digital), descontables en planilla mensual.
+model EmployeeAdvance {
+  id              String         @id @default(cuid())
+  organizationId  String
+  organization    Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employeeId      String
+  employee        Employee       @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  userId          String
+  user            User           @relation(fields: [userId], references: [id])
+  cashMovementId  String?
+  amount          Float
+  paymentMethod   String         @default("EFECTIVO")
+  status          String         @default("PENDIENTE")
+  payrollPeriodId String?
+  payrollPeriod   PayrollPeriod? @relation(fields: [payrollPeriodId], references: [id], onDelete: SetNull)
+  notes           String?
+  advanceDate     DateTime       @default(now())
+  createdAt       DateTime       @default(now())
+
+  @@index([organizationId])
+  @@index([employeeId])
+  @@index([status])
+  @@index([payrollPeriodId])
 }

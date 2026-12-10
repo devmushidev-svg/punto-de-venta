@@ -8,7 +8,9 @@ import {
   DoorClosed,
   ExternalLink,
   Printer,
+  Receipt,
   RefreshCw,
+  UserCheck,
   Wallet,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -36,7 +38,22 @@ type DiaryMovement = {
   amount: number;
   hasVoucher: boolean;
   note: string | null;
+  linkedExpenseId?: string | null;
+  linkedAdvanceId?: string | null;
   createdAt: string;
+};
+
+type ExpenseBookLite = {
+  id: string;
+  name: string;
+  categories: { id: string; name: string }[];
+};
+
+type EmployeeLite = {
+  id: string;
+  name: string;
+  employeeCode?: string | null;
+  active: boolean;
 };
 
 type Diary = {
@@ -807,12 +824,13 @@ function CashHistory({
     setDate(localDate(day));
   }
 
-  async function print() {
+  async function print(format: "letter" | "thermal" = "letter") {
     if (!token || printing) return;
     setPrinting(true);
     setPrintError("");
     try {
-      const blob = await apiDownload(`/api/cash-diary/close-report.html?${query}&print=1`, token);
+      const suffix = format === "thermal" ? "&format=thermal" : "";
+      const blob = await apiDownload(`/api/cash-diary/close-report.html?${query}&print=1${suffix}`, token);
       const url = URL.createObjectURL(blob);
       window.open(url, "_blank", "noopener,noreferrer");
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
@@ -865,10 +883,16 @@ function CashHistory({
         </div>
 
         {diary?.session && (
-          <Button type="button" variant="secondary" className="min-h-10 shrink-0" disabled={printing} onClick={() => void print()}>
-            <Printer className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-            {printing ? "Preparando…" : "Imprimir resumen"}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="secondary" className="min-h-10 shrink-0" disabled={printing} onClick={() => void print("letter")}>
+              <Printer className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+              {printing ? "Preparando…" : "Imprimir resumen"}
+            </Button>
+            <Button type="button" variant="secondary" className="min-h-10 shrink-0" disabled={printing} onClick={() => void print("thermal")}>
+              <Receipt className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+              Imprimir detalles (80mm)
+            </Button>
+          </div>
         )}
       </Card>
 
@@ -1067,8 +1091,121 @@ function Activity({
   refresh: () => void;
 }) {
   const { token, user } = useAuth();
+  const isAdmin = user?.role === "admin";
   const [view, setView] = useState<"sales" | "movements">("sales");
   const [editing, setEditing] = useState(false);
+
+  // Organización de movimientos del Diario Digital -> Gastos o Adelanto a empleado
+  const [expenseTarget, setExpenseTarget] = useState<DiaryMovement | null>(null);
+  const [advanceTarget, setAdvanceTarget] = useState<DiaryMovement | null>(null);
+  const [books, setBooks] = useState<ExpenseBookLite[]>([]);
+  const [employees, setEmployees] = useState<EmployeeLite[]>([]);
+  const [expBookId, setExpBookId] = useState("");
+  const [expCategoryId, setExpCategoryId] = useState("");
+  const [expCategoryText, setExpCategoryText] = useState("Gasto de caja");
+  const [expNotes, setExpNotes] = useState("");
+  const [advEmployeeId, setAdvEmployeeId] = useState("");
+  const [advNotes, setAdvNotes] = useState("");
+  const [orgBusy, setOrgBusy] = useState(false);
+  const [orgErr, setOrgErr] = useState("");
+
+  async function openToExpense(m: DiaryMovement) {
+    setOrgErr("");
+    setExpenseTarget(m);
+    setExpNotes(m.note ?? "");
+    setExpCategoryText("Gasto de caja");
+    setExpBookId("");
+    setExpCategoryId("");
+    if (token && books.length === 0) {
+      try {
+        const list = await apiFetch<ExpenseBookLite[]>("/api/expense-books", { token });
+        setBooks(list);
+        if (list[0]) {
+          setExpBookId(list[0].id);
+          if (list[0].categories[0]) {
+            setExpCategoryId(list[0].categories[0].id);
+            setExpCategoryText(list[0].categories[0].name);
+          }
+        }
+      } catch {
+        setBooks([]);
+      }
+    } else if (books[0]) {
+      setExpBookId(books[0].id);
+      if (books[0].categories[0]) {
+        setExpCategoryId(books[0].categories[0].id);
+        setExpCategoryText(books[0].categories[0].name);
+      }
+    }
+  }
+
+  async function openToAdvance(m: DiaryMovement) {
+    setOrgErr("");
+    setAdvanceTarget(m);
+    setAdvNotes(m.note ?? "");
+    setAdvEmployeeId("");
+    if (token && employees.length === 0) {
+      try {
+        const list = await apiFetch<EmployeeLite[]>("/api/employees", { token });
+        const active = list.filter((e) => e.active);
+        setEmployees(active);
+        if (active[0]) setAdvEmployeeId(active[0].id);
+      } catch {
+        setEmployees([]);
+      }
+    } else if (employees[0]) {
+      setAdvEmployeeId(employees[0].id);
+    }
+  }
+
+  async function submitToExpense() {
+    if (!token || !expenseTarget || orgBusy) return;
+    setOrgBusy(true);
+    setOrgErr("");
+    try {
+      await apiFetch(`/api/cash-movements/${expenseTarget.id}/to-expense`, {
+        method: "POST",
+        token,
+        body: JSON.stringify({
+          bookId: expBookId || null,
+          categoryId: expCategoryId || null,
+          category: expCategoryText.trim() || "Gasto de caja",
+          notes: expNotes.trim() || null,
+        }),
+      });
+      setExpenseTarget(null);
+      refresh();
+    } catch (e) {
+      setOrgErr(e instanceof Error ? e.message : "No se pudo enviar a Gastos.");
+    } finally {
+      setOrgBusy(false);
+    }
+  }
+
+  async function submitToAdvance() {
+    if (!token || !advanceTarget || !advEmployeeId || orgBusy) return;
+    setOrgBusy(true);
+    setOrgErr("");
+    try {
+      await apiFetch("/api/employee-advances", {
+        method: "POST",
+        token,
+        body: JSON.stringify({
+          employeeId: advEmployeeId,
+          cashMovementId: advanceTarget.id,
+          notes: advNotes.trim() || null,
+        }),
+      });
+      setAdvanceTarget(null);
+      refresh();
+    } catch (e) {
+      setOrgErr(e instanceof Error ? e.message : "No se pudo registrar el adelanto.");
+    } finally {
+      setOrgBusy(false);
+    }
+  }
+
+  const selectedBook = books.find((b) => b.id === expBookId);
 
   return (
     <Card className="overflow-hidden rounded-2xl p-0">
@@ -1174,14 +1311,14 @@ function Activity({
             </div>
           )}
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[480px] text-sm">
+            <table className="w-full min-w-[540px] text-sm">
               <thead>
                 <tr className="border-b border-pf-border bg-pf-surface/50 text-left text-[11px] font-semibold uppercase tracking-[0.04em] text-pf-muted">
                   <th className="px-5 py-2.5">Hora</th>
                   <th className="px-4 py-2.5">Tipo</th>
                   <th className="px-4 py-2.5 text-right">Monto</th>
                   <th className="px-5 py-2.5">Nota</th>
-                  {editing && <th className="px-4 py-2.5">Corrección</th>}
+                  {isAdmin && <th className="px-4 py-2.5 text-right">{editing ? "Corrección" : "Organizar"}</th>}
                 </tr>
               </thead>
               <tbody>
@@ -1191,7 +1328,10 @@ function Activity({
                     movement={m}
                     sym={sym}
                     token={token}
-                    editing={editing && user?.role === "admin"}
+                    isAdmin={isAdmin}
+                    editing={editing && isAdmin}
+                    onToExpense={() => void openToExpense(m)}
+                    onToAdvance={() => void openToAdvance(m)}
                     refresh={refresh}
                   />
                 ))}
@@ -1200,6 +1340,147 @@ function Activity({
           </div>
         </>
       )}
+
+      <Modal
+        open={Boolean(expenseTarget)}
+        title="Organizar movimiento en Gastos"
+        onClose={() => !orgBusy && setExpenseTarget(null)}
+        maxWidthClass="sm:max-w-lg"
+      >
+        {expenseTarget && (
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submitToExpense();
+            }}
+          >
+            <p className="rounded-xl border border-pf-border bg-pf-surface/60 px-3 py-2 text-xs text-pf-text-secondary">
+              Monto: <strong className="text-pf-text">{formatMoney(sym, expenseTarget.amount)}</strong> · No altera el efectivo esperado de caja porque este retiro ya estaba descontado del turno.
+            </p>
+            {books.length > 0 ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Libro de gastos">
+                  <Select
+                    value={expBookId}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      setExpBookId(id);
+                      const b = books.find((x) => x.id === id);
+                      if (b?.categories[0]) {
+                        setExpCategoryId(b.categories[0].id);
+                        setExpCategoryText(b.categories[0].name);
+                      } else {
+                        setExpCategoryId("");
+                      }
+                    }}
+                  >
+                    <option value="">— Sin libro —</option>
+                    {books.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="Categoría">
+                  {selectedBook && selectedBook.categories.length > 0 ? (
+                    <Select
+                      value={expCategoryId}
+                      onChange={(e) => {
+                        setExpCategoryId(e.target.value);
+                        const cat = selectedBook.categories.find((c) => c.id === e.target.value);
+                        if (cat) setExpCategoryText(cat.name);
+                      }}
+                    >
+                      {selectedBook.categories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </Select>
+                  ) : (
+                    <Input value={expCategoryText} onChange={(e) => setExpCategoryText(e.target.value)} placeholder="Ej. Insumos, transporte…" />
+                  )}
+                </Field>
+              </div>
+            ) : (
+              <Field label="Categoría del gasto">
+                <Input autoFocus value={expCategoryText} onChange={(e) => setExpCategoryText(e.target.value)} placeholder="Ej. Servicios, transporte…" />
+              </Field>
+            )}
+            <Field label="Descripción / notas">
+              <Input value={expNotes} onChange={(e) => setExpNotes(e.target.value)} placeholder="Detalle del gasto" />
+            </Field>
+            {orgErr && (
+              <p role="alert" className="rounded-xl border border-pf-danger-soft bg-pf-danger-soft px-3 py-2 text-sm font-medium text-pf-danger">
+                {orgErr}
+              </p>
+            )}
+            <div className="flex justify-end gap-2 border-t border-pf-border pt-4">
+              <Button type="button" variant="secondary" disabled={orgBusy} onClick={() => setExpenseTarget(null)}>
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={orgBusy}>
+                {orgBusy ? "Guardando…" : "Enviar a Gastos"}
+              </Button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      <Modal
+        open={Boolean(advanceTarget)}
+        title="Registrar como adelanto de empleado"
+        onClose={() => !orgBusy && setAdvanceTarget(null)}
+        maxWidthClass="sm:max-w-lg"
+      >
+        {advanceTarget && (
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submitToAdvance();
+            }}
+          >
+            <p className="rounded-xl border border-pf-border bg-pf-surface/60 px-3 py-2 text-xs text-pf-text-secondary">
+              Monto: <strong className="text-pf-text">{formatMoney(sym, advanceTarget.amount)}</strong> · Quedará como adelanto pendiente para descontar automáticamente en la próxima planilla.
+            </p>
+            {employees.length === 0 ? (
+              <p className="rounded-xl border border-pf-warning-soft bg-pf-warning-soft px-3 py-2 text-xs font-medium text-pf-warning">
+                No hay empleados activos registrados. Cree primero al empleado en el módulo Empleados.
+              </p>
+            ) : (
+              <Field label="Empleado *">
+                <Select value={advEmployeeId} onChange={(e) => setAdvEmployeeId(e.target.value)}>
+                  {employees.map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {e.employeeCode ? `${e.employeeCode} · ` : ""}
+                      {e.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            )}
+            <Field label="Notas (opcional)">
+              <Input value={advNotes} onChange={(e) => setAdvNotes(e.target.value)} placeholder="Motivo del adelanto…" />
+            </Field>
+            {orgErr && (
+              <p role="alert" className="rounded-xl border border-pf-danger-soft bg-pf-danger-soft px-3 py-2 text-sm font-medium text-pf-danger">
+                {orgErr}
+              </p>
+            )}
+            <div className="flex justify-end gap-2 border-t border-pf-border pt-4">
+              <Button type="button" variant="secondary" disabled={orgBusy} onClick={() => setAdvanceTarget(null)}>
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={orgBusy || !advEmployeeId}>
+                {orgBusy ? "Guardando…" : "Registrar adelanto"}
+              </Button>
+            </div>
+          </form>
+        )}
+      </Modal>
     </Card>
   );
 }
@@ -1208,13 +1489,19 @@ function MovementRow({
   movement: m,
   sym,
   token,
+  isAdmin,
   editing,
+  onToExpense,
+  onToAdvance,
   refresh,
 }: {
   movement: DiaryMovement;
   sym: string;
   token: string | null;
+  isAdmin: boolean;
   editing: boolean;
+  onToExpense: () => void;
+  onToAdvance: () => void;
   refresh: () => void;
 }) {
   const [category, setCategory] = useState(m.category);
@@ -1276,15 +1563,40 @@ function MovementRow({
           <span className="mt-0.5 block text-[11px] font-medium text-pf-success">Con comprobante</span>
         )}
       </td>
-      {editing && (
-        <td className="px-4 py-3">
-          <Button type="button" variant="secondary" className="min-h-9" disabled={busy || !dirty} onClick={() => void save()}>
-            {busy ? "Guardando…" : "Guardar"}
-          </Button>
-          {err && (
-            <p className="mt-1 text-xs font-medium text-pf-danger" role="alert">
-              {err}
-            </p>
+      {isAdmin && (
+        <td className="whitespace-nowrap px-4 py-3 text-right">
+          {editing ? (
+            <>
+              <Button type="button" variant="secondary" className="min-h-9" disabled={busy || !dirty} onClick={() => void save()}>
+                {busy ? "Guardando…" : "Guardar"}
+              </Button>
+              {err && (
+                <p className="mt-1 text-xs font-medium text-pf-danger" role="alert">
+                  {err}
+                </p>
+              )}
+            </>
+          ) : m.linkedExpenseId ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-pf-success-soft px-2.5 py-0.5 text-[11px] font-semibold text-pf-success">
+              <Check className="h-3 w-3" strokeWidth={2.5} aria-hidden />
+              En Gastos
+            </span>
+          ) : m.linkedAdvanceId ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-pf-info-soft px-2.5 py-0.5 text-[11px] font-semibold text-pf-info">
+              <UserCheck className="h-3 w-3" strokeWidth={2.2} aria-hidden />
+              Adelanto planilla
+            </span>
+          ) : m.category === "GASTO" || m.category === "RETIRO" ? (
+            <div className="inline-flex items-center justify-end gap-1.5">
+              <Button type="button" variant="secondary" className="min-h-8 px-2.5 text-xs" onClick={onToExpense}>
+                A Gastos
+              </Button>
+              <Button type="button" variant="ghost" className="min-h-8 px-2.5 text-xs" onClick={onToAdvance}>
+                Adelanto
+              </Button>
+            </div>
+          ) : (
+            <span className="text-xs text-pf-muted">—</span>
           )}
         </td>
       )}

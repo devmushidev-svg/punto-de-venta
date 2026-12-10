@@ -16,6 +16,30 @@ export const SALE_TERMS_OPTIONS = [
 
 export const SALE_TERMS_VALUES = SALE_TERMS_OPTIONS.map((o) => o.value);
 
+export type SaleTermOption = { value: string; label: string };
+export type SaleTermGroup = { label: string; options: SaleTermOption[] };
+
+/**
+ * Agrupa las formas de pago para los selectores de venta: "Paga ahora" y "A crédito".
+ * "Contado" y "Efectivo" significan lo mismo para el cajero: se muestra una sola opción
+ * ("Efectivo"), salvo que el valor actual sea justamente el otro (p. ej. al editar una venta vieja).
+ */
+export function groupSaleTermOptions(options: readonly SaleTermOption[], currentValue?: string): SaleTermGroup[] {
+  const has = (v: string) => options.some((o) => o.value === v);
+  const hideEfectivo = has("CONTADO") && has("EFECTIVO") && currentValue !== "EFECTIVO";
+  const immediate: SaleTermOption[] = [];
+  const credit: SaleTermOption[] = [];
+  for (const o of options) {
+    if (o.value === "EFECTIVO" && hideEfectivo) continue;
+    const label = o.value === "CONTADO" && hideEfectivo ? "Efectivo" : o.label;
+    (isCreditSaleTerm(o.value) ? credit : immediate).push({ value: o.value, label });
+  }
+  return [
+    { label: "Paga ahora", options: immediate },
+    { label: "A crédito", options: credit },
+  ].filter((g) => g.options.length > 0);
+}
+
 export const IMMEDIATE_NON_CASH_TERMS = ["TARJETA", "TRANSFERENCIA", "DEPOSITO", "CHEQUE"] as const;
 
 function normalizeTerm(terms: string): string {

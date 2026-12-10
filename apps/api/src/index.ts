@@ -48,11 +48,12 @@ import { cashMovementDelta, isCashMovementCategory } from "./lib/cashMovementMat
 import { adjustProductStock, getDefaultLocationId, migrateOrgProductStocks, setLocationQtyDelta } from "./lib/productStockLocation.js";
 import { normalizeVolumePricesPayload, resolveProductUnitPrice } from "./lib/volumePrice.js";
 import { authorizedLinePrice } from "./lib/salePricing.js";
-import { ensureSalePaymentColumns, resolveSalePayment } from "./lib/salePayment.js";
+import { ensureSalePaymentColumns, normalizePaymentMethod, resolveSalePayment } from "./lib/salePayment.js";
 import { DECLARED_ROUTES } from "./lib/authorizationManifest.js";
 import { getProductMovements } from "./lib/productMovements.js";
 import { filterExactPosProductMatches } from "./lib/productLookup.js";
-import { buildSaleComprobantePdf } from "./lib/saleComprobantePdf.js";
+import { buildSaleComprobantePdf, normalizeComprobantePaperFormat } from "./lib/saleComprobantePdf.js";
+import { summarizeInventoryAudit } from "./lib/inventoryAudit.js";
 import {
   effectivePermissionList,
   parsePermissionsJson,
@@ -91,6 +92,29 @@ import { assertProductionConfig } from "./lib/productionConfig.js";
 import { analyzeExcel, extractRecords, importSmartRecords, loadGrid, type Mapping, type SmartKind } from "./lib/smartImport.js";
 import { SellerError, activeSellers, addSeller, normalizeSellerName, readSellers, removeSeller, renameSeller, summarizeBySeller, writeSellers, type Seller } from "./lib/sellers.js";
 import { AUDIT_ENTITY_LABELS, describeAuditEvent, ensureAuditTable, isAuditedRoute, loadAuditBefore, matchParams, writeAudit } from "./lib/audit.js";
+import {
+  getReportFilterOptions,
+  REPORT_CATALOG,
+  REPORT_MAP,
+  runReport,
+  type ReportFilters,
+  type ReportId,
+} from "./lib/reportsEngine.js";
+import { buildReportExcelBuffer, buildReportPdfBuffer } from "./lib/reportsExport.js";
+import {
+  buildCustomersExcelBuffer,
+  buildOrdersExcelBuffer,
+  buildPayableReceiptPdfBuffer,
+  buildPayablesExcelBuffer,
+  buildPurchasePdfBuffer,
+  buildPurchasesExcelBuffer,
+  buildQuotePdfBuffer,
+  buildQuotesExcelBuffer,
+  buildReceivableReceiptPdfBuffer,
+  buildReceivablesExcelBuffer,
+  buildSupplierOrderPdfBuffer,
+  buildSuppliersExcelBuffer,
+} from "./lib/businessDocuments.js";
 
 assertProductionConfig();
 
@@ -1638,6 +1662,30 @@ api.get("/customers", async (c) => {
   return c.json(list);
 });
 
+api.get("/customers/export.xlsx", async (c) => {
+  const jwt = c.get("jwt");
+  const [customers, org] = await Promise.all([
+    prisma.customer.findMany({
+      where: { organizationId: jwt.orgId },
+      orderBy: { name: "asc" },
+      take: 5000,
+    }),
+    prisma.organization.findUnique({ where: { id: jwt.orgId } }),
+  ]);
+  const buf = await buildCustomersExcelBuffer(
+    { name: org?.name ?? "Empresa", currencySymbol: org?.currencySymbol },
+    customers,
+  );
+  return new Response(new Uint8Array(buf), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "Content-Disposition": `attachment; filename="clientes.xlsx"`,
+      "Cache-Control": "no-store",
+    },
+  });
+});
+
 api.get("/customers/:id", async (c) => {
   const jwt = c.get("jwt");
   const id = c.req.param("id");
@@ -1658,6 +1706,10 @@ api.post("/customers", async (c) => {
     taxId?: string;
     notes?: string;
     defaultPriceTier?: number | null;
+    creditLimit?: number;
+    defaultTerms?: string;
+    taxExempt?: boolean;
+    active?: boolean;
   }>();
   if (!strOrEmpty(body.name)) return c.json({ error: "Nombre requerido" }, 400);
   if (strOrEmpty(body.name).length > 150) return c.json({ error: "El nombre admite hasta 150 caracteres" }, 400);
@@ -1665,6 +1717,9 @@ api.post("/customers", async (c) => {
     body.defaultPriceTier == null
       ? null
       : Math.min(4, Math.max(1, Math.trunc(Number(body.defaultPriceTier))));
+  const creditLimit =
+    body.creditLimit == null ? 0 : Math.max(0, Number.isFinite(Number(body.creditLimit)) ? Number(body.creditLimit) : 0);
+  const defaultTerms = body.defaultTerms ? normalizeSaleTerms(body.defaultTerms) : "CONTADO";
   const cust = await prisma.customer.create({
     data: {
       organizationId: jwt.orgId,
@@ -1675,6 +1730,10 @@ api.post("/customers", async (c) => {
       taxId: body.taxId,
       notes: body.notes,
       defaultPriceTier: tier,
+      creditLimit,
+      defaultTerms,
+      taxExempt: Boolean(body.taxExempt),
+      active: body.active !== false,
     },
   });
   return c.json(cust, 201);
@@ -1716,9 +1775,43 @@ api.patch("/customers/:id", async (c) => {
     data.defaultPriceTier =
       t === null ? null : Math.min(4, Math.max(1, Math.trunc(Number(t))));
   }
+  if (body.creditLimit !== undefined) {
+    const cl = Number(body.creditLimit);
+    if (!Number.isFinite(cl) || cl < 0) return c.json({ error: "Límite de crédito inválido" }, 400);
+    data.creditLimit = cl;
+  }
+  if (body.defaultTerms !== undefined) {
+    data.defaultTerms = normalizeSaleTerms(String(body.defaultTerms || "CONTADO"));
+  }
+  if (body.taxExempt !== undefined) data.taxExempt = Boolean(body.taxExempt);
+  if (body.active !== undefined) data.active = Boolean(body.active);
   const r = await prisma.customer.updateMany({ where: { id, organizationId: jwt.orgId }, data });
   if (r.count === 0) return c.json({ error: "No encontrado" }, 404);
   return c.json(await prisma.customer.findUnique({ where: { id } }));
+});
+
+api.delete("/customers/:id", requireAdmin, async (c) => {
+  const jwt = c.get("jwt");
+  const id = c.req.param("id");
+  const cust = await prisma.customer.findFirst({ where: { id, organizationId: jwt.orgId } });
+  if (!cust) return c.json({ error: "No encontrado" }, 404);
+  if (/^consumidor(\s+final)?$/i.test(cust.name.trim())) {
+    return c.json({ error: "No se puede eliminar Consumidor final." }, 400);
+  }
+  const [salesCount, quotesCount] = await Promise.all([
+    prisma.sale.count({ where: { organizationId: jwt.orgId, customerId: id, deletedAt: undefined } }),
+    prisma.quote.count({ where: { organizationId: jwt.orgId, customerId: id } }),
+  ]);
+  if (salesCount > 0 || quotesCount > 0) {
+    await prisma.customer.update({ where: { id }, data: { active: false } });
+    return c.json({
+      ok: true,
+      deactivated: true,
+      message: "El cliente tiene historial de ventas o cotizaciones; se desactivó en lugar de eliminarse.",
+    });
+  }
+  await prisma.customer.delete({ where: { id } });
+  return c.json({ ok: true });
 });
 
 api.get("/suppliers", async (c) => {
@@ -1732,6 +1825,30 @@ api.get("/suppliers", async (c) => {
   );
 });
 
+api.get("/suppliers/export.xlsx", async (c) => {
+  const jwt = c.get("jwt");
+  const [suppliers, org] = await Promise.all([
+    prisma.supplier.findMany({
+      where: { organizationId: jwt.orgId },
+      orderBy: { name: "asc" },
+      take: 2000,
+    }),
+    prisma.organization.findUnique({ where: { id: jwt.orgId } }),
+  ]);
+  const buf = await buildSuppliersExcelBuffer(
+    { name: org?.name ?? "Empresa", currencySymbol: org?.currencySymbol },
+    suppliers,
+  );
+  return new Response(new Uint8Array(buf), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "Content-Disposition": `attachment; filename="proveedores.xlsx"`,
+      "Cache-Control": "no-store",
+    },
+  });
+});
+
 api.post("/suppliers", requireAdmin, async (c) => {
   const jwt = c.get("jwt");
   const body = await c.req.json<{
@@ -1740,9 +1857,15 @@ api.post("/suppliers", requireAdmin, async (c) => {
     email?: string;
     taxId?: string;
     address?: string;
+    creditLimit?: number;
+    defaultTerms?: string;
+    active?: boolean;
   }>();
   if (!strOrEmpty(body.name)) return c.json({ error: "Nombre requerido" }, 400);
   if (strOrEmpty(body.name).length > 150) return c.json({ error: "El nombre admite hasta 150 caracteres" }, 400);
+  const creditLimit =
+    body.creditLimit == null ? 0 : Math.max(0, Number.isFinite(Number(body.creditLimit)) ? Number(body.creditLimit) : 0);
+  const defaultTerms = body.defaultTerms ? normalizeSaleTerms(body.defaultTerms) : "CONTADO";
   const s = await prisma.supplier.create({
     data: {
       organizationId: jwt.orgId,
@@ -1751,6 +1874,9 @@ api.post("/suppliers", requireAdmin, async (c) => {
       email: body.email,
       taxId: body.taxId,
       address: body.address,
+      creditLimit,
+      defaultTerms,
+      active: body.active !== false,
     },
   });
   return c.json(s, 201);
@@ -1767,9 +1893,40 @@ api.patch("/suppliers/:id", requireAdmin, async (c) => {
   if (data.name !== undefined && !strOrEmpty(data.name)) return c.json({ error: "Nombre requerido" }, 400);
   if (strOrEmpty(data.name).length > 150) return c.json({ error: "El nombre admite hasta 150 caracteres" }, 400);
   if (data.name !== undefined) data.name = strOrEmpty(data.name);
+  if (body.creditLimit !== undefined) {
+    const cl = Number(body.creditLimit);
+    if (!Number.isFinite(cl) || cl < 0) return c.json({ error: "Límite de crédito inválido" }, 400);
+    data.creditLimit = cl;
+  }
+  if (body.defaultTerms !== undefined) {
+    data.defaultTerms = normalizeSaleTerms(String(body.defaultTerms || "CONTADO"));
+  }
+  if (body.active !== undefined) data.active = Boolean(body.active);
   const r = await prisma.supplier.updateMany({ where: { id, organizationId: jwt.orgId }, data });
   if (r.count === 0) return c.json({ error: "No encontrado" }, 404);
   return c.json(await prisma.supplier.findUnique({ where: { id } }));
+});
+
+api.delete("/suppliers/:id", requireAdmin, async (c) => {
+  const jwt = c.get("jwt");
+  const id = c.req.param("id");
+  const sup = await prisma.supplier.findFirst({ where: { id, organizationId: jwt.orgId } });
+  if (!sup) return c.json({ error: "No encontrado" }, 404);
+  const [purchasesCount, ordersCount, productsCount] = await Promise.all([
+    prisma.purchase.count({ where: { organizationId: jwt.orgId, supplierId: id, deletedAt: undefined } }),
+    prisma.supplierOrder.count({ where: { organizationId: jwt.orgId, supplierId: id } }),
+    prisma.product.count({ where: { organizationId: jwt.orgId, supplierId: id } }),
+  ]);
+  if (purchasesCount > 0 || ordersCount > 0 || productsCount > 0) {
+    await prisma.supplier.update({ where: { id }, data: { active: false } });
+    return c.json({
+      ok: true,
+      deactivated: true,
+      message: "El proveedor tiene historial o productos asociados; se desactivó en lugar de eliminarse.",
+    });
+  }
+  await prisma.supplier.delete({ where: { id } });
+  return c.json({ ok: true });
 });
 
 /** Fecha límite de autorización SAR (solo fecha YYYY-MM-DD, fin de día local). */
@@ -1912,6 +2069,11 @@ api.post("/sales", async (c) => {
     paymentReference?: string;
     /** Efectivo que entregó el cliente, para imprimir EFECTIVO y CAMBIO. */
     amountTendered?: number;
+    /** Venta exonerada de ISV (SAR Honduras). */
+    taxExempt?: boolean;
+    exemptOrderNumber?: string | null;
+    exemptConstancyNumber?: string | null;
+    exemptSagNumber?: string | null;
     /** ISO 8601; si se omite se usa la fecha/hora del servidor. */
     saleDate?: string;
     /** Clave de idempotencia para ventas reenviadas tras estar offline. */
@@ -1942,6 +2104,16 @@ api.post("/sales", async (c) => {
 
   const terms = normalizeSaleTerms(body.terms ?? "CONTADO");
   const priceTier = Math.min(4, Math.max(1, body.priceTier ?? 1));
+  const taxExempt = Boolean(body.taxExempt);
+  const exemptOrderNumber = taxExempt ? strOrEmpty(body.exemptOrderNumber).slice(0, 80) || null : null;
+  const exemptConstancyNumber = taxExempt ? strOrEmpty(body.exemptConstancyNumber).slice(0, 80) || null : null;
+  const exemptSagNumber = taxExempt ? strOrEmpty(body.exemptSagNumber).slice(0, 80) || null : null;
+  if (taxExempt && !exemptOrderNumber && !exemptConstancyNumber) {
+    return c.json(
+      { error: "En una venta exonerada indique al menos el N° de Orden de Compra Exenta o Constancia de Registro Exonerado." },
+      400,
+    );
+  }
   /** Apartarse del precio de catalogo o aplicar descuento exige `sales.price_override`; admin siempre puede. */
   let canOverride = await jwtUserHasPermission(jwt, PERMISSION_KEYS.SALES_PRICE_OVERRIDE);
   // Sin permiso propio, un administrador puede autorizarlo escribiendo su clave en la caja.
@@ -2001,7 +2173,7 @@ api.post("/sales", async (c) => {
   const result = await prisma.$transaction(async (tx) => {
     let subtotal = 0;
     let tax = 0;
-    const saleLines: { productId: string; qty: number; unitPrice: number; discountPercent: number; taxPercent: number; lineTotal: number }[] = [];
+    const saleLines: { productId: string; qty: number; unitPrice: number; unitCost: number; discountPercent: number; taxPercent: number; lineTotal: number }[] = [];
 
     const normalizedLines = body.lines.map((line) => ({ ...line, qty: Number(line.qty) }));
     if (normalizedLines.some((line) => !Number.isFinite(line.qty) || line.qty <= 0)) throw new Error("INVALID_QTY");
@@ -2019,15 +2191,27 @@ api.post("/sales", async (c) => {
         canOverride,
       });
       assertValidUnitPrice(unitPrice);
-      const lineTotal = unitPrice * line.qty * (1 - discountPercent / 100);
-      const taxPercent = product.taxPercent;
-      const split = splitTaxIncluded(lineTotal, taxPercent);
-      subtotal += split.net;
-      tax += split.tax;
+      const grossLine = unitPrice * line.qty * (1 - discountPercent / 100);
+      let effectiveUnitPrice = unitPrice;
+      let taxPercent = product.taxPercent;
+      let lineTotal = grossLine;
+      if (taxExempt) {
+        const stripped = splitTaxIncluded(grossLine, product.taxPercent);
+        lineTotal = Math.round(stripped.net * 100) / 100;
+        effectiveUnitPrice =
+          product.taxPercent > 0 ? Math.round((unitPrice / (1 + product.taxPercent / 100)) * 10000) / 10000 : unitPrice;
+        taxPercent = 0;
+        subtotal += lineTotal;
+      } else {
+        const split = splitTaxIncluded(grossLine, taxPercent);
+        subtotal += split.net;
+        tax += split.tax;
+      }
       saleLines.push({
         productId: product.id,
         qty: line.qty,
-        unitPrice,
+        unitPrice: effectiveUnitPrice,
+        unitCost: Number(product.cost) || 0,
         discountPercent,
         taxPercent,
         lineTotal,
@@ -2036,6 +2220,30 @@ api.post("/sales", async (c) => {
 
     const total = subtotal + tax;
     const paid = resolveSalePaid(total, terms, body.paid);
+    if (isCreditSaleTerm(terms) && bodyCustomerId && !isAdminJwt(jwt) && !priceApprovedBy) {
+      const custLimit = await tx.customer.findFirst({
+        where: { id: bodyCustomerId, organizationId: jwt.orgId },
+        select: { creditLimit: true, name: true },
+      });
+      if (custLimit && custLimit.creditLimit > 0) {
+        const openSales = await tx.sale.findMany({
+          where: { organizationId: jwt.orgId, customerId: bodyCustomerId },
+          select: { terms: true, total: true, paid: true, receivableSurcharges: { select: { amount: true } } },
+        });
+        let currentBalance = 0;
+        for (const os of openSales) {
+          if (!isCreditSaleTerm(os.terms)) continue;
+          const sur = os.receivableSurcharges.reduce((a, x) => a + x.amount, 0);
+          currentBalance += Math.max(0, os.total + sur - os.paid);
+        }
+        const projected = currentBalance + Math.max(0, total - paid);
+        if (projected > custLimit.creditLimit + 0.009) {
+          throw new HttpInputError(
+            `El cliente ${custLimit.name} excede su límite de crédito (${custLimit.creditLimit.toFixed(2)}). Saldo proyectado: ${projected.toFixed(2)}.`,
+          );
+        }
+      }
+    }
     const payment = resolveSalePayment(terms, total, body);
     const { id: cashSessionId } = await requireSaleCashSession(tx, jwt, body.cashSessionId);
 
@@ -2061,6 +2269,10 @@ api.post("/sales", async (c) => {
         total,
         paid,
         ...payment,
+        taxExempt,
+        exemptOrderNumber,
+        exemptConstancyNumber,
+        exemptSagNumber,
         cashSessionId,
         saleDate: saleDateResolved,
         dueDate: saleDueDate(terms, saleDateResolved),
@@ -2388,6 +2600,10 @@ api.patch("/sales/:id", requireAdmin, async (c) => {
     paid?: number;
     paymentReference?: string;
     amountTendered?: number;
+    taxExempt?: boolean;
+    exemptOrderNumber?: string | null;
+    exemptConstancyNumber?: string | null;
+    exemptSagNumber?: string | null;
     saleDate?: string;
     adminPassword?: string;
     lines: { productId: string; qty: number; unitPrice?: number; discountPercent?: number }[];
@@ -2489,6 +2705,7 @@ api.patch("/sales/:id", requireAdmin, async (c) => {
         productId: string;
         qty: number;
         unitPrice: number;
+        unitCost: number;
         discountPercent: number;
         taxPercent: number;
         lineTotal: number;
@@ -2498,21 +2715,46 @@ api.patch("/sales/:id", requireAdmin, async (c) => {
       if (patchLines.some((line) => !Number.isFinite(line.qty) || line.qty <= 0)) throw new Error("INVALID_QTY");
       // Stock validado con la cantidad sumada por producto (despues de devolver las lineas viejas).
       const patchProducts = await lockAndAssertSaleStock(tx, jwt.orgId, patchLines, allowOversell || retainInventoryOnSaleEdit);
+      const patchTaxExempt = body.taxExempt !== undefined ? Boolean(body.taxExempt) : existing.taxExempt;
+      const patchExemptOrder = patchTaxExempt
+        ? body.exemptOrderNumber !== undefined
+          ? strOrEmpty(body.exemptOrderNumber).slice(0, 80) || null
+          : existing.exemptOrderNumber
+        : null;
+      const patchExemptConstancy = patchTaxExempt
+        ? body.exemptConstancyNumber !== undefined
+          ? strOrEmpty(body.exemptConstancyNumber).slice(0, 80) || null
+          : existing.exemptConstancyNumber
+        : null;
+      const patchExemptSag = patchTaxExempt
+        ? body.exemptSagNumber !== undefined
+          ? strOrEmpty(body.exemptSagNumber).slice(0, 80) || null
+          : existing.exemptSagNumber
+        : null;
       for (const line of patchLines) {
         const product = patchProducts.get(line.productId);
         if (!product) throw new Error("PRODUCT_NOT_FOUND");
         const unitPrice = line.unitPrice ?? resolveProductUnitPrice(product, line.qty, priceTier);
         assertValidUnitPrice(unitPrice);
         const discountPercent = Math.min(100, Math.max(0, Number(line.discountPercent ?? 0) || 0));
-        const lineTotal = unitPrice * line.qty * (1 - discountPercent / 100);
-        const taxPercent = product.taxPercent;
-        const split = splitTaxIncluded(lineTotal, taxPercent);
-        subtotal += split.net;
-        tax += split.tax;
+        const grossLine = unitPrice * line.qty * (1 - discountPercent / 100);
+        let taxPercent = product.taxPercent;
+        let lineTotal = grossLine;
+        if (patchTaxExempt) {
+          const stripped = splitTaxIncluded(grossLine, product.taxPercent);
+          lineTotal = Math.round(stripped.net * 100) / 100;
+          taxPercent = 0;
+          subtotal += lineTotal;
+        } else {
+          const split = splitTaxIncluded(grossLine, taxPercent);
+          subtotal += split.net;
+          tax += split.tax;
+        }
         saleLines.push({
           productId: product.id,
           qty: line.qty,
           unitPrice,
+          unitCost: Number(product.cost) || 0,
           discountPercent,
           taxPercent,
           lineTotal,
@@ -2563,6 +2805,10 @@ api.patch("/sales/:id", requireAdmin, async (c) => {
           total,
           paid,
           ...payment,
+          taxExempt: patchTaxExempt,
+          exemptOrderNumber: patchExemptOrder,
+          exemptConstancyNumber: patchExemptConstancy,
+          exemptSagNumber: patchExemptSag,
           ...(saleDatePatch ? { saleDate: saleDatePatch } : {}),
           dueDate: saleDueDate(terms, finalSaleDate),
           lines: { create: saleLines },
@@ -2712,7 +2958,12 @@ api.get("/sales/:saleId/comprobante.pdf", async (c) => {
     settings = await prisma.organizationSettings.create({ data: { organizationId: jwt.orgId } });
   }
   const invoice = JSON.parse(settings.invoiceJson || "{}") as Record<string, unknown>;
-  const buf = await buildSaleComprobantePdf(org, sale, invoice);
+  const rawFormat = c.req.query("format")?.trim();
+  const formatOverride =
+    rawFormat === "letter" || rawFormat === "half_letter" || rawFormat === "preprinted"
+      ? normalizeComprobantePaperFormat(rawFormat)
+      : undefined;
+  const buf = await buildSaleComprobantePdf(org, sale, invoice, formatOverride);
   const raw = (sale.invoiceNumber ?? sale.id.slice(0, 8)).replace(/[^\w.\-]+/g, "_");
   const fname = `comprobante-${raw}.pdf`;
   c.header("Content-Type", "application/pdf");
@@ -2726,6 +2977,8 @@ api.post("/purchases", requirePermission(PERMISSION_KEYS.PURCHASES_RECORD), asyn
     supplierId?: string | null;
     reference?: string;
     terms?: string;
+    status?: "RECIBIDA" | "SIN_RECIBIR";
+    notes?: string;
     paid?: number;
     lines: { productId: string; qty: number; unitCost: number; taxPercent?: number }[];
   }>();
@@ -2742,6 +2995,7 @@ api.post("/purchases", requirePermission(PERMISSION_KEYS.PURCHASES_RECORD), asyn
 
   const terms = (body.terms ?? "CONTADO").toUpperCase();
   if (terms !== "CONTADO" && terms !== "CREDITO") return c.json({ error: "Términos de compra inválidos (CONTADO o CREDITO)" }, 400);
+  const status: "RECIBIDA" | "SIN_RECIBIR" = body.status === "SIN_RECIBIR" ? "SIN_RECIBIR" : "RECIBIDA";
   if (body.paid !== undefined && body.paid !== null && (!Number.isFinite(Number(body.paid)) || Number(body.paid) < 0)) {
     return c.json({ error: "Monto pagado inválido" }, 400);
   }
@@ -2774,20 +3028,30 @@ api.post("/purchases", requirePermission(PERMISSION_KEYS.PURCHASES_RECORD), asyn
     }
 
     const total = subtotal + tax;
-    let paid = body.paid !== undefined && body.paid !== null ? Number(body.paid) : terms === "CONTADO" ? total : 0;
+    let paid =
+      status === "SIN_RECIBIR"
+        ? 0
+        : body.paid !== undefined && body.paid !== null
+          ? Number(body.paid)
+          : terms === "CONTADO"
+            ? total
+            : 0;
     if (paid > total) paid = total;
-    if (terms === "CONTADO" && paid < total) paid = total;
-    const session = paid > 0
-      ? await requireOpenCashSession(tx, jwt.orgId, jwt.sub, undefined, isAdminJwt(jwt))
-      : null;
+    if (status === "RECIBIDA" && terms === "CONTADO" && paid < total) paid = total;
+    const session =
+      status === "RECIBIDA" && paid > 0
+        ? await requireOpenCashSession(tx, jwt.orgId, jwt.sub, undefined, isAdminJwt(jwt))
+        : null;
 
     const p = await tx.purchase.create({
       data: {
         organizationId: jwt.orgId,
         userId: jwt.sub,
         supplierId: purchaseSupplierId,
-        reference: body.reference,
+        reference: body.reference?.trim() || null,
         terms,
+        status,
+        notes: body.notes?.trim() || null,
         subtotal,
         tax,
         total,
@@ -2797,25 +3061,27 @@ api.post("/purchases", requirePermission(PERMISSION_KEYS.PURCHASES_RECORD), asyn
       include: { lines: { include: { product: true } }, supplier: true },
     });
 
-    if (session) {
-      await tx.cashMovement.create({
-        data: {
-          organizationId: jwt.orgId,
-          sessionId: session.id,
-          userId: jwt.sub,
-          category: "GASTO",
-          amount: paid,
-          note: `Pago de compra ${p.reference || p.id}`,
-        },
-      });
-    }
+    if (status === "RECIBIDA") {
+      if (session) {
+        await tx.cashMovement.create({
+          data: {
+            organizationId: jwt.orgId,
+            sessionId: session.id,
+            userId: jwt.sub,
+            category: "GASTO",
+            amount: paid,
+            note: `Pago de compra ${p.reference || p.id}`,
+          },
+        });
+      }
 
-    for (const line of linesData) {
-      await adjustProductStock(tx, jwt.orgId, line.productId, line.qty);
-      await tx.product.update({
-        where: { id: line.productId },
-        data: { cost: line.unitCost },
-      });
+      for (const line of linesData) {
+        await adjustProductStock(tx, jwt.orgId, line.productId, line.qty);
+        await tx.product.update({
+          where: { id: line.productId },
+          data: { cost: line.unitCost },
+        });
+      }
     }
 
     return p;
@@ -2843,12 +3109,332 @@ api.get(
       await prisma.purchase.findMany({
         where: { organizationId: jwt.orgId },
         orderBy: { createdAt: "desc" },
-        take: 200,
+        take: 250,
         include: { supplier: true, lines: { include: { product: true } } },
       })
     );
   }
 );
+
+api.get(
+  "/purchases/export.xlsx",
+  requireAnyPermission(PERMISSION_KEYS.PURCHASES_RECORD, PERMISSION_KEYS.PURCHASES_VIEW),
+  async (c) => {
+    const jwt = c.get("jwt");
+    const [purchases, org] = await Promise.all([
+      prisma.purchase.findMany({
+        where: { organizationId: jwt.orgId },
+        orderBy: { purchaseDate: "desc" },
+        take: 1000,
+        include: { supplier: true },
+      }),
+      prisma.organization.findUnique({ where: { id: jwt.orgId } }),
+    ]);
+    const buf = await buildPurchasesExcelBuffer(
+      { name: org?.name ?? "Empresa", currencySymbol: org?.currencySymbol },
+      purchases,
+    );
+    return new Response(new Uint8Array(buf), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": `attachment; filename="compras.xlsx"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+);
+
+api.get(
+  "/purchases/:id/pdf",
+  requireAnyPermission(PERMISSION_KEYS.PURCHASES_RECORD, PERMISSION_KEYS.PURCHASES_VIEW),
+  async (c) => {
+    const jwt = c.get("jwt");
+    const id = c.req.param("id");
+    const [purchase, org] = await Promise.all([
+      prisma.purchase.findFirst({
+        where: { id, organizationId: jwt.orgId },
+        include: { supplier: true, lines: { include: { product: true } } },
+      }),
+      prisma.organization.findUnique({ where: { id: jwt.orgId } }),
+    ]);
+    if (!purchase) return c.json({ error: "Compra no encontrada" }, 404);
+    const buf = await buildPurchasePdfBuffer(
+      {
+        name: org?.name ?? "Empresa",
+        slogan: org?.slogan,
+        taxId: org?.taxId,
+        taxIdType: org?.taxIdType,
+        phone: org?.phone,
+        email: org?.email,
+        address: org?.address,
+        city: org?.city,
+        currencySymbol: org?.currencySymbol,
+        logoUrl: org?.logoUrl,
+      },
+      purchase,
+    );
+    const raw = (purchase.reference ?? purchase.id.slice(0, 8)).replace(/[^\w.\-]+/g, "_");
+    return new Response(new Uint8Array(buf), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": `attachment; filename="compra-${raw}.pdf"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+);
+
+api.patch("/purchases/:id", requirePermission(PERMISSION_KEYS.PURCHASES_RECORD), async (c) => {
+  const jwt = c.get("jwt");
+  const id = c.req.param("id");
+  const body = await c.req.json<{
+    supplierId?: string | null;
+    reference?: string | null;
+    terms?: string;
+    notes?: string | null;
+    lines: { productId: string; qty: number; unitCost: number; taxPercent?: number }[];
+  }>();
+  if (!Array.isArray(body.lines) || !body.lines.length) return c.json({ error: "Agregue líneas" }, 400);
+  const existing = await prisma.purchase.findFirst({ where: { id, organizationId: jwt.orgId } });
+  if (!existing) return c.json({ error: "Compra no encontrada" }, 404);
+  if (existing.status !== "SIN_RECIBIR") {
+    return c.json({ error: "Solo se pueden editar compras en estado SIN RECIBIR." }, 400);
+  }
+  for (const line of body.lines) {
+    if (!Number.isFinite(Number(line.qty)) || Number(line.qty) <= 0) return c.json({ error: "Cantidad inválida" }, 400);
+    if (!Number.isFinite(Number(line.unitCost)) || Number(line.unitCost) < 0) return c.json({ error: "Costo inválido" }, 400);
+  }
+  const terms = (body.terms ?? existing.terms ?? "CONTADO").toUpperCase();
+  if (terms !== "CONTADO" && terms !== "CREDITO") return c.json({ error: "Términos inválidos" }, 400);
+  const supId = body.supplierId === undefined ? existing.supplierId : body.supplierId?.trim() || null;
+  if (supId && !(await prisma.supplier.findFirst({ where: { id: supId, organizationId: jwt.orgId }, select: { id: true } }))) {
+    return c.json({ error: "Proveedor no encontrado" }, 400);
+  }
+
+  try {
+    const updated = await prisma.$transaction(async (tx) => {
+      let subtotal = 0;
+      let tax = 0;
+      const linesData: { productId: string; qty: number; unitCost: number; taxPercent: number; lineTotal: number }[] = [];
+      for (const line of body.lines) {
+        const product = await tx.product.findFirst({ where: { id: line.productId, organizationId: jwt.orgId } });
+        if (!product) throw new Error("PRODUCT_NOT_FOUND");
+        if (product.productType === "KIT") throw new Error("KIT_NOT_PURCHASABLE");
+        const qty = Number(line.qty);
+        const unitCost = Number(line.unitCost);
+        const taxPercent = line.taxPercent ?? product.taxPercent;
+        const base = unitCost * qty;
+        const lineTax = base * (taxPercent / 100);
+        subtotal += base;
+        tax += lineTax;
+        linesData.push({ productId: product.id, qty, unitCost, taxPercent, lineTotal: base + lineTax });
+      }
+      await tx.purchaseLine.deleteMany({ where: { purchaseId: id } });
+      return tx.purchase.update({
+        where: { id },
+        data: {
+          supplierId: supId,
+          reference: body.reference !== undefined ? body.reference?.trim() || null : existing.reference,
+          terms,
+          notes: body.notes !== undefined ? body.notes?.trim() || null : existing.notes,
+          subtotal,
+          tax,
+          total: subtotal + tax,
+          lines: { create: linesData },
+        },
+        include: { supplier: true, lines: { include: { product: true } } },
+      });
+    });
+    return c.json(updated);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "";
+    if (msg === "PRODUCT_NOT_FOUND") return c.json({ error: "Producto no encontrado" }, 400);
+    if (msg === "KIT_NOT_PURCHASABLE") return c.json({ error: "Un combo (KIT) no se ingresa por compra" }, 400);
+    throw e;
+  }
+});
+
+api.post("/purchases/:id/receive", requirePermission(PERMISSION_KEYS.PURCHASES_RECORD), async (c) => {
+  const jwt = c.get("jwt");
+  const id = c.req.param("id");
+  const body = (await c.req.json().catch(() => ({}))) as { paid?: number; reference?: string; terms?: string };
+
+  try {
+    const received = await prisma.$transaction(async (tx) => {
+      await lockRows(tx, "Purchase", [id]);
+      const p = await tx.purchase.findFirst({
+        where: { id, organizationId: jwt.orgId },
+        include: { lines: true },
+      });
+      if (!p) throw new Error("PURCHASE_NOT_FOUND");
+      if (p.status !== "SIN_RECIBIR") throw new Error("ALREADY_RECEIVED");
+
+      const terms = (body.terms ?? p.terms ?? "CONTADO").toUpperCase();
+      let paid =
+        body.paid !== undefined && body.paid !== null && Number.isFinite(Number(body.paid))
+          ? Math.max(0, Number(body.paid))
+          : terms === "CONTADO"
+            ? p.total
+            : 0;
+      if (paid > p.total) paid = p.total;
+      if (terms === "CONTADO" && paid < p.total) paid = p.total;
+
+      const session =
+        paid > 0 ? await requireOpenCashSession(tx, jwt.orgId, jwt.sub, undefined, isAdminJwt(jwt)) : null;
+
+      const updated = await tx.purchase.update({
+        where: { id: p.id },
+        data: {
+          status: "RECIBIDA",
+          terms,
+          paid,
+          reference: body.reference !== undefined ? body.reference.trim() || null : p.reference,
+        },
+        include: { supplier: true, lines: { include: { product: true } } },
+      });
+
+      if (session) {
+        await tx.cashMovement.create({
+          data: {
+            organizationId: jwt.orgId,
+            sessionId: session.id,
+            userId: jwt.sub,
+            category: "GASTO",
+            amount: paid,
+            note: `Pago de compra ${updated.reference || updated.id}`,
+          },
+        });
+      }
+
+      for (const line of p.lines) {
+        await adjustProductStock(tx, jwt.orgId, line.productId, line.qty);
+        await tx.product.update({
+          where: { id: line.productId },
+          data: { cost: line.unitCost },
+        });
+      }
+
+      return updated;
+    });
+    return c.json(received);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "";
+    if (msg === "PURCHASE_NOT_FOUND") return c.json({ error: "Compra no encontrada" }, 404);
+    if (msg === "ALREADY_RECEIVED") return c.json({ error: "Esta compra ya fue recibida." }, 400);
+    if (msg === "CASH_SESSION_REQUIRED") return c.json({ error: "Abra una caja antes de finalizar compras pagadas." }, 400);
+    throw e;
+  }
+});
+
+api.post("/purchases/:id/duplicate", requirePermission(PERMISSION_KEYS.PURCHASES_RECORD), async (c) => {
+  const jwt = c.get("jwt");
+  const id = c.req.param("id");
+  const src = await prisma.purchase.findFirst({
+    where: { id, organizationId: jwt.orgId },
+    include: { lines: true },
+  });
+  if (!src) return c.json({ error: "Compra no encontrada" }, 404);
+  const dup = await prisma.purchase.create({
+    data: {
+      organizationId: jwt.orgId,
+      userId: jwt.sub,
+      supplierId: src.supplierId,
+      reference: src.reference ? `${src.reference} (copia)` : null,
+      terms: src.terms,
+      status: "SIN_RECIBIR",
+      notes: src.notes,
+      subtotal: src.subtotal,
+      tax: src.tax,
+      total: src.total,
+      paid: 0,
+      lines: {
+        create: src.lines.map((l) => ({
+          productId: l.productId,
+          qty: l.qty,
+          unitCost: l.unitCost,
+          taxPercent: l.taxPercent,
+          lineTotal: l.lineTotal,
+        })),
+      },
+    },
+    include: { supplier: true, lines: { include: { product: true } } },
+  });
+  return c.json(dup, 201);
+});
+
+api.delete("/purchases/:id", requirePermission(PERMISSION_KEYS.PURCHASES_RECORD), async (c) => {
+  const jwt = c.get("jwt");
+  const id = c.req.param("id");
+  try {
+    await prisma.$transaction(async (tx) => {
+      await lockRows(tx, "Purchase", [id]);
+      const p = await tx.purchase.findFirst({
+        where: { id, organizationId: jwt.orgId },
+        include: { lines: true, payableSurcharges: { select: { id: true } } },
+      });
+      if (!p) throw new Error("PURCHASE_NOT_FOUND");
+      if (p.status === "SIN_RECIBIR") {
+        await tx.purchase.delete({ where: { id: p.id } });
+        return;
+      }
+      if (!isAdminJwt(jwt)) throw new Error("ADMIN_REQUIRED");
+      if (p.payableSurcharges.length > 0) throw new Error("HAS_SURCHARGES");
+      for (const l of p.lines) {
+        await adjustProductStock(tx, jwt.orgId, l.productId, -l.qty);
+      }
+      await tx.purchase.update({
+        where: { id: p.id },
+        data: { deletedAt: new Date() },
+      });
+    });
+    return c.json({ ok: true });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "";
+    if (msg === "PURCHASE_NOT_FOUND") return c.json({ error: "Compra no encontrada" }, 404);
+    if (msg === "ADMIN_REQUIRED") return c.json({ error: "Solo un administrador puede eliminar compras ya recibidas." }, 403);
+    if (msg === "HAS_SURCHARGES") return c.json({ error: "No se puede eliminar una compra con recargos registrados." }, 400);
+    throw e;
+  }
+});
+
+api.post("/purchases/:id/update-prices", requirePermission(PERMISSION_KEYS.PRODUCTS_EDIT), async (c) => {
+  const jwt = c.get("jwt");
+  const id = c.req.param("id");
+  const body = await c.req.json<{
+    items: { productId: string; price: number; price2?: number | null; price3?: number | null; price4?: number | null }[];
+  }>();
+  const p = await prisma.purchase.findFirst({ where: { id, organizationId: jwt.orgId }, select: { id: true } });
+  if (!p) return c.json({ error: "Compra no encontrada" }, 404);
+  if (!Array.isArray(body.items) || body.items.length === 0) return c.json({ error: "Indique al menos un producto" }, 400);
+
+  let updatedCount = 0;
+  await prisma.$transaction(async (tx) => {
+    for (const item of body.items) {
+      const price = Number(item.price);
+      if (!Number.isFinite(price) || price < 0) throw new Error("INVALID_PRICE");
+      const opt = (v: number | null | undefined) => {
+        if (v === undefined) return undefined;
+        if (v === null) return null;
+        const n = Number(v);
+        if (!Number.isFinite(n) || n < 0) throw new Error("INVALID_PRICE");
+        return n;
+      };
+      const r = await tx.product.updateMany({
+        where: { id: item.productId, organizationId: jwt.orgId },
+        data: {
+          price,
+          ...(item.price2 !== undefined ? { price2: opt(item.price2) } : {}),
+          ...(item.price3 !== undefined ? { price3: opt(item.price3) } : {}),
+          ...(item.price4 !== undefined ? { price4: opt(item.price4) } : {}),
+        },
+      });
+      updatedCount += r.count;
+    }
+  });
+  return c.json({ ok: true, updatedCount });
+});
 
 api.post("/cash-sessions/open", async (c) => {
   const jwt = c.get("jwt");
@@ -3039,16 +3625,31 @@ async function buildCashDiaryForSession(
   // Sale.paid acumula los abonos posteriores. El diario registra cada uno
   // en la caja donde se recibió y conserva aquí únicamente el pago inicial.
   const creditSales = sales.filter((sale) => isCreditSaleTerm(sale.terms));
-  const subsequentPayments = creditSales.length === 0 ? [] : await db.cashMovement.groupBy({
-    by: ["note"],
-    where: {
-      organizationId: orgId,
-      category: "PAGO_ABONO",
-      note: { in: creditSales.map(receivablePaymentNote) },
-    },
-    _sum: { amount: true },
-  });
+  const [subsequentPayments, nonCashRecPayments] =
+    creditSales.length === 0
+      ? [[], []]
+      : await Promise.all([
+          db.cashMovement.groupBy({
+            by: ["note"],
+            where: {
+              organizationId: orgId,
+              category: "PAGO_ABONO",
+              note: { in: creditSales.map(receivablePaymentNote) },
+            },
+            _sum: { amount: true },
+          }),
+          db.receivablePayment.groupBy({
+            by: ["saleId"],
+            where: {
+              organizationId: orgId,
+              saleId: { in: creditSales.map((s) => s.id) },
+              cashMovementId: null,
+            },
+            _sum: { amount: true },
+          }),
+        ]);
   const paidAfterSale = new Map(subsequentPayments.map((payment) => [payment.note, payment._sum.amount ?? 0]));
+  const nonCashAfterSale = new Map(nonCashRecPayments.map((p) => [p.saleId, p._sum.amount ?? 0]));
 
   for (const s of sales) {
     if (isImmediateSaleTerm(s.terms)) {
@@ -3062,7 +3663,9 @@ async function buildCashDiaryForSession(
     } else if (isCreditSaleTerm(s.terms)) {
       creditoTotal += s.total;
       creditoCobrado += s.paid;
-      cobradoEfectivoCredito += Math.max(0, s.paid - (paidAfterSale.get(receivablePaymentNote(s)) ?? 0));
+      const afterCash = paidAfterSale.get(receivablePaymentNote(s)) ?? 0;
+      const afterNonCash = nonCashAfterSale.get(s.id) ?? 0;
+      cobradoEfectivoCredito += Math.max(0, s.paid - afterCash - afterNonCash);
     } else {
       contadoTotal += s.total;
       efectivoVentasTotal += s.total;
@@ -3075,6 +3678,8 @@ async function buildCashDiaryForSession(
     where: {
       organizationId: orgId,
       userId,
+      paymentMethod: "EFECTIVO",
+      fromCashMovement: false,
       expenseDate: { gte: session.openedAt, lte: end },
     },
     _sum: { amount: true },
@@ -3090,6 +3695,8 @@ async function buildCashDiaryForSession(
       amount: true,
       hasVoucher: true,
       note: true,
+      linkedExpenseId: true,
+      linkedAdvanceId: true,
       createdAt: true,
     },
   });
@@ -3276,6 +3883,7 @@ api.get("/cash-diary/close-report.html", async (c) => {
   ]);
   const userLabel = targetUser ? `${targetUser.displayName} (${targetUser.username})` : targetUserId;
   const autoPrint = c.req.query("print") === "1";
+  const format = c.req.query("format") === "thermal" ? "thermal" : "letter";
   const html = buildCashCloseReportHtml({
     orgName: org?.name ?? "Organización",
     dateStr,
@@ -3283,6 +3891,7 @@ api.get("/cash-diary/close-report.html", async (c) => {
     currencySymbol: org?.currencySymbol?.trim() || "L",
     diary,
     autoPrint,
+    format,
   });
   return c.html(html);
 });
@@ -3356,6 +3965,65 @@ api.patch("/cash-movements/:id", requireAdmin, async (c) => {
   }
   const updated = await prisma.cashMovement.update({ where: { id }, data });
   return c.json(updated);
+});
+
+api.post("/cash-movements/:id/to-expense", requireAdmin, async (c) => {
+  const jwt = c.get("jwt");
+  const id = c.req.param("id");
+  const body = await c.req.json<{
+    category?: string;
+    bookId?: string | null;
+    categoryId?: string | null;
+    notes?: string | null;
+  }>();
+  const mov = await prisma.cashMovement.findFirst({ where: { id, organizationId: jwt.orgId } });
+  if (!mov) return c.json({ error: "Movimiento no encontrado" }, 404);
+  if (mov.linkedExpenseId) return c.json({ error: "Este movimiento ya fue registrado en Gastos." }, 409);
+  if (mov.linkedAdvanceId) return c.json({ error: "Este movimiento ya fue registrado como adelanto de planilla." }, 409);
+  if (mov.category !== "GASTO" && mov.category !== "RETIRO") {
+    return c.json({ error: "Solo los movimientos de tipo Gasto o Retiro pueden enviarse a Gastos." }, 400);
+  }
+
+  let categoryName = strOrEmpty(body.category) || "Gasto de caja";
+  let bookId: string | null = strOrEmpty(body.bookId) || null;
+  let categoryId: string | null = strOrEmpty(body.categoryId) || null;
+  if (categoryId) {
+    const ec = await prisma.expenseCategory.findFirst({
+      where: { id: categoryId, book: { organizationId: jwt.orgId } },
+    });
+    if (!ec) return c.json({ error: "Categoría de gasto no encontrada" }, 400);
+    categoryName = ec.name;
+    bookId = ec.bookId;
+  }
+  if (bookId) {
+    const b = await prisma.expenseBook.findFirst({ where: { id: bookId, organizationId: jwt.orgId } });
+    if (!b) return c.json({ error: "Libro de gastos no encontrado" }, 400);
+  }
+
+  const notes = strOrEmpty(body.notes) || mov.note || "Registrado desde Diario Digital";
+  const result = await prisma.$transaction(async (tx) => {
+    const expense = await tx.expense.create({
+      data: {
+        organizationId: jwt.orgId,
+        userId: mov.userId,
+        category: categoryName,
+        amount: mov.amount,
+        paymentMethod: "EFECTIVO",
+        fromCashMovement: true,
+        expenseDate: mov.createdAt,
+        notes,
+        bookId,
+        categoryId,
+      },
+      include: expenseInclude,
+    });
+    const movement = await tx.cashMovement.update({
+      where: { id: mov.id },
+      data: { linkedExpenseId: expense.id },
+    });
+    return { expense, movement };
+  });
+  return c.json(result, 201);
 });
 
 api.post("/admin/migrate-product-stock", requireAdmin, async (c) => {
@@ -3556,11 +4224,140 @@ api.get("/reports/payroll-summary", requirePermission(PERMISSION_KEYS.PAYROLL_VI
   return c.json({ periods: rows });
 });
 
+function parseReportFiltersFromQuery(get: (name: string) => string | undefined): ReportFilters {
+  const clean = (k: string) => {
+    const v = get(k)?.trim();
+    return v ? v : undefined;
+  };
+  const rawExp = get("expiringDays");
+  const expNum = rawExp !== undefined && rawExp.trim() !== "" ? Number(rawExp) : undefined;
+  return {
+    from: clean("from"),
+    to: clean("to"),
+    term: clean("term"),
+    seller: clean("seller"),
+    userId: clean("userId"),
+    customerId: clean("customerId"),
+    supplierId: clean("supplierId"),
+    category: clean("category"),
+    brand: clean("brand"),
+    location: clean("location"),
+    productId: clean("productId"),
+    expiringDays: expNum !== undefined && Number.isFinite(expNum) ? Math.min(365, Math.max(0, Math.trunc(expNum))) : undefined,
+  };
+}
+
+async function checkReportAccess(jwt: { sub: string; orgId: string }, reportId: string) {
+  const def = REPORT_MAP.get(reportId as ReportId);
+  if (!def) return { error: "Reporte no encontrado", status: 404 as const };
+  if (def.permission !== PERMISSION_KEYS.REPORTS_VIEW) {
+    const u = await prisma.user.findFirst({
+      where: { id: jwt.sub, organizationId: jwt.orgId, active: true },
+      select: { role: true, permissionsJson: true },
+    });
+    if (!u || !userHasPermission(u.role, u.permissionsJson, def.permission)) {
+      return { error: "No tiene permiso para consultar este reporte", status: 403 as const };
+    }
+  }
+  return { def };
+}
+
+api.get("/reports/catalog", requirePermission(PERMISSION_KEYS.REPORTS_VIEW), async (c) => {
+  const jwt = c.get("jwt");
+  const [u, options] = await Promise.all([
+    prisma.user.findFirst({
+      where: { id: jwt.sub, organizationId: jwt.orgId, active: true },
+      select: { role: true, permissionsJson: true },
+    }),
+    getReportFilterOptions(prisma, jwt.orgId),
+  ]);
+  const reports = REPORT_CATALOG.filter((r) => u && userHasPermission(u.role, u.permissionsJson, r.permission));
+  return c.json({ reports, options });
+});
+
+api.get("/reports/run/:reportId", requirePermission(PERMISSION_KEYS.REPORTS_VIEW), async (c) => {
+  const jwt = c.get("jwt");
+  const reportId = c.req.param("reportId");
+  const access = await checkReportAccess(jwt, reportId);
+  if ("error" in access) return c.json({ error: access.error }, access.status);
+  const filters = parseReportFiltersFromQuery((k) => c.req.query(k));
+  const result = await runReport(prisma, jwt.orgId, access.def.id, filters);
+  return c.json(result);
+});
+
+api.get("/reports/run/:reportId/excel", requirePermission(PERMISSION_KEYS.REPORTS_VIEW), async (c) => {
+  const jwt = c.get("jwt");
+  const reportId = c.req.param("reportId");
+  const access = await checkReportAccess(jwt, reportId);
+  if ("error" in access) return c.json({ error: access.error }, access.status);
+  const filters = parseReportFiltersFromQuery((k) => c.req.query(k));
+  const [result, org] = await Promise.all([
+    runReport(prisma, jwt.orgId, access.def.id, filters),
+    prisma.organization.findUnique({ where: { id: jwt.orgId } }),
+  ]);
+  const buf = await buildReportExcelBuffer(result, {
+    name: org?.name ?? "Empresa",
+    slogan: org?.slogan,
+    taxId: org?.taxId,
+    taxIdType: org?.taxIdType,
+    phone: org?.phone,
+    email: org?.email,
+    address: org?.address,
+    city: org?.city,
+    currencySymbol: org?.currencySymbol,
+    logoUrl: org?.logoUrl,
+  });
+  return new Response(new Uint8Array(buf), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "Content-Disposition": `attachment; filename="reporte-${access.def.id}.xlsx"`,
+      "Cache-Control": "no-store",
+    },
+  });
+});
+
+api.get("/reports/run/:reportId/pdf", requirePermission(PERMISSION_KEYS.REPORTS_VIEW), async (c) => {
+  const jwt = c.get("jwt");
+  const reportId = c.req.param("reportId");
+  const access = await checkReportAccess(jwt, reportId);
+  if ("error" in access) return c.json({ error: access.error }, access.status);
+  const filters = parseReportFiltersFromQuery((k) => c.req.query(k));
+  const [result, org] = await Promise.all([
+    runReport(prisma, jwt.orgId, access.def.id, filters),
+    prisma.organization.findUnique({ where: { id: jwt.orgId } }),
+  ]);
+  const buf = await buildReportPdfBuffer(result, {
+    name: org?.name ?? "Empresa",
+    slogan: org?.slogan,
+    taxId: org?.taxId,
+    taxIdType: org?.taxIdType,
+    phone: org?.phone,
+    email: org?.email,
+    address: org?.address,
+    city: org?.city,
+    currencySymbol: org?.currencySymbol,
+    logoUrl: org?.logoUrl,
+  });
+  return new Response(new Uint8Array(buf), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `attachment; filename="reporte-${access.def.id}.pdf"`,
+      "Cache-Control": "no-store",
+    },
+  });
+});
+
 api.get("/accounts/receivable", requirePermission(PERMISSION_KEYS.ACCOUNTS_RECEIVABLE), async (c) => {
   const jwt = c.get("jwt");
   const sales = await prisma.sale.findMany({
     where: { organizationId: jwt.orgId },
-    include: { customer: true, receivableSurcharges: true },
+    include: {
+      customer: true,
+      receivableSurcharges: true,
+      _count: { select: { receivablePayments: true } },
+    },
     orderBy: { saleDate: "desc" },
     take: 800,
   });
@@ -3578,10 +4375,225 @@ api.get("/accounts/receivable", requirePermission(PERMISSION_KEYS.ACCOUNTS_RECEI
         balance: s.total + surchargesTotal - s.paid,
         dueDate: s.dueDate,
         saleDate: s.saleDate,
+        paymentsCount: s._count.receivablePayments,
       };
     })
     .filter((r) => r.balance > 0.009);
   return c.json(rows);
+});
+
+api.get("/accounts/receivable/export.xlsx", requirePermission(PERMISSION_KEYS.ACCOUNTS_RECEIVABLE), async (c) => {
+  const jwt = c.get("jwt");
+  const [sales, org] = await Promise.all([
+    prisma.sale.findMany({
+      where: { organizationId: jwt.orgId },
+      include: { customer: true, receivableSurcharges: true },
+      orderBy: { saleDate: "desc" },
+      take: 1500,
+    }),
+    prisma.organization.findUnique({ where: { id: jwt.orgId } }),
+  ]);
+  const rows = sales
+    .filter((s) => isCreditSaleTerm(s.terms))
+    .map((s) => {
+      const surchargesTotal = s.receivableSurcharges.reduce((a, x) => a + x.amount, 0);
+      return {
+        invoiceNumber: s.invoiceNumber,
+        saleDate: s.saleDate,
+        dueDate: s.dueDate,
+        customerName: s.customer?.name ?? "Sin cliente",
+        total: s.total,
+        surchargesTotal,
+        paid: s.paid,
+        balance: s.total + surchargesTotal - s.paid,
+      };
+    })
+    .filter((r) => r.balance > 0.009);
+  const buf = await buildReceivablesExcelBuffer(
+    { name: org?.name ?? "Empresa", currencySymbol: org?.currencySymbol },
+    rows,
+  );
+  return new Response(new Uint8Array(buf), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "Content-Disposition": `attachment; filename="cuentas-por-cobrar.xlsx"`,
+      "Cache-Control": "no-store",
+    },
+  });
+});
+
+api.get("/accounts/receivable/:saleId/payments", requirePermission(PERMISSION_KEYS.ACCOUNTS_RECEIVABLE), async (c) => {
+  const jwt = c.get("jwt");
+  const saleId = c.req.param("saleId");
+  const sale = await prisma.sale.findFirst({ where: { id: saleId, organizationId: jwt.orgId }, select: { id: true } });
+  if (!sale) return c.json({ error: "Venta no encontrada" }, 404);
+  const payments = await prisma.receivablePayment.findMany({
+    where: { saleId, organizationId: jwt.orgId },
+    include: { user: { select: { id: true, displayName: true, username: true } } },
+    orderBy: { paymentDate: "desc" },
+  });
+  return c.json(payments);
+});
+
+api.patch("/accounts/receivable/payments/:paymentId", requirePermission(PERMISSION_KEYS.ACCOUNTS_RECEIVABLE), async (c) => {
+  const jwt = c.get("jwt");
+  const paymentId = c.req.param("paymentId");
+  const body = await c.req.json<{
+    amount?: number;
+    paymentMethod?: string;
+    reference?: string | null;
+    bankName?: string | null;
+    checkNumber?: string | null;
+    notes?: string | null;
+  }>();
+  try {
+    const updated = await prisma.$transaction(async (tx) => {
+      const existing = await tx.receivablePayment.findFirst({
+        where: { id: paymentId, organizationId: jwt.orgId },
+        include: { sale: { include: { receivableSurcharges: true } } },
+      });
+      if (!existing) throw new Error("PAYMENT_NOT_FOUND");
+      await lockRows(tx, "Sale", [existing.saleId]);
+      const freshSale = await tx.sale.findFirst({
+        where: { id: existing.saleId, organizationId: jwt.orgId },
+        include: { receivableSurcharges: true },
+      });
+      if (!freshSale) throw new Error("SALE_NOT_FOUND");
+
+      const nextAmount = body.amount !== undefined ? Number(body.amount) : existing.amount;
+      if (!Number.isFinite(nextAmount) || nextAmount <= 0) throw new Error("INVALID_AMOUNT");
+      const delta = nextAmount - existing.amount;
+      const maxBalance = freshSale.total + freshSale.receivableSurcharges.reduce((a, x) => a + x.amount, 0) - freshSale.paid;
+      if (delta > maxBalance + 0.005) throw new Error("EXCEEDS_BALANCE");
+
+      const nextMethod = body.paymentMethod !== undefined ? normalizePaymentMethod(body.paymentMethod) : existing.paymentMethod;
+      if (Math.abs(delta) > 0.0001) {
+        await tx.sale.update({
+          where: { id: freshSale.id },
+          data: { paid: Math.max(0, freshSale.paid + delta) },
+        });
+      }
+      let nextCashMovementId = existing.cashMovementId;
+      if (existing.cashMovementId && nextMethod !== "EFECTIVO") {
+        await tx.cashMovement.deleteMany({ where: { id: existing.cashMovementId, organizationId: jwt.orgId } });
+        nextCashMovementId = null;
+      } else if (existing.cashMovementId && Math.abs(delta) > 0.0001) {
+        await tx.cashMovement.updateMany({
+          where: { id: existing.cashMovementId, organizationId: jwt.orgId },
+          data: { amount: nextAmount },
+        });
+      }
+      return tx.receivablePayment.update({
+        where: { id: existing.id },
+        data: {
+          amount: nextAmount,
+          paymentMethod: nextMethod,
+          cashMovementId: nextCashMovementId,
+          reference: body.reference !== undefined ? strOrEmpty(body.reference).slice(0, 80) || null : existing.reference,
+          bankName: body.bankName !== undefined ? strOrEmpty(body.bankName).slice(0, 80) || null : existing.bankName,
+          checkNumber: body.checkNumber !== undefined ? strOrEmpty(body.checkNumber).slice(0, 60) || null : existing.checkNumber,
+          notes: body.notes !== undefined ? strOrEmpty(body.notes).slice(0, 300) || null : existing.notes,
+        },
+        include: { user: { select: { id: true, displayName: true, username: true } } },
+      });
+    });
+    return c.json(updated);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "";
+    if (msg === "PAYMENT_NOT_FOUND") return c.json({ error: "Abono no encontrado" }, 404);
+    if (msg === "SALE_NOT_FOUND") return c.json({ error: "Venta no encontrada" }, 404);
+    if (msg === "INVALID_AMOUNT") return c.json({ error: "Monto inválido" }, 400);
+    if (msg === "EXCEEDS_BALANCE") return c.json({ error: "El nuevo monto excede el saldo pendiente" }, 400);
+    throw e;
+  }
+});
+
+api.delete("/accounts/receivable/payments/:paymentId", requirePermission(PERMISSION_KEYS.ACCOUNTS_RECEIVABLE), async (c) => {
+  const jwt = c.get("jwt");
+  const paymentId = c.req.param("paymentId");
+  try {
+    await prisma.$transaction(async (tx) => {
+      const existing = await tx.receivablePayment.findFirst({
+        where: { id: paymentId, organizationId: jwt.orgId },
+      });
+      if (!existing) throw new Error("PAYMENT_NOT_FOUND");
+      await lockRows(tx, "Sale", [existing.saleId]);
+      const freshSale = await tx.sale.findFirst({ where: { id: existing.saleId, organizationId: jwt.orgId } });
+      if (freshSale) {
+        await tx.sale.update({
+          where: { id: freshSale.id },
+          data: { paid: Math.max(0, freshSale.paid - existing.amount) },
+        });
+      }
+      if (existing.cashMovementId) {
+        await tx.cashMovement.deleteMany({ where: { id: existing.cashMovementId, organizationId: jwt.orgId } });
+      }
+      await tx.receivablePayment.delete({ where: { id: existing.id } });
+    });
+    return c.json({ ok: true });
+  } catch (e) {
+    if (e instanceof Error && e.message === "PAYMENT_NOT_FOUND") return c.json({ error: "Abono no encontrado" }, 404);
+    throw e;
+  }
+});
+
+api.get("/accounts/receivable/payments/:paymentId/pdf", requirePermission(PERMISSION_KEYS.ACCOUNTS_RECEIVABLE), async (c) => {
+  const jwt = c.get("jwt");
+  const paymentId = c.req.param("paymentId");
+  const [p, org] = await Promise.all([
+    prisma.receivablePayment.findFirst({
+      where: { id: paymentId, organizationId: jwt.orgId },
+      include: {
+        user: { select: { displayName: true, username: true } },
+        sale: { include: { customer: true, receivableSurcharges: true } },
+      },
+    }),
+    prisma.organization.findUnique({ where: { id: jwt.orgId } }),
+  ]);
+  if (!p) return c.json({ error: "Recibo no encontrado" }, 404);
+  const surcharges = p.sale.receivableSurcharges.reduce((a, x) => a + x.amount, 0);
+  const balance = Math.max(0, p.sale.total + surcharges - p.sale.paid);
+  const buf = await buildReceivableReceiptPdfBuffer(
+    {
+      name: org?.name ?? "Empresa",
+      slogan: org?.slogan,
+      taxId: org?.taxId,
+      taxIdType: org?.taxIdType,
+      phone: org?.phone,
+      email: org?.email,
+      address: org?.address,
+      city: org?.city,
+      currencySymbol: org?.currencySymbol,
+      logoUrl: org?.logoUrl,
+    },
+    {
+      receiptNumber: p.receiptNumber ?? p.id.slice(0, 8),
+      paymentDate: p.paymentDate,
+      paymentMethod: p.paymentMethod,
+      amount: p.amount,
+      reference: p.reference,
+      bankName: p.bankName,
+      checkNumber: p.checkNumber,
+      notes: p.notes,
+      userDisplay: p.user?.displayName || p.user?.username || null,
+      invoiceNumber: p.sale.invoiceNumber ?? p.sale.id.slice(0, 8),
+      saleTotal: p.sale.total,
+      saleSurcharges: surcharges,
+      salePaidAfter: p.sale.paid,
+      saleBalanceAfter: balance,
+      customer: p.sale.customer,
+    },
+  );
+  const raw = (p.receiptNumber ?? p.id.slice(0, 8)).replace(/[^\w.\-]+/g, "_");
+  return new Response(new Uint8Array(buf), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `attachment; filename="recibo-${raw}.pdf"`,
+      "Cache-Control": "no-store",
+    },
+  });
 });
 
 api.post("/accounts/receivable/:saleId/surcharge", requirePermission(PERMISSION_KEYS.ACCOUNTS_RECEIVABLE), async (c) => {
@@ -3604,47 +4616,88 @@ api.post("/accounts/receivable/:saleId/surcharge", requirePermission(PERMISSION_
 api.post("/accounts/receivable/:saleId/pay", requirePermission(PERMISSION_KEYS.ACCOUNTS_RECEIVABLE), async (c) => {
   const jwt = c.get("jwt");
   const saleId = c.req.param("saleId");
-  const body = await c.req.json<{ amount: number; registerCashMovement?: boolean }>();
+  const body = await c.req.json<{
+    amount: number;
+    paymentMethod?: string;
+    reference?: string | null;
+    bankName?: string | null;
+    checkNumber?: string | null;
+    notes?: string | null;
+    registerCashMovement?: boolean;
+  }>();
   const amount = Number(body.amount);
   if (!Number.isFinite(amount) || amount <= 0) return c.json({ error: "Monto inválido" }, 400);
+  const paymentMethod = normalizePaymentMethod(body.paymentMethod);
+  const reference = strOrEmpty(body.reference).slice(0, 80) || null;
+  const bankName = strOrEmpty(body.bankName).slice(0, 80) || null;
+  const checkNumber = strOrEmpty(body.checkNumber).slice(0, 60) || null;
+  const notes = strOrEmpty(body.notes).slice(0, 300) || null;
+
   const sale = await prisma.sale.findFirst({
     where: { id: saleId, organizationId: jwt.orgId },
     include: { receivableSurcharges: true },
   });
   if (!sale || !isCreditSaleTerm(sale.terms)) return c.json({ error: "Venta no encontrada" }, 404);
   try {
-  const updated = await prisma.$transaction(async (tx) => {
-    // El saldo se decide con la fila bloqueada: dos abonos simultaneos ya no
-    // leen el mismo saldo (antes 5 abonos del total quedaban en saldo -400).
-    await lockRows(tx, "Sale", [saleId]);
-    const fresh = await tx.sale.findFirst({
-      where: { id: saleId, organizationId: jwt.orgId },
-      include: { receivableSurcharges: true },
+    const out = await prisma.$transaction(async (tx) => {
+      await lockRows(tx, "Sale", [saleId]);
+      const fresh = await tx.sale.findFirst({
+        where: { id: saleId, organizationId: jwt.orgId },
+        include: { receivableSurcharges: true },
+      });
+      if (!fresh) throw new Error("SALE_NOT_FOUND");
+      const balance = fresh.total + fresh.receivableSurcharges.reduce((a, x) => a + x.amount, 0) - fresh.paid;
+      if (amount > balance + 0.005) throw new Error("EXCEEDS_BALANCE");
+
+      const sess =
+        paymentMethod === "EFECTIVO"
+          ? await requireOpenCashSession(tx, jwt.orgId, jwt.sub, undefined, isAdminJwt(jwt))
+          : null;
+
+      const u = await tx.sale.update({
+        where: { id: saleId },
+        data: { paid: { increment: amount } },
+      });
+      let cmId: string | null = null;
+      if (sess) {
+        const cm = await tx.cashMovement.create({
+          data: {
+            organizationId: jwt.orgId,
+            sessionId: sess.id,
+            userId: jwt.sub,
+            category: "PAGO_ABONO",
+            amount,
+            note: receivablePaymentNote(sale),
+          },
+        });
+        cmId = cm.id;
+      }
+      const receiptNumber = await allocateDocumentNumber(tx, jwt.orgId, "RECEIVABLE_RECEIPT", "REC-", 5, () =>
+        tx.receivablePayment.count({ where: { organizationId: jwt.orgId } }),
+      );
+      const payment = await tx.receivablePayment.create({
+        data: {
+          organizationId: jwt.orgId,
+          saleId: fresh.id,
+          userId: jwt.sub,
+          cashSessionId: sess?.id ?? null,
+          cashMovementId: cmId,
+          receiptNumber,
+          amount,
+          paymentMethod,
+          reference,
+          bankName,
+          checkNumber,
+          notes,
+        },
+        include: { user: { select: { id: true, displayName: true, username: true } } },
+      });
+      return { ...u, payment };
     });
-    if (!fresh) throw new Error("SALE_NOT_FOUND");
-    const balance = fresh.total + fresh.receivableSurcharges.reduce((a, x) => a + x.amount, 0) - fresh.paid;
-    if (amount > balance + 0.005) throw new Error("EXCEEDS_BALANCE");
-    const sess = await requireOpenCashSession(tx, jwt.orgId, jwt.sub, undefined, isAdminJwt(jwt));
-    const u = await tx.sale.update({
-      where: { id: saleId },
-      data: { paid: { increment: amount } },
-    });
-    await tx.cashMovement.create({
-      data: {
-        organizationId: jwt.orgId,
-        sessionId: sess.id,
-        userId: jwt.sub,
-        category: "PAGO_ABONO",
-        amount,
-        note: receivablePaymentNote(sale),
-      },
-    });
-    return u;
-  });
-  return c.json(updated);
+    return c.json(out);
   } catch (e) {
     if (e instanceof Error && e.message === "CASH_SESSION_REQUIRED") {
-      return c.json({ error: "Abra una caja antes de registrar abonos de cuentas por cobrar." }, 400);
+      return c.json({ error: "Abra una caja antes de registrar abonos en efectivo (o seleccione otra forma de pago)." }, 400);
     }
     if (e instanceof Error && e.message === "EXCEEDS_BALANCE") return c.json({ error: "Excede saldo" }, 400);
     if (e instanceof Error && e.message === "SALE_NOT_FOUND") return c.json({ error: "Venta no encontrada" }, 404);
@@ -3655,8 +4708,12 @@ api.post("/accounts/receivable/:saleId/pay", requirePermission(PERMISSION_KEYS.A
 api.get("/accounts/payable", requirePermission(PERMISSION_KEYS.ACCOUNTS_PAYABLE), async (c) => {
   const jwt = c.get("jwt");
   const purchases = await prisma.purchase.findMany({
-    where: { organizationId: jwt.orgId, terms: "CREDITO" },
-    include: { supplier: true, payableSurcharges: true },
+    where: { organizationId: jwt.orgId, terms: "CREDITO", status: { not: "SIN_RECIBIR" } },
+    include: {
+      supplier: true,
+      payableSurcharges: true,
+      _count: { select: { payablePayments: true } },
+    },
     orderBy: { purchaseDate: "desc" },
   });
   const rows = purchases
@@ -3671,10 +4728,222 @@ api.get("/accounts/payable", requirePermission(PERMISSION_KEYS.ACCOUNTS_PAYABLE)
         paid: p.paid,
         balance: p.total + surchargesTotal - p.paid,
         purchaseDate: p.purchaseDate,
+        paymentsCount: p._count.payablePayments,
       };
     })
     .filter((r) => r.balance > 0.009);
   return c.json(rows);
+});
+
+api.get("/accounts/payable/export.xlsx", requirePermission(PERMISSION_KEYS.ACCOUNTS_PAYABLE), async (c) => {
+  const jwt = c.get("jwt");
+  const [purchases, org] = await Promise.all([
+    prisma.purchase.findMany({
+      where: { organizationId: jwt.orgId, terms: "CREDITO", status: { not: "SIN_RECIBIR" } },
+      include: { supplier: true, payableSurcharges: true },
+      orderBy: { purchaseDate: "desc" },
+      take: 1500,
+    }),
+    prisma.organization.findUnique({ where: { id: jwt.orgId } }),
+  ]);
+  const rows = purchases
+    .map((p) => {
+      const surchargesTotal = p.payableSurcharges.reduce((a, x) => a + x.amount, 0);
+      return {
+        reference: p.reference,
+        purchaseDate: p.purchaseDate,
+        supplierName: p.supplier?.name ?? "Sin proveedor",
+        total: p.total,
+        surchargesTotal,
+        paid: p.paid,
+        balance: p.total + surchargesTotal - p.paid,
+      };
+    })
+    .filter((r) => r.balance > 0.009);
+  const buf = await buildPayablesExcelBuffer(
+    { name: org?.name ?? "Empresa", currencySymbol: org?.currencySymbol },
+    rows,
+  );
+  return new Response(new Uint8Array(buf), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "Content-Disposition": `attachment; filename="cuentas-por-pagar.xlsx"`,
+      "Cache-Control": "no-store",
+    },
+  });
+});
+
+api.get("/accounts/payable/:purchaseId/payments", requirePermission(PERMISSION_KEYS.ACCOUNTS_PAYABLE), async (c) => {
+  const jwt = c.get("jwt");
+  const purchaseId = c.req.param("purchaseId");
+  const purchase = await prisma.purchase.findFirst({ where: { id: purchaseId, organizationId: jwt.orgId }, select: { id: true } });
+  if (!purchase) return c.json({ error: "Compra no encontrada" }, 404);
+  const payments = await prisma.payablePayment.findMany({
+    where: { purchaseId, organizationId: jwt.orgId },
+    include: { user: { select: { id: true, displayName: true, username: true } } },
+    orderBy: { paymentDate: "desc" },
+  });
+  return c.json(payments);
+});
+
+api.patch("/accounts/payable/payments/:paymentId", requirePermission(PERMISSION_KEYS.ACCOUNTS_PAYABLE), async (c) => {
+  const jwt = c.get("jwt");
+  const paymentId = c.req.param("paymentId");
+  const body = await c.req.json<{
+    amount?: number;
+    paymentMethod?: string;
+    reference?: string | null;
+    bankName?: string | null;
+    checkNumber?: string | null;
+    notes?: string | null;
+  }>();
+  try {
+    const updated = await prisma.$transaction(async (tx) => {
+      const existing = await tx.payablePayment.findFirst({
+        where: { id: paymentId, organizationId: jwt.orgId },
+      });
+      if (!existing) throw new Error("PAYMENT_NOT_FOUND");
+      await lockRows(tx, "Purchase", [existing.purchaseId]);
+      const fresh = await tx.purchase.findFirst({
+        where: { id: existing.purchaseId, organizationId: jwt.orgId },
+        include: { payableSurcharges: true },
+      });
+      if (!fresh) throw new Error("PURCHASE_NOT_FOUND");
+
+      const nextAmount = body.amount !== undefined ? Number(body.amount) : existing.amount;
+      if (!Number.isFinite(nextAmount) || nextAmount <= 0) throw new Error("INVALID_AMOUNT");
+      const delta = nextAmount - existing.amount;
+      const maxBalance = fresh.total + fresh.payableSurcharges.reduce((a, x) => a + x.amount, 0) - fresh.paid;
+      if (delta > maxBalance + 0.005) throw new Error("EXCEEDS_BALANCE");
+
+      const nextMethod = body.paymentMethod !== undefined ? normalizePaymentMethod(body.paymentMethod) : existing.paymentMethod;
+      if (Math.abs(delta) > 0.0001) {
+        await tx.purchase.update({
+          where: { id: fresh.id },
+          data: { paid: Math.max(0, fresh.paid + delta) },
+        });
+      }
+      let nextCashMovementId = existing.cashMovementId;
+      if (existing.cashMovementId && nextMethod !== "EFECTIVO") {
+        await tx.cashMovement.deleteMany({ where: { id: existing.cashMovementId, organizationId: jwt.orgId } });
+        nextCashMovementId = null;
+      } else if (existing.cashMovementId && Math.abs(delta) > 0.0001) {
+        await tx.cashMovement.updateMany({
+          where: { id: existing.cashMovementId, organizationId: jwt.orgId },
+          data: { amount: nextAmount },
+        });
+      }
+      return tx.payablePayment.update({
+        where: { id: existing.id },
+        data: {
+          amount: nextAmount,
+          paymentMethod: nextMethod,
+          cashMovementId: nextCashMovementId,
+          reference: body.reference !== undefined ? strOrEmpty(body.reference).slice(0, 80) || null : existing.reference,
+          bankName: body.bankName !== undefined ? strOrEmpty(body.bankName).slice(0, 80) || null : existing.bankName,
+          checkNumber: body.checkNumber !== undefined ? strOrEmpty(body.checkNumber).slice(0, 60) || null : existing.checkNumber,
+          notes: body.notes !== undefined ? strOrEmpty(body.notes).slice(0, 300) || null : existing.notes,
+        },
+        include: { user: { select: { id: true, displayName: true, username: true } } },
+      });
+    });
+    return c.json(updated);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "";
+    if (msg === "PAYMENT_NOT_FOUND") return c.json({ error: "Pago no encontrado" }, 404);
+    if (msg === "PURCHASE_NOT_FOUND") return c.json({ error: "Compra no encontrada" }, 404);
+    if (msg === "INVALID_AMOUNT") return c.json({ error: "Monto inválido" }, 400);
+    if (msg === "EXCEEDS_BALANCE") return c.json({ error: "El nuevo monto excede el saldo pendiente" }, 400);
+    throw e;
+  }
+});
+
+api.delete("/accounts/payable/payments/:paymentId", requirePermission(PERMISSION_KEYS.ACCOUNTS_PAYABLE), async (c) => {
+  const jwt = c.get("jwt");
+  const paymentId = c.req.param("paymentId");
+  try {
+    await prisma.$transaction(async (tx) => {
+      const existing = await tx.payablePayment.findFirst({
+        where: { id: paymentId, organizationId: jwt.orgId },
+      });
+      if (!existing) throw new Error("PAYMENT_NOT_FOUND");
+      await lockRows(tx, "Purchase", [existing.purchaseId]);
+      const fresh = await tx.purchase.findFirst({ where: { id: existing.purchaseId, organizationId: jwt.orgId } });
+      if (fresh) {
+        await tx.purchase.update({
+          where: { id: fresh.id },
+          data: { paid: Math.max(0, fresh.paid - existing.amount) },
+        });
+      }
+      if (existing.cashMovementId) {
+        await tx.cashMovement.deleteMany({ where: { id: existing.cashMovementId, organizationId: jwt.orgId } });
+      }
+      await tx.payablePayment.delete({ where: { id: existing.id } });
+    });
+    return c.json({ ok: true });
+  } catch (e) {
+    if (e instanceof Error && e.message === "PAYMENT_NOT_FOUND") return c.json({ error: "Pago no encontrado" }, 404);
+    throw e;
+  }
+});
+
+api.get("/accounts/payable/payments/:paymentId/pdf", requirePermission(PERMISSION_KEYS.ACCOUNTS_PAYABLE), async (c) => {
+  const jwt = c.get("jwt");
+  const paymentId = c.req.param("paymentId");
+  const [p, org] = await Promise.all([
+    prisma.payablePayment.findFirst({
+      where: { id: paymentId, organizationId: jwt.orgId },
+      include: {
+        user: { select: { displayName: true, username: true } },
+        purchase: { include: { supplier: true, payableSurcharges: true } },
+      },
+    }),
+    prisma.organization.findUnique({ where: { id: jwt.orgId } }),
+  ]);
+  if (!p) return c.json({ error: "Comprobante no encontrado" }, 404);
+  const surcharges = p.purchase.payableSurcharges.reduce((a, x) => a + x.amount, 0);
+  const balance = Math.max(0, p.purchase.total + surcharges - p.purchase.paid);
+  const buf = await buildPayableReceiptPdfBuffer(
+    {
+      name: org?.name ?? "Empresa",
+      slogan: org?.slogan,
+      taxId: org?.taxId,
+      taxIdType: org?.taxIdType,
+      phone: org?.phone,
+      email: org?.email,
+      address: org?.address,
+      city: org?.city,
+      currencySymbol: org?.currencySymbol,
+      logoUrl: org?.logoUrl,
+    },
+    {
+      receiptNumber: p.receiptNumber ?? p.id.slice(0, 8),
+      paymentDate: p.paymentDate,
+      paymentMethod: p.paymentMethod,
+      amount: p.amount,
+      reference: p.reference,
+      bankName: p.bankName,
+      checkNumber: p.checkNumber,
+      notes: p.notes,
+      userDisplay: p.user?.displayName || p.user?.username || null,
+      purchaseRef: p.purchase.reference ?? p.purchase.id.slice(0, 8),
+      purchaseTotal: p.purchase.total,
+      purchaseSurcharges: surcharges,
+      purchasePaidAfter: p.purchase.paid,
+      purchaseBalanceAfter: balance,
+      supplier: p.purchase.supplier,
+    },
+  );
+  const raw = (p.receiptNumber ?? p.id.slice(0, 8)).replace(/[^\w.\-]+/g, "_");
+  return new Response(new Uint8Array(buf), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `attachment; filename="pago-${raw}.pdf"`,
+      "Cache-Control": "no-store",
+    },
+  });
 });
 
 api.post("/accounts/payable/:purchaseId/surcharge", requirePermission(PERMISSION_KEYS.ACCOUNTS_PAYABLE), async (c) => {
@@ -3697,45 +4966,88 @@ api.post("/accounts/payable/:purchaseId/surcharge", requirePermission(PERMISSION
 api.post("/accounts/payable/:purchaseId/pay", requirePermission(PERMISSION_KEYS.ACCOUNTS_PAYABLE), async (c) => {
   const jwt = c.get("jwt");
   const purchaseId = c.req.param("purchaseId");
-  const body = await c.req.json<{ amount: number; registerCashMovement?: boolean }>();
+  const body = await c.req.json<{
+    amount: number;
+    paymentMethod?: string;
+    reference?: string | null;
+    bankName?: string | null;
+    checkNumber?: string | null;
+    notes?: string | null;
+    registerCashMovement?: boolean;
+  }>();
   const amount = Number(body.amount);
   if (!Number.isFinite(amount) || amount <= 0) return c.json({ error: "Monto inválido" }, 400);
+  const paymentMethod = normalizePaymentMethod(body.paymentMethod);
+  const reference = strOrEmpty(body.reference).slice(0, 80) || null;
+  const bankName = strOrEmpty(body.bankName).slice(0, 80) || null;
+  const checkNumber = strOrEmpty(body.checkNumber).slice(0, 60) || null;
+  const notes = strOrEmpty(body.notes).slice(0, 300) || null;
+
   const purchase = await prisma.purchase.findFirst({
     where: { id: purchaseId, organizationId: jwt.orgId, terms: "CREDITO" },
     include: { payableSurcharges: true },
   });
   if (!purchase) return c.json({ error: "Compra no encontrada" }, 404);
   try {
-  const updated = await prisma.$transaction(async (tx) => {
-    await lockRows(tx, "Purchase", [purchaseId]);
-    const fresh = await tx.purchase.findFirst({
-      where: { id: purchaseId, organizationId: jwt.orgId },
-      include: { payableSurcharges: true },
+    const out = await prisma.$transaction(async (tx) => {
+      await lockRows(tx, "Purchase", [purchaseId]);
+      const fresh = await tx.purchase.findFirst({
+        where: { id: purchaseId, organizationId: jwt.orgId },
+        include: { payableSurcharges: true },
+      });
+      if (!fresh) throw new Error("PURCHASE_NOT_FOUND");
+      const balance = fresh.total + fresh.payableSurcharges.reduce((a, x) => a + x.amount, 0) - fresh.paid;
+      if (amount > balance + 0.005) throw new Error("EXCEEDS_BALANCE");
+
+      const sess =
+        paymentMethod === "EFECTIVO"
+          ? await requireOpenCashSession(tx, jwt.orgId, jwt.sub, undefined, isAdminJwt(jwt))
+          : null;
+
+      const u = await tx.purchase.update({
+        where: { id: purchaseId },
+        data: { paid: { increment: amount } },
+      });
+      let cmId: string | null = null;
+      if (sess) {
+        const cm = await tx.cashMovement.create({
+          data: {
+            organizationId: jwt.orgId,
+            sessionId: sess.id,
+            userId: jwt.sub,
+            category: "GASTO",
+            amount,
+            note: `Pago CxP compra ${purchase.reference ?? purchaseId}`,
+          },
+        });
+        cmId = cm.id;
+      }
+      const receiptNumber = await allocateDocumentNumber(tx, jwt.orgId, "PAYABLE_RECEIPT", "PAG-", 5, () =>
+        tx.payablePayment.count({ where: { organizationId: jwt.orgId } }),
+      );
+      const payment = await tx.payablePayment.create({
+        data: {
+          organizationId: jwt.orgId,
+          purchaseId: fresh.id,
+          userId: jwt.sub,
+          cashSessionId: sess?.id ?? null,
+          cashMovementId: cmId,
+          receiptNumber,
+          amount,
+          paymentMethod,
+          reference,
+          bankName,
+          checkNumber,
+          notes,
+        },
+        include: { user: { select: { id: true, displayName: true, username: true } } },
+      });
+      return { ...u, payment };
     });
-    if (!fresh) throw new Error("PURCHASE_NOT_FOUND");
-    const balance = fresh.total + fresh.payableSurcharges.reduce((a, x) => a + x.amount, 0) - fresh.paid;
-    if (amount > balance + 0.005) throw new Error("EXCEEDS_BALANCE");
-    const sess = await requireOpenCashSession(tx, jwt.orgId, jwt.sub, undefined, isAdminJwt(jwt));
-    const u = await tx.purchase.update({
-      where: { id: purchaseId },
-      data: { paid: { increment: amount } },
-    });
-    await tx.cashMovement.create({
-      data: {
-        organizationId: jwt.orgId,
-        sessionId: sess.id,
-        userId: jwt.sub,
-        category: "GASTO",
-        amount,
-        note: `Pago CxP compra ${purchase.reference ?? purchaseId}`,
-      },
-    });
-    return u;
-  });
-  return c.json(updated);
+    return c.json(out);
   } catch (e) {
     if (e instanceof Error && e.message === "CASH_SESSION_REQUIRED") {
-      return c.json({ error: "Abra una caja antes de registrar pagos de cuentas por pagar." }, 400);
+      return c.json({ error: "Abra una caja antes de registrar pagos en efectivo (o seleccione otra forma de pago)." }, 400);
     }
     if (e instanceof Error && e.message === "EXCEEDS_BALANCE") return c.json({ error: "Excede saldo" }, 400);
     if (e instanceof Error && e.message === "PURCHASE_NOT_FOUND") return c.json({ error: "Compra no encontrada" }, 404);
@@ -3755,6 +5067,31 @@ api.get("/quotes", async (c) => {
   );
 });
 
+api.get("/quotes/export.xlsx", async (c) => {
+  const jwt = c.get("jwt");
+  const [quotes, org] = await Promise.all([
+    prisma.quote.findMany({
+      where: { organizationId: jwt.orgId },
+      orderBy: { createdAt: "desc" },
+      take: 1000,
+      include: { customer: true },
+    }),
+    prisma.organization.findUnique({ where: { id: jwt.orgId } }),
+  ]);
+  const buf = await buildQuotesExcelBuffer(
+    { name: org?.name ?? "Empresa", currencySymbol: org?.currencySymbol },
+    quotes,
+  );
+  return new Response(new Uint8Array(buf), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "Content-Disposition": `attachment; filename="cotizaciones.xlsx"`,
+      "Cache-Control": "no-store",
+    },
+  });
+});
+
 api.get("/quotes/:id", async (c) => {
   const jwt = c.get("jwt");
   const q = await prisma.quote.findFirst({
@@ -3765,6 +5102,42 @@ api.get("/quotes/:id", async (c) => {
   return c.json(q);
 });
 
+api.get("/quotes/:id/pdf", async (c) => {
+  const jwt = c.get("jwt");
+  const [q, org] = await Promise.all([
+    prisma.quote.findFirst({
+      where: { id: c.req.param("id"), organizationId: jwt.orgId },
+      include: { customer: true, lines: { include: { product: true } } },
+    }),
+    prisma.organization.findUnique({ where: { id: jwt.orgId } }),
+  ]);
+  if (!q) return c.json({ error: "No encontrado" }, 404);
+  const buf = await buildQuotePdfBuffer(
+    {
+      name: org?.name ?? "Empresa",
+      slogan: org?.slogan,
+      taxId: org?.taxId,
+      taxIdType: org?.taxIdType,
+      phone: org?.phone,
+      email: org?.email,
+      address: org?.address,
+      city: org?.city,
+      currencySymbol: org?.currencySymbol,
+      logoUrl: org?.logoUrl,
+    },
+    q,
+  );
+  const raw = (q.quoteNumber ?? q.id.slice(0, 8)).replace(/[^\w.\-]+/g, "_");
+  return new Response(new Uint8Array(buf), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `attachment; filename="cotizacion-${raw}.pdf"`,
+      "Cache-Control": "no-store",
+    },
+  });
+});
+
 api.post("/quotes", async (c) => {
   const jwt = c.get("jwt");
   const body = await c.req.json<{
@@ -3772,9 +5145,11 @@ api.post("/quotes", async (c) => {
     notes?: string;
     validUntil?: string | null;
     serviceLabel?: string | null;
-    lines: { productId: string; qty: number; unitPrice?: number }[];
+    priceTier?: number;
+    lines: { productId: string; qty: number; unitPrice?: number; discountPercent?: number }[];
   }>();
   if (!Array.isArray(body.lines) || !body.lines.length) return c.json({ error: "Agregue líneas" }, 400);
+  const priceTier = Math.min(4, Math.max(1, Number(body.priceTier) || 1));
   const serviceLabel =
     body.serviceLabel === undefined || body.serviceLabel === null
       ? null
@@ -3785,7 +5160,7 @@ api.post("/quotes", async (c) => {
   quote = await prisma.$transaction(async (tx) => {
     let subtotal = 0;
     let tax = 0;
-    const linesData: { productId: string; qty: number; unitPrice: number; taxPercent: number; lineTotal: number }[] = [];
+    const linesData: { productId: string; qty: number; unitPrice: number; discountPercent: number; taxPercent: number; lineTotal: number }[] = [];
 
     for (const line of body.lines) {
       line.qty = Number(line.qty);
@@ -3795,21 +5170,22 @@ api.post("/quotes", async (c) => {
       });
       if (!product) throw new Error("PRODUCT_NOT_FOUND");
       if (product.productType === "INSUMO") throw new Error("INSUMO_NOT_SALEABLE");
-      const { unitPrice } = authorizedLinePrice({
+      const { unitPrice, discountPercent } = authorizedLinePrice({
         product,
         qty: line.qty,
-        priceTier: 1,
+        priceTier,
         requestedUnitPrice: line.unitPrice,
+        requestedDiscountPercent: line.discountPercent,
         canOverride:
           jwt.role === "admin" || (jwt.perms?.includes(PERMISSION_KEYS.SALES_PRICE_OVERRIDE) ?? false),
       });
       assertValidUnitPrice(unitPrice);
-      const lineTotal = unitPrice * line.qty;
+      const lineTotal = unitPrice * line.qty * (1 - discountPercent / 100);
       const taxPercent = product.taxPercent;
       const split = splitTaxIncluded(lineTotal, taxPercent);
       subtotal += split.net;
       tax += split.tax;
-      linesData.push({ productId: product.id, qty: line.qty, unitPrice, taxPercent, lineTotal });
+      linesData.push({ productId: product.id, qty: line.qty, unitPrice, discountPercent, taxPercent, lineTotal });
     }
 
     const total = subtotal + tax;
@@ -3826,6 +5202,7 @@ api.post("/quotes", async (c) => {
         userId: jwt.sub,
         customerId: quoteCustomerId,
         quoteNumber,
+        priceTier,
         subtotal,
         tax,
         total,
@@ -3860,7 +5237,8 @@ api.patch("/quotes/:id", async (c) => {
     notes?: string | null;
     validUntil?: string | null;
     serviceLabel?: string | null;
-    lines: { productId: string; qty: number; unitPrice?: number }[];
+    priceTier?: number;
+    lines: { productId: string; qty: number; unitPrice?: number; discountPercent?: number }[];
   }>();
   if (!Array.isArray(body.lines) || !body.lines.length) return c.json({ error: "Agregue líneas" }, 400);
   const serviceLabelPatch =
@@ -3875,17 +5253,16 @@ api.patch("/quotes/:id", async (c) => {
   });
   if (!existing) return c.json({ error: "No encontrado" }, 404);
   if (existing.status === "CONVERTIDA") return c.json({ error: "No se puede editar una cotización ya convertida" }, 400);
+  const priceTier = Math.min(4, Math.max(1, Number(body.priceTier ?? existing.priceTier) || 1));
 
   let updated;
   try {
     updated = await prisma.$transaction(async (tx) => {
       let subtotal = 0;
       let tax = 0;
-      const linesData: { productId: string; qty: number; unitPrice: number; taxPercent: number; lineTotal: number }[] =
+      const linesData: { productId: string; qty: number; unitPrice: number; discountPercent: number; taxPercent: number; lineTotal: number }[] =
         [];
 
-      // Editar una cotizacion aplica la misma regla de precio que crearla:
-      // antes cualquier usuario la editaba a L 0.01 y la convertia en venta.
       const quoteCanOverride = await jwtUserHasPermission(jwt, PERMISSION_KEYS.SALES_PRICE_OVERRIDE);
       for (const line of body.lines) {
         line.qty = Number(line.qty);
@@ -3895,26 +5272,28 @@ api.patch("/quotes/:id", async (c) => {
         });
         if (!product) throw new Error("PRODUCT_NOT_FOUND");
         if (product.productType === "INSUMO") throw new Error("INSUMO_NOT_SALEABLE");
-        const { unitPrice } = authorizedLinePrice({
+        const { unitPrice, discountPercent } = authorizedLinePrice({
           product,
           qty: line.qty,
-          priceTier: 1,
+          priceTier,
           requestedUnitPrice: line.unitPrice,
+          requestedDiscountPercent: line.discountPercent,
           canOverride: quoteCanOverride,
         });
         assertValidUnitPrice(unitPrice);
-        const lineTotal = unitPrice * line.qty;
+        const lineTotal = unitPrice * line.qty * (1 - discountPercent / 100);
         const taxPercent = product.taxPercent;
         const split = splitTaxIncluded(lineTotal, taxPercent);
         subtotal += split.net;
         tax += split.tax;
-        linesData.push({ productId: product.id, qty: line.qty, unitPrice, taxPercent, lineTotal });
+        linesData.push({ productId: product.id, qty: line.qty, unitPrice, discountPercent, taxPercent, lineTotal });
       }
 
       const total = subtotal + tax;
       await tx.quoteLine.deleteMany({ where: { quoteId: id } });
 
       const data: {
+        priceTier: number;
         subtotal: number;
         tax: number;
         total: number;
@@ -3923,6 +5302,7 @@ api.patch("/quotes/:id", async (c) => {
         customerId?: string | null;
         serviceLabel?: string | null;
       } = {
+        priceTier,
         subtotal,
         tax,
         total,
@@ -3969,6 +5349,61 @@ api.patch("/quotes/:id", async (c) => {
   }
 
   return c.json(updated);
+});
+
+api.post("/quotes/:id/duplicate", async (c) => {
+  const jwt = c.get("jwt");
+  const id = c.req.param("id");
+  const src = await prisma.quote.findFirst({
+    where: { id, organizationId: jwt.orgId },
+    include: { lines: true },
+  });
+  if (!src) return c.json({ error: "Cotización no encontrada" }, 404);
+  const dup = await prisma.$transaction(async (tx) => {
+    const quoteNumber = await allocateDocumentNumber(tx, jwt.orgId, "QUOTE", "COT-", 5, () =>
+      tx.quote.count({ where: { organizationId: jwt.orgId } })
+    );
+    return tx.quote.create({
+      data: {
+        organizationId: jwt.orgId,
+        userId: jwt.sub,
+        customerId: src.customerId,
+        quoteNumber,
+        priceTier: src.priceTier,
+        status: "BORRADOR",
+        validUntil: src.validUntil,
+        subtotal: src.subtotal,
+        tax: src.tax,
+        total: src.total,
+        notes: src.notes,
+        serviceLabel: src.serviceLabel,
+        lines: {
+          create: src.lines.map((l) => ({
+            productId: l.productId,
+            qty: l.qty,
+            unitPrice: l.unitPrice,
+            discountPercent: l.discountPercent ?? 0,
+            taxPercent: l.taxPercent,
+            lineTotal: l.lineTotal,
+          })),
+        },
+      },
+      include: { customer: true, lines: { include: { product: true } } },
+    });
+  });
+  return c.json(dup, 201);
+});
+
+api.delete("/quotes/:id", async (c) => {
+  const jwt = c.get("jwt");
+  const id = c.req.param("id");
+  const q = await prisma.quote.findFirst({ where: { id, organizationId: jwt.orgId } });
+  if (!q) return c.json({ error: "Cotización no encontrada" }, 404);
+  if (q.status === "CONVERTIDA") {
+    return c.json({ error: "No se puede eliminar una cotización ya convertida en venta." }, 400);
+  }
+  await prisma.quote.delete({ where: { id: q.id } });
+  return c.json({ ok: true });
 });
 
 api.post("/quotes/:id/convert-to-sale", async (c) => {
@@ -4027,12 +5462,13 @@ api.post("/quotes/:id/convert-to-sale", async (c) => {
     if (fresh.status === "CONVERTIDA") throw new Error("QUOTE_ALREADY_CONVERTED");
     if (fresh.lines.length === 0 || fresh.lines.some((l) => !(l.qty > 0) || !(l.unitPrice >= 0))) throw new Error("PRODUCT_NOT_FOUND");
 
-    await lockAndAssertSaleStock(tx, jwt.orgId, fresh.lines, convertAllowOversell);
+    const lockedConvertProducts = await lockAndAssertSaleStock(tx, jwt.orgId, fresh.lines, convertAllowOversell);
     let subtotal = 0;
     let tax = 0;
-    const saleLines: { productId: string; qty: number; unitPrice: number; discountPercent: number; taxPercent: number; lineTotal: number }[] = [];
+    const saleLines: { productId: string; qty: number; unitPrice: number; unitCost: number; discountPercent: number; taxPercent: number; lineTotal: number }[] = [];
     for (const l of fresh.lines) {
-      const lineTotal = l.unitPrice * l.qty;
+      const disc = Math.min(100, Math.max(0, Number(l.discountPercent ?? 0) || 0));
+      const lineTotal = l.unitPrice * l.qty * (1 - disc / 100);
       const split = splitTaxIncluded(lineTotal, l.taxPercent);
       subtotal += split.net;
       tax += split.tax;
@@ -4040,7 +5476,8 @@ api.post("/quotes/:id/convert-to-sale", async (c) => {
         productId: l.productId,
         qty: l.qty,
         unitPrice: l.unitPrice,
-        discountPercent: 0,
+        unitCost: Number(lockedConvertProducts.get(l.productId)?.cost) || 0,
+        discountPercent: disc,
         taxPercent: l.taxPercent,
         lineTotal,
       });
@@ -4125,6 +5562,119 @@ api.get("/orders", async (c) => {
   );
 });
 
+api.get("/orders/suggested", async (c) => {
+  const jwt = c.get("jwt");
+  const supplierId = c.req.query("supplierId")?.trim() || null;
+  const allLowStock = c.req.query("all") === "1";
+
+  const products = await prisma.product.findMany({
+    where: { organizationId: jwt.orgId, active: true, productType: "PRODUCTO" },
+    select: { id: true, sku: true, name: true, stock: true, minStock: true, cost: true, supplierId: true, unit: true },
+    orderBy: { name: "asc" },
+    take: 2000,
+  });
+
+  const lowStock = products.filter((p) => p.stock <= p.minStock);
+  if (!supplierId || allLowStock) {
+    return c.json({
+      items: lowStock.map((p) => ({
+        productId: p.id,
+        sku: p.sku,
+        name: p.name,
+        stock: p.stock,
+        minStock: p.minStock,
+        suggestedQty: Math.max(1, Math.ceil(Math.max(p.minStock - p.stock, p.minStock, 1))),
+        unitPrice: p.cost,
+      })),
+    });
+  }
+
+  const pastLines = await prisma.purchaseLine.findMany({
+    where: { purchase: { organizationId: jwt.orgId, supplierId, deletedAt: null, status: { not: "SIN_RECIBIR" } } },
+    select: { productId: true, unitCost: true },
+    orderBy: { purchase: { purchaseDate: "desc" } },
+    take: 1500,
+  });
+  const lastCostByProd = new Map<string, number>();
+  for (const pl of pastLines) {
+    if (!lastCostByProd.has(pl.productId)) lastCostByProd.set(pl.productId, pl.unitCost);
+  }
+  const matched = lowStock.filter((p) => p.supplierId === supplierId || lastCostByProd.has(p.id));
+  return c.json({
+    items: matched.map((p) => ({
+      productId: p.id,
+      sku: p.sku,
+      name: p.name,
+      stock: p.stock,
+      minStock: p.minStock,
+      suggestedQty: Math.max(1, Math.ceil(Math.max(p.minStock - p.stock, p.minStock, 1))),
+      unitPrice: lastCostByProd.get(p.id) ?? p.cost,
+    })),
+    totalLowStockCount: lowStock.length,
+  });
+});
+
+api.get("/orders/export.xlsx", async (c) => {
+  const jwt = c.get("jwt");
+  const [orders, org] = await Promise.all([
+    prisma.supplierOrder.findMany({
+      where: { organizationId: jwt.orgId },
+      orderBy: { createdAt: "desc" },
+      take: 1000,
+      include: { supplier: true, lines: { include: { product: { select: { cost: true } } } } },
+    }),
+    prisma.organization.findUnique({ where: { id: jwt.orgId } }),
+  ]);
+  const buf = await buildOrdersExcelBuffer(
+    { name: org?.name ?? "Empresa", currencySymbol: org?.currencySymbol },
+    orders,
+  );
+  return new Response(new Uint8Array(buf), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "Content-Disposition": `attachment; filename="pedidos-proveedor.xlsx"`,
+      "Cache-Control": "no-store",
+    },
+  });
+});
+
+api.get("/orders/:id/pdf", async (c) => {
+  const jwt = c.get("jwt");
+  const [order, org] = await Promise.all([
+    prisma.supplierOrder.findFirst({
+      where: { id: c.req.param("id"), organizationId: jwt.orgId },
+      include: { supplier: true, lines: { include: { product: true } } },
+    }),
+    prisma.organization.findUnique({ where: { id: jwt.orgId } }),
+  ]);
+  if (!order) return c.json({ error: "Pedido no encontrado" }, 404);
+  const buf = await buildSupplierOrderPdfBuffer(
+    {
+      name: org?.name ?? "Empresa",
+      slogan: org?.slogan,
+      taxId: org?.taxId,
+      taxIdType: org?.taxIdType,
+      phone: org?.phone,
+      email: org?.email,
+      address: org?.address,
+      city: org?.city,
+      currencySymbol: org?.currencySymbol,
+      logoUrl: org?.logoUrl,
+    },
+    order,
+  );
+  const raw = (order.orderNumber ?? order.id.slice(0, 8)).replace(/[^\w.\-]+/g, "_");
+  return new Response(new Uint8Array(buf), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `attachment; filename="pedido-${raw}.pdf"`,
+      "Cache-Control": "no-store",
+    },
+  });
+});
+
 api.post("/orders", async (c) => {
   const jwt = c.get("jwt");
   const body = await c.req.json<{
@@ -4134,7 +5684,6 @@ api.post("/orders", async (c) => {
     lines: { productId: string; qty: number; unitPrice?: number | null; notes?: string }[];
   }>();
   if (!Array.isArray(body.lines) || !body.lines.length) return c.json({ error: "Agregue líneas" }, 400);
-  // Antes se guardaban productos y proveedores de cualquier empresa (y se devolvian al listar).
   const orderProductIds = [...new Set(body.lines.map((l) => l.productId))];
   const ownProducts = await prisma.product.count({ where: { id: { in: orderProductIds }, organizationId: jwt.orgId } });
   if (ownProducts !== orderProductIds.length) return c.json({ error: "Producto no encontrado" }, 400);
@@ -4170,6 +5719,210 @@ api.post("/orders", async (c) => {
     include: { lines: { include: { product: true } }, supplier: true },
   }));
   return c.json(order, 201);
+});
+
+api.patch("/orders/:id", async (c) => {
+  const jwt = c.get("jwt");
+  const id = c.req.param("id");
+  const body = await c.req.json<{
+    supplierId?: string | null;
+    expectedDate?: string | null;
+    notes?: string | null;
+    lines: { productId: string; qty: number; unitPrice?: number | null; notes?: string }[];
+  }>();
+  const existing = await prisma.supplierOrder.findFirst({ where: { id, organizationId: jwt.orgId } });
+  if (!existing) return c.json({ error: "Pedido no encontrado" }, 404);
+  if (existing.status === "RECIBIDO" || existing.status === "CANCELADO") {
+    return c.json({ error: "Solo se pueden editar pedidos en estado PENDIENTE o ENVIADO." }, 400);
+  }
+  if (!Array.isArray(body.lines) || !body.lines.length) return c.json({ error: "Agregue líneas" }, 400);
+  const prodIds = [...new Set(body.lines.map((l) => l.productId))];
+  const ownProducts = await prisma.product.count({ where: { id: { in: prodIds }, organizationId: jwt.orgId } });
+  if (ownProducts !== prodIds.length) return c.json({ error: "Producto no encontrado" }, 400);
+  if (body.lines.some((l) => !Number.isFinite(Number(l.qty)) || Number(l.qty) <= 0)) {
+    return c.json({ error: "Todas las líneas deben tener una cantidad mayor que cero" }, 400);
+  }
+  const supId = body.supplierId === undefined ? existing.supplierId : body.supplierId?.trim() || null;
+  if (supId && !(await prisma.supplier.findFirst({ where: { id: supId, organizationId: jwt.orgId }, select: { id: true } }))) {
+    return c.json({ error: "Proveedor no encontrado" }, 400);
+  }
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.supplierOrderLine.deleteMany({ where: { orderId: id } });
+    return tx.supplierOrder.update({
+      where: { id },
+      data: {
+        supplierId: supId,
+        expectedDate: body.expectedDate !== undefined ? (body.expectedDate ? new Date(body.expectedDate) : null) : existing.expectedDate,
+        notes: body.notes !== undefined ? body.notes?.trim() || null : existing.notes,
+        lines: {
+          create: body.lines.map((l) => ({
+            productId: l.productId,
+            qty: Number(l.qty),
+            unitPrice: l.unitPrice ?? null,
+            notes: l.notes,
+          })),
+        },
+      },
+      include: { supplier: true, lines: { include: { product: true } } },
+    });
+  });
+  return c.json(updated);
+});
+
+api.post("/orders/:id/duplicate", async (c) => {
+  const jwt = c.get("jwt");
+  const id = c.req.param("id");
+  const src = await prisma.supplierOrder.findFirst({
+    where: { id, organizationId: jwt.orgId },
+    include: { lines: true },
+  });
+  if (!src) return c.json({ error: "Pedido no encontrado" }, 404);
+  const dup = await prisma.$transaction(async (tx) =>
+    tx.supplierOrder.create({
+      data: {
+        organizationId: jwt.orgId,
+        userId: jwt.sub,
+        supplierId: src.supplierId,
+        orderNumber: await allocateDocumentNumber(tx, jwt.orgId, "SUPPLIER_ORDER", "PED-", 5, () =>
+          tx.supplierOrder.count({ where: { organizationId: jwt.orgId } })
+        ),
+        status: "PENDIENTE",
+        expectedDate: src.expectedDate,
+        notes: src.notes,
+        lines: {
+          create: src.lines.map((l) => ({
+            productId: l.productId,
+            qty: l.qty,
+            unitPrice: l.unitPrice,
+            notes: l.notes,
+          })),
+        },
+      },
+      include: { supplier: true, lines: { include: { product: true } } },
+    }),
+  );
+  return c.json(dup, 201);
+});
+
+api.delete("/orders/:id", async (c) => {
+  const jwt = c.get("jwt");
+  const id = c.req.param("id");
+  const order = await prisma.supplierOrder.findFirst({ where: { id, organizationId: jwt.orgId } });
+  if (!order) return c.json({ error: "Pedido no encontrado" }, 404);
+  if (order.status === "RECIBIDO") {
+    return c.json({ error: "No se puede eliminar un pedido ya recibido." }, 400);
+  }
+  await prisma.supplierOrder.delete({ where: { id: order.id } });
+  return c.json({ ok: true });
+});
+
+api.post("/orders/:id/convert-to-purchase", requirePermission(PERMISSION_KEYS.PURCHASES_RECORD), async (c) => {
+  const jwt = c.get("jwt");
+  const id = c.req.param("id");
+  const body = (await c.req.json().catch(() => ({}))) as {
+    reference?: string;
+    terms?: string;
+    status?: "RECIBIDA" | "SIN_RECIBIR";
+    paid?: number;
+    notes?: string;
+  };
+  const terms = (body.terms ?? "CONTADO").toUpperCase();
+  if (terms !== "CONTADO" && terms !== "CREDITO") return c.json({ error: "Términos inválidos (CONTADO o CREDITO)" }, 400);
+  const status: "RECIBIDA" | "SIN_RECIBIR" = body.status === "SIN_RECIBIR" ? "SIN_RECIBIR" : "RECIBIDA";
+
+  try {
+    const purchase = await prisma.$transaction(async (tx) => {
+      const order = await tx.supplierOrder.findFirst({
+        where: { id, organizationId: jwt.orgId },
+        include: { lines: { include: { product: true } } },
+      });
+      if (!order) throw new Error("ORDER_NOT_FOUND");
+      if (order.status === "CANCELADO") throw new Error("ORDER_CANCELLED");
+      if (order.lines.length === 0) throw new Error("ORDER_EMPTY");
+
+      let subtotal = 0;
+      let tax = 0;
+      const linesData: { productId: string; qty: number; unitCost: number; taxPercent: number; lineTotal: number }[] = [];
+      for (const l of order.lines) {
+        if (l.product.productType === "KIT") throw new Error("KIT_NOT_PURCHASABLE");
+        const unitCost = l.unitPrice != null ? Number(l.unitPrice) : Number(l.product.cost) || 0;
+        const taxPercent = l.product.taxPercent;
+        const base = unitCost * l.qty;
+        const lineTax = base * (taxPercent / 100);
+        subtotal += base;
+        tax += lineTax;
+        linesData.push({ productId: l.productId, qty: l.qty, unitCost, taxPercent, lineTotal: base + lineTax });
+      }
+      const total = subtotal + tax;
+      let paid =
+        status === "SIN_RECIBIR"
+          ? 0
+          : body.paid !== undefined && body.paid !== null && Number.isFinite(Number(body.paid))
+            ? Math.max(0, Number(body.paid))
+            : terms === "CONTADO"
+              ? total
+              : 0;
+      if (paid > total) paid = total;
+      if (status === "RECIBIDA" && terms === "CONTADO" && paid < total) paid = total;
+
+      const session =
+        status === "RECIBIDA" && paid > 0
+          ? await requireOpenCashSession(tx, jwt.orgId, jwt.sub, undefined, isAdminJwt(jwt))
+          : null;
+
+      const p = await tx.purchase.create({
+        data: {
+          organizationId: jwt.orgId,
+          userId: jwt.sub,
+          supplierId: order.supplierId,
+          reference: body.reference?.trim() || order.orderNumber || null,
+          terms,
+          status,
+          notes: body.notes?.trim() || `Desde pedido ${order.orderNumber ?? order.id.slice(0, 8)}`,
+          subtotal,
+          tax,
+          total,
+          paid,
+          lines: { create: linesData },
+        },
+        include: { supplier: true, lines: { include: { product: true } } },
+      });
+
+      if (status === "RECIBIDA") {
+        if (session) {
+          await tx.cashMovement.create({
+            data: {
+              organizationId: jwt.orgId,
+              sessionId: session.id,
+              userId: jwt.sub,
+              category: "GASTO",
+              amount: paid,
+              note: `Pago de compra ${p.reference || p.id}`,
+            },
+          });
+        }
+        for (const l of linesData) {
+          await adjustProductStock(tx, jwt.orgId, l.productId, l.qty);
+          await tx.product.update({ where: { id: l.productId }, data: { cost: l.unitCost } });
+        }
+      }
+
+      await tx.supplierOrder.update({
+        where: { id: order.id },
+        data: { status: status === "RECIBIDA" ? "RECIBIDO" : "ENVIADO" },
+      });
+      return p;
+    });
+    return c.json(purchase, 201);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "";
+    if (msg === "ORDER_NOT_FOUND") return c.json({ error: "Pedido no encontrado" }, 404);
+    if (msg === "ORDER_CANCELLED") return c.json({ error: "No se puede convertir un pedido cancelado." }, 400);
+    if (msg === "ORDER_EMPTY") return c.json({ error: "El pedido no tiene líneas." }, 400);
+    if (msg === "KIT_NOT_PURCHASABLE") return c.json({ error: "Un combo (KIT) no se ingresa por compra." }, 400);
+    if (msg === "CASH_SESSION_REQUIRED") return c.json({ error: "Abra una caja antes de registrar compras pagadas." }, 400);
+    throw e;
+  }
 });
 
 api.patch("/orders/:id/status", async (c) => {
@@ -4647,6 +6400,302 @@ api.post("/stock-adjustments", requireAdmin, async (c) => {
   }
 });
 
+const inventoryAuditInclude = {
+  user: { select: { id: true, displayName: true, username: true } },
+  lines: {
+    include: {
+      product: {
+        select: {
+          id: true,
+          sku: true,
+          barcode: true,
+          name: true,
+          category: true,
+          location: true,
+          unit: true,
+          stock: true,
+          cost: true,
+          price: true,
+        },
+      },
+    },
+    orderBy: { product: { name: "asc" as const } },
+  },
+} as const;
+
+api.get("/inventory-audits", requireAdmin, async (c) => {
+  const jwt = c.get("jwt");
+  const list = await prisma.inventoryAudit.findMany({
+    where: { organizationId: jwt.orgId },
+    orderBy: { createdAt: "desc" },
+    take: 80,
+    include: {
+      user: { select: { id: true, displayName: true, username: true } },
+      lines: { select: { systemStock: true, countedStock: true, unitCost: true } },
+    },
+  });
+  return c.json(
+    list.map((a) => ({
+      id: a.id,
+      auditNumber: a.auditNumber,
+      title: a.title,
+      categoryFilter: a.categoryFilter,
+      status: a.status,
+      notes: a.notes,
+      adjustmentId: a.adjustmentId,
+      createdAt: a.createdAt,
+      finalizedAt: a.finalizedAt,
+      user: a.user,
+      summary: summarizeInventoryAudit(a.lines),
+    })),
+  );
+});
+
+api.get("/inventory-audits/:id", requireAdmin, async (c) => {
+  const jwt = c.get("jwt");
+  const id = c.req.param("id");
+  const audit = await prisma.inventoryAudit.findFirst({
+    where: { id, organizationId: jwt.orgId },
+    include: inventoryAuditInclude,
+  });
+  if (!audit) return c.json({ error: "Auditoría no encontrada" }, 404);
+  return c.json({
+    ...audit,
+    summary: summarizeInventoryAudit(audit.lines),
+  });
+});
+
+api.post("/inventory-audits", requireAdmin, async (c) => {
+  const jwt = c.get("jwt");
+  const body = await c.req.json<{
+    title?: string;
+    categoryFilter?: string | null;
+    notes?: string | null;
+  }>();
+  const categoryFilter = strOrEmpty(body.categoryFilter) || null;
+  const products = await prisma.product.findMany({
+    where: {
+      organizationId: jwt.orgId,
+      active: true,
+      deletedAt: null,
+      productType: "PRODUCTO",
+      ...(categoryFilter ? { category: categoryFilter } : {}),
+    },
+    orderBy: { name: "asc" },
+    select: { id: true, stock: true, cost: true },
+  });
+  if (products.length === 0) {
+    return c.json({ error: "No hay productos inventariables activos para esta selección." }, 400);
+  }
+  const title =
+    strOrEmpty(body.title).slice(0, 140) ||
+    (categoryFilter ? `Conteo físico · ${categoryFilter}` : `Conteo físico · ${new Date().toLocaleDateString("es-HN")}`);
+
+  const created = await prisma.$transaction(async (tx) => {
+    const auditNumber = await allocateDocumentNumber(tx, jwt.orgId, "INVENTORY_AUDIT", "AUD-", 5, () =>
+      tx.inventoryAudit.count({ where: { organizationId: jwt.orgId } }),
+    );
+    return tx.inventoryAudit.create({
+      data: {
+        organizationId: jwt.orgId,
+        userId: jwt.sub,
+        auditNumber,
+        title,
+        categoryFilter,
+        status: "EN_PROCESO",
+        notes: strOrEmpty(body.notes).slice(0, 500) || null,
+        lines: {
+          create: products.map((p) => ({
+            productId: p.id,
+            systemStock: p.stock,
+            countedStock: null,
+            unitCost: p.cost,
+          })),
+        },
+      },
+      include: inventoryAuditInclude,
+    });
+  });
+  return c.json({ ...created, summary: summarizeInventoryAudit(created.lines) }, 201);
+});
+
+api.patch("/inventory-audits/:id/lines", requireAdmin, async (c) => {
+  const jwt = c.get("jwt");
+  const id = c.req.param("id");
+  const body = await c.req.json<{
+    mode?: "set" | "increment";
+    lines: { lineId?: string; productId?: string; countedStock: number | null; notes?: string | null }[];
+  }>();
+  if (!Array.isArray(body.lines) || body.lines.length === 0) {
+    return c.json({ error: "Envíe al menos una línea para actualizar." }, 400);
+  }
+  const audit = await prisma.inventoryAudit.findFirst({
+    where: { id, organizationId: jwt.orgId },
+    include: { lines: { select: { id: true, productId: true, countedStock: true } } },
+  });
+  if (!audit) return c.json({ error: "Auditoría no encontrada" }, 404);
+  if (audit.status !== "EN_PROCESO") {
+    return c.json({ error: "Solo se pueden editar conteos de una auditoría en proceso." }, 400);
+  }
+
+  const byLineId = new Map(audit.lines.map((l) => [l.id, l]));
+  const byProductId = new Map(audit.lines.map((l) => [l.productId, l]));
+  const mode = body.mode === "increment" ? "increment" : "set";
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      for (const item of body.lines) {
+        const existing = item.lineId ? byLineId.get(item.lineId) : item.productId ? byProductId.get(item.productId) : undefined;
+        if (!existing) continue;
+        let nextCount: number | null;
+        if (item.countedStock === null) {
+          nextCount = null;
+        } else {
+          const num = Number(item.countedStock);
+          if (!Number.isFinite(num) || (mode === "set" && num < 0)) {
+            throw new Error("AUDIT_BAD_COUNT");
+          }
+          nextCount = mode === "increment" ? Math.max(0, Math.round(((existing.countedStock ?? 0) + num) * 10000) / 10000) : num;
+        }
+        await tx.inventoryAuditLine.update({
+          where: { id: existing.id },
+          data: {
+            countedStock: nextCount,
+            ...(item.notes !== undefined ? { notes: strOrEmpty(item.notes).slice(0, 300) || null } : {}),
+          },
+        });
+      }
+    });
+  } catch (e) {
+    if (e instanceof Error && e.message === "AUDIT_BAD_COUNT") {
+      return c.json({ error: "Cantidad contada inválida (debe ser 0 o mayor)." }, 400);
+    }
+    throw e;
+  }
+
+  const refreshed = await prisma.inventoryAudit.findFirst({
+    where: { id, organizationId: jwt.orgId },
+    include: inventoryAuditInclude,
+  });
+  if (!refreshed) return c.json({ error: "Auditoría no encontrada" }, 404);
+  return c.json({ ...refreshed, summary: summarizeInventoryAudit(refreshed.lines) });
+});
+
+api.post("/inventory-audits/:id/zero-uncounted", requireAdmin, async (c) => {
+  const jwt = c.get("jwt");
+  const id = c.req.param("id");
+  const audit = await prisma.inventoryAudit.findFirst({ where: { id, organizationId: jwt.orgId } });
+  if (!audit) return c.json({ error: "Auditoría no encontrada" }, 404);
+  if (audit.status !== "EN_PROCESO") {
+    return c.json({ error: "La auditoría ya no está en proceso." }, 400);
+  }
+  const updated = await prisma.inventoryAuditLine.updateMany({
+    where: { auditId: id, countedStock: null },
+    data: { countedStock: 0 },
+  });
+  const refreshed = await prisma.inventoryAudit.findFirst({
+    where: { id, organizationId: jwt.orgId },
+    include: inventoryAuditInclude,
+  });
+  return c.json({
+    updatedCount: updated.count,
+    audit: refreshed ? { ...refreshed, summary: summarizeInventoryAudit(refreshed.lines) } : null,
+  });
+});
+
+api.post("/inventory-audits/:id/finalize", requireAdmin, async (c) => {
+  const jwt = c.get("jwt");
+  const id = c.req.param("id");
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      await lockRows(tx, "InventoryAudit", [id]);
+      const audit = await tx.inventoryAudit.findFirst({
+        where: { id, organizationId: jwt.orgId },
+        include: { lines: true },
+      });
+      if (!audit) throw new Error("AUDIT_NOT_FOUND");
+      if (audit.status !== "EN_PROCESO") throw new Error("AUDIT_ALREADY_CLOSED");
+
+      const counted = audit.lines.filter((l) => l.countedStock !== null);
+      if (counted.length === 0) throw new Error("AUDIT_NO_COUNTED");
+
+      await lockRows(tx, "Product", counted.map((l) => l.productId));
+      const products = await tx.product.findMany({
+        where: { id: { in: counted.map((l) => l.productId) }, organizationId: jwt.orgId },
+        select: { id: true, stock: true, cost: true },
+      });
+      const stockMap = new Map(products.map((p) => [p.id, p]));
+
+      const adjLines: { productId: string; qtyDelta: number }[] = [];
+      for (const line of counted) {
+        const prod = stockMap.get(line.productId);
+        if (!prod || line.countedStock === null) continue;
+        const delta = Math.round((line.countedStock - prod.stock) * 10000) / 10000;
+        if (Math.abs(prod.stock - line.systemStock) > 1e-6) {
+          await tx.inventoryAuditLine.update({
+            where: { id: line.id },
+            data: { systemStock: prod.stock },
+          });
+        }
+        if (Math.abs(delta) > 1e-6) {
+          adjLines.push({ productId: line.productId, qtyDelta: delta });
+        }
+      }
+
+      let adjustmentId: string | null = null;
+      if (adjLines.length > 0) {
+        const createdAdj = await recordStockAdjustment(
+          tx,
+          jwt.orgId,
+          jwt.sub,
+          `Auditoría física ${audit.auditNumber ?? audit.title}`,
+          audit.notes ?? null,
+          adjLines,
+        );
+        adjustmentId = createdAdj.id;
+        for (const l of adjLines) {
+          await adjustProductStock(tx, jwt.orgId, l.productId, l.qtyDelta);
+        }
+      }
+
+      const finalized = await tx.inventoryAudit.update({
+        where: { id: audit.id },
+        data: {
+          status: "FINALIZADA",
+          finalizedAt: new Date(),
+          adjustmentId,
+        },
+        include: inventoryAuditInclude,
+      });
+      return {
+        audit: { ...finalized, summary: summarizeInventoryAudit(finalized.lines) },
+        adjustedCount: adjLines.length,
+      };
+    });
+    return c.json(result);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "";
+    if (msg === "AUDIT_NOT_FOUND") return c.json({ error: "Auditoría no encontrada" }, 404);
+    if (msg === "AUDIT_ALREADY_CLOSED") return c.json({ error: "Esta auditoría ya fue finalizada." }, 400);
+    if (msg === "AUDIT_NO_COUNTED") {
+      return c.json({ error: "Cuente al menos un producto (o use 'Poner sin contar en 0') antes de finalizar." }, 400);
+    }
+    throw e;
+  }
+});
+
+api.delete("/inventory-audits/:id", requireAdmin, async (c) => {
+  const jwt = c.get("jwt");
+  const id = c.req.param("id");
+  const audit = await prisma.inventoryAudit.findFirst({ where: { id, organizationId: jwt.orgId } });
+  if (!audit) return c.json({ error: "Auditoría no encontrada" }, 404);
+  if (audit.status === "FINALIZADA") {
+    return c.json({ error: "No se puede eliminar una auditoría finalizada." }, 400);
+  }
+  await prisma.inventoryAudit.delete({ where: { id } });
+  return c.json({ ok: true });
+});
+
 const employeeSelect = {
   id: true,
   employeeCode: true,
@@ -4858,6 +6907,8 @@ api.post("/expenses", requirePermission(PERMISSION_KEYS.EXPENSES_RECORD), async 
     notes?: string | null;
     bookId?: string | null;
     categoryId?: string | null;
+    paymentMethod?: string;
+    paymentReference?: string | null;
   }>();
   let categoryName = strOrEmpty(body.category) ?? "";
   let bookId: string | null = strOrEmpty(body.bookId) || null;
@@ -4877,15 +6928,21 @@ api.post("/expenses", requirePermission(PERMISSION_KEYS.EXPENSES_RECORD), async 
   }
   const amount = Number(body.amount);
   if (!Number.isFinite(amount) || amount <= 0) return c.json({ error: "Monto inválido" }, 400);
+  const paymentMethod = normalizePaymentMethod(body.paymentMethod);
+  const paymentReference = strOrEmpty(body.paymentReference).slice(0, 80) || null;
   try {
     const row = await prisma.$transaction(async (tx) => {
-      await requireOpenCashSession(tx, jwt.orgId, jwt.sub, undefined, isAdminJwt(jwt));
+      if (paymentMethod === "EFECTIVO") {
+        await requireOpenCashSession(tx, jwt.orgId, jwt.sub, undefined, isAdminJwt(jwt));
+      }
       return tx.expense.create({
         data: {
           organizationId: jwt.orgId,
           userId: jwt.sub,
           category: categoryName,
           amount,
+          paymentMethod,
+          paymentReference,
           expenseDate: optionalDate(body.expenseDate, "Fecha del gasto") ?? new Date(),
           notes: strOrEmpty(body.notes) || null,
           bookId,
@@ -4897,7 +6954,7 @@ api.post("/expenses", requirePermission(PERMISSION_KEYS.EXPENSES_RECORD), async 
     return c.json(row, 201);
   } catch (e) {
     if (e instanceof Error && e.message === "CASH_SESSION_REQUIRED") {
-      return c.json({ error: "Abra una caja antes de registrar gastos." }, 400);
+      return c.json({ error: "Abra una caja antes de registrar gastos en efectivo (o cambie la forma de pago)." }, 400);
     }
     throw e;
   }
@@ -4971,6 +7028,167 @@ const payrollPeriodInclude = {
   },
 } as const;
 
+const employeeAdvanceInclude = {
+  employee: { select: { id: true, name: true, employeeCode: true, position: true } },
+  user: { select: { id: true, displayName: true, username: true } },
+  payrollPeriod: { select: { id: true, year: true, month: true, status: true } },
+} as const;
+
+api.get("/employee-advances", requireAdmin, async (c) => {
+  const jwt = c.get("jwt");
+  const status = c.req.query("status")?.trim().toUpperCase();
+  const employeeId = c.req.query("employeeId")?.trim();
+  const list = await prisma.employeeAdvance.findMany({
+    where: {
+      organizationId: jwt.orgId,
+      ...(status === "PENDIENTE" || status === "DESCONTADO" ? { status } : {}),
+      ...(employeeId ? { employeeId } : {}),
+    },
+    orderBy: { advanceDate: "desc" },
+    take: 200,
+    include: employeeAdvanceInclude,
+  });
+  return c.json(list);
+});
+
+api.post("/employee-advances", requireAdmin, async (c) => {
+  const jwt = c.get("jwt");
+  const body = await c.req.json<{
+    employeeId: string;
+    amount?: number;
+    paymentMethod?: string;
+    notes?: string | null;
+    advanceDate?: string;
+    cashMovementId?: string | null;
+    recordInCash?: boolean;
+  }>();
+  const employeeId = strOrEmpty(body.employeeId);
+  if (!employeeId) return c.json({ error: "Seleccione un empleado" }, 400);
+  const emp = await prisma.employee.findFirst({
+    where: { id: employeeId, organizationId: jwt.orgId },
+    select: { id: true, name: true, active: true },
+  });
+  if (!emp) return c.json({ error: "Empleado no encontrado" }, 404);
+
+  const cashMovementId = strOrEmpty(body.cashMovementId) || null;
+  if (cashMovementId) {
+    const mov = await prisma.cashMovement.findFirst({
+      where: { id: cashMovementId, organizationId: jwt.orgId },
+    });
+    if (!mov) return c.json({ error: "Movimiento de caja no encontrado" }, 404);
+    if (mov.linkedAdvanceId) return c.json({ error: "Este movimiento ya fue registrado como adelanto." }, 409);
+    if (mov.linkedExpenseId) return c.json({ error: "Este movimiento ya fue registrado en Gastos." }, 409);
+    if (mov.category !== "GASTO" && mov.category !== "RETIRO") {
+      return c.json({ error: "Solo los movimientos de tipo Gasto o Retiro pueden convertirse en adelanto." }, 400);
+    }
+    const adv = await prisma.$transaction(async (tx) => {
+      const created = await tx.employeeAdvance.create({
+        data: {
+          organizationId: jwt.orgId,
+          employeeId: emp.id,
+          userId: jwt.sub,
+          cashMovementId: mov.id,
+          amount: mov.amount,
+          paymentMethod: "EFECTIVO",
+          status: "PENDIENTE",
+          notes: strOrEmpty(body.notes) || mov.note || "Adelanto desde Diario Digital",
+          advanceDate: mov.createdAt,
+        },
+        include: employeeAdvanceInclude,
+      });
+      await tx.cashMovement.update({
+        where: { id: mov.id },
+        data: { linkedAdvanceId: created.id },
+      });
+      return created;
+    });
+    return c.json(adv, 201);
+  }
+
+  const amount = Number(body.amount);
+  if (!Number.isFinite(amount) || amount <= 0) return c.json({ error: "Monto inválido" }, 400);
+  const paymentMethod = normalizePaymentMethod(body.paymentMethod);
+  const advanceDate = optionalDate(body.advanceDate, "Fecha del adelanto") ?? new Date();
+  const notes = strOrEmpty(body.notes).slice(0, 500) || null;
+
+  try {
+    const created = await prisma.$transaction(async (tx) => {
+      let createdMovementId: string | null = null;
+      if (body.recordInCash && paymentMethod === "EFECTIVO") {
+        const sess = await tx.cashSession.findFirst({
+          where: { organizationId: jwt.orgId, userId: jwt.sub, closedAt: null, openedAt: { gte: currentDayStart() } },
+        });
+        if (!sess) throw new Error("CASH_SESSION_REQUIRED");
+        const { efectivoCajaSugerido } = await buildCashDiaryForSession(jwt.orgId, jwt.sub, sess, new Date(), tx);
+        if (efectivoCajaSugerido - amount < -0.0001) throw new Error("CASH_INSUFFICIENT");
+        const mov = await tx.cashMovement.create({
+          data: {
+            organizationId: jwt.orgId,
+            sessionId: sess.id,
+            userId: jwt.sub,
+            category: "RETIRO",
+            amount,
+            hasVoucher: false,
+            note: `Adelanto sueldo: ${emp.name}${notes ? ` · ${notes}` : ""}`.slice(0, 500),
+          },
+        });
+        createdMovementId = mov.id;
+      }
+      const adv = await tx.employeeAdvance.create({
+        data: {
+          organizationId: jwt.orgId,
+          employeeId: emp.id,
+          userId: jwt.sub,
+          cashMovementId: createdMovementId,
+          amount,
+          paymentMethod,
+          status: "PENDIENTE",
+          notes,
+          advanceDate,
+        },
+        include: employeeAdvanceInclude,
+      });
+      if (createdMovementId) {
+        await tx.cashMovement.update({
+          where: { id: createdMovementId },
+          data: { linkedAdvanceId: adv.id },
+        });
+      }
+      return adv;
+    });
+    return c.json(created, 201);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "";
+    if (msg === "CASH_SESSION_REQUIRED") {
+      return c.json({ error: "No tiene una caja abierta hoy para descontar el efectivo." }, 400);
+    }
+    if (msg === "CASH_INSUFFICIENT") {
+      return c.json({ error: "No hay suficiente efectivo en su caja abierta para este adelanto." }, 400);
+    }
+    throw e;
+  }
+});
+
+api.delete("/employee-advances/:id", requireAdmin, async (c) => {
+  const jwt = c.get("jwt");
+  const id = c.req.param("id");
+  const adv = await prisma.employeeAdvance.findFirst({ where: { id, organizationId: jwt.orgId } });
+  if (!adv) return c.json({ error: "Adelanto no encontrado" }, 404);
+  if (adv.status !== "PENDIENTE") {
+    return c.json({ error: "No se puede eliminar un adelanto ya descontado en planilla." }, 400);
+  }
+  await prisma.$transaction(async (tx) => {
+    if (adv.cashMovementId) {
+      await tx.cashMovement.updateMany({
+        where: { id: adv.cashMovementId, organizationId: jwt.orgId, linkedAdvanceId: adv.id },
+        data: { linkedAdvanceId: null },
+      });
+    }
+    await tx.employeeAdvance.delete({ where: { id: adv.id } });
+  });
+  return c.json({ ok: true });
+});
+
 api.get("/payroll-periods", requirePermission(PERMISSION_KEYS.PAYROLL_VIEW), async (c) => {
   const jwt = c.get("jwt");
   const list = await prisma.payrollPeriod.findMany({
@@ -5003,6 +7221,7 @@ api.post("/payroll-periods", requireAdmin, async (c) => {
     month: number;
     notes?: string | null;
     lines: PayrollLineBody[];
+    advanceIds?: string[];
   }>();
   const year = Math.floor(Number(body.year));
   const month = Math.floor(Number(body.month));
@@ -5010,6 +7229,9 @@ api.post("/payroll-periods", requireAdmin, async (c) => {
     return c.json({ error: "Año o mes inválido" }, 400);
   }
   if (!Array.isArray(body.lines) || !body.lines.length) return c.json({ error: "Agregue al menos una línea de planilla" }, 400);
+  const advanceIds = Array.isArray(body.advanceIds)
+    ? body.advanceIds.filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+    : [];
   try {
     const created = await prisma.$transaction(async (tx) => {
       const exists = await tx.payrollPeriod.findUnique({
@@ -5025,7 +7247,7 @@ api.post("/payroll-periods", requireAdmin, async (c) => {
         if (!emp) throw new Error("EMP_NOT_FOUND");
         resolvePayrollLineBody(L);
       }
-      return tx.payrollPeriod.create({
+      const period = await tx.payrollPeriod.create({
         data: {
           organizationId: jwt.orgId,
           userId: jwt.sub,
@@ -5058,6 +7280,20 @@ api.post("/payroll-periods", requireAdmin, async (c) => {
         },
         include: payrollPeriodInclude,
       });
+      if (advanceIds.length > 0) {
+        await tx.employeeAdvance.updateMany({
+          where: {
+            id: { in: advanceIds },
+            organizationId: jwt.orgId,
+            status: "PENDIENTE",
+          },
+          data: {
+            status: "DESCONTADO",
+            payrollPeriodId: period.id,
+          },
+        });
+      }
+      return period;
     });
     return c.json(created, 201);
   } catch (e) {

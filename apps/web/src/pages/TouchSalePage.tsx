@@ -35,6 +35,9 @@ import { DEFAULT_POS_BEHAVIOR, parsePosBehavior, type PosBehavior } from "../lib
 import { SellerPicker } from "../components/SellerPicker";
 import { resolveProductUnitPrice } from "../lib/volumePrice";
 import type { Customer, Product, Sale } from "../types";
+import { isGenericCustomerName, planSaleCustomer } from "../lib/saleCustomer";
+import { SaleTermsOptions } from "../components/SaleTermsOptions";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 
 function roundMoney2(n: number): number {
   return Math.round(n * 100) / 100;
@@ -67,6 +70,7 @@ export function TouchSalePage() {
   const navigate = useNavigate();
   const sym = organization?.currencySymbol ?? "L";
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [customerId, setCustomerId] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [customerAddress, setCustomerAddress] = useState("");
@@ -403,8 +407,11 @@ export function TouchSalePage() {
       setErr("Este tipo de venta no está permitido en configuración.");
       return;
     }
-    if (isCreditSaleTerm(terms) && !customerId.trim()) {
-      setErr("Las ventas a crédito requieren un cliente registrado.");
+    if (
+      isCreditSaleTerm(terms) &&
+      (!customerId.trim() || isGenericCustomerName(customers.find((c) => c.id === customerId)?.name ?? customerName))
+    ) {
+      setErr("Las ventas a crédito requieren un cliente registrado (no Consumidor final).");
       return;
     }
     const stockProblems = lines.filter((l) => tracksStock(l.product) && l.qty > l.product.stock);
@@ -457,25 +464,43 @@ export function TouchSalePage() {
     }
     setBusy(true);
     try {
-      if (customerId.trim()) {
-        const name = customerName.trim() || "Cliente";
-        try {
-          await apiFetch(`/api/customers/${customerId}`, {
+      // Nunca se pisa "Consumidor final": si el comprador escribió sus datos se crea su propio cliente.
+      let saleCustomerId: string | null = customerId.trim() || null;
+      const customerPlan = planSaleCustomer(
+        {
+          customerId: customerId.trim(),
+          name: customerName,
+          taxId: customerTaxId,
+          phone: customerPhone,
+          address: customerAddress,
+        },
+        customers,
+      );
+      try {
+        if (customerPlan.kind === "use") {
+          saleCustomerId = customerPlan.customerId;
+        } else if (customerPlan.kind === "patch") {
+          await apiFetch(`/api/customers/${customerPlan.customerId}`, {
             method: "PATCH",
-            body: JSON.stringify({
-              name,
-              address: customerAddress.trim() || null,
-              phone: customerPhone.trim() || null,
-              taxId: customerTaxId.trim() || null,
-            }),
+            body: JSON.stringify(customerPlan.data),
             token,
           });
-        } catch (e) {
-          if (!isOfflineError(e)) throw e; // sin red: la venta sigue; el cambio de cliente se omite
+          saleCustomerId = customerPlan.customerId;
+        } else {
+          const created = await apiFetch<Customer>("/api/customers", {
+            method: "POST",
+            body: JSON.stringify(customerPlan.data),
+            token,
+          });
+          saleCustomerId = created.id;
+          setCustomers((prev) => [...prev, created]);
+          setCustomerId(created.id);
         }
+      } catch (e) {
+        if (!isOfflineError(e)) throw e; // sin red: la venta sigue; el cambio de cliente se omite
       }
       const body = {
-        customerId: customerId || null,
+        customerId: saleCustomerId,
         terms,
         priceTier,
         notes: notes.trim() || undefined,
@@ -560,11 +585,7 @@ export function TouchSalePage() {
             onChange={(e) => setTerms(e.target.value)}
             className="w-full min-w-0"
           >
-            {allowedSaleTermOptions.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
+            <SaleTermsOptions options={allowedSaleTermOptions} value={terms} />
           </Select>
         </Field>
       </div>
@@ -827,7 +848,7 @@ export function TouchSalePage() {
           disabled={busy || !hasBillableLines}
         >
           <Save className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-          Solo guardar
+          Cobrar sin imprimir
         </Button>
       </div>
     </div>
@@ -1042,7 +1063,7 @@ export function TouchSalePage() {
               {lines.length > 0 ? (
                 <button
                   type="button"
-                  onClick={clearLines}
+                  onClick={() => setConfirmClearOpen(true)}
                   className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-pf-text-tertiary transition hover:bg-pf-danger-soft hover:text-pf-danger"
                   title="Vaciar carrito"
                 >
@@ -1050,6 +1071,15 @@ export function TouchSalePage() {
                   Vaciar
                 </button>
               ) : null}
+              <ConfirmDialog
+                open={confirmClearOpen}
+                title="¿Vaciar el carrito?"
+                confirmLabel="Vaciar carrito"
+                onConfirm={clearLines}
+                onClose={() => setConfirmClearOpen(false)}
+              >
+                Se quitarán {lines.length} {lines.length === 1 ? "producto" : "productos"}. No se puede deshacer.
+              </ConfirmDialog>
             </div>
             {cartPanel}
           </div>
@@ -1236,7 +1266,7 @@ export function TouchSalePage() {
                       : nonCashCopy.cta
                     : checkoutMode === "print"
                       ? "Cobrar e imprimir"
-                      : "Solo guardar"}
+                      : "Cobrar sin imprimir"}
               </Button>
 
               {checkoutMode === "print" && (

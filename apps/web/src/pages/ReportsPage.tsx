@@ -1,653 +1,1194 @@
-import { FileDown, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import {
+  ArrowLeft,
+  BarChart3,
+  Eye,
+  FileDown,
+  FileSpreadsheet,
+  FileText,
+  FilterX,
+  Package,
+  Printer,
+  Receipt,
+  RefreshCw,
+  Search,
+  ShoppingBag,
+  Sparkles,
+  Wallet,
+} from "lucide-react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { Navigate } from "react-router-dom";
-import { apiFetch } from "../api/client";
+import { apiDownload, apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
-import { hasPermission, PERMISSION_KEYS } from "../lib/permissions";
-import { Button, Card, Input } from "../components/ui";
+import { Button, Card, Input, Select } from "../components/ui";
 import { formatMoney } from "../lib/format";
+import { hasPermission, PERMISSION_KEYS } from "../lib/permissions";
+import { SALE_TERMS_OPTIONS } from "../lib/saleTerms";
+import type { OrganizationFull } from "./CompanyInfoPage";
 
-type SalesSummary = { count: number; subtotal: number; tax: number; total: number };
-type InvRow = { id: string; sku: string; name: string; stock: number; cost: number; price: number; minStock: number };
-type InventoryReport = {
-  products: InvRow[];
-  stockValueAtCost: number;
-  lowStock: InvRow[];
-};
-type TopRow = { productId: string; sku: string; name: string; qty: number; lineTotal: number };
-type SellerRow = { seller: string; count: number; total: number };
+type ReportCategory = "ventas" | "productos" | "compras" | "administracion";
 
-type ExpensesSummary = {
-  count: number;
-  total: number;
-  byCategory: { category: string; total: number; count: number }[];
-};
+type ReportFilterKey =
+  | "dateRange"
+  | "term"
+  | "seller"
+  | "userId"
+  | "customerId"
+  | "supplierId"
+  | "category"
+  | "brand"
+  | "location"
+  | "productId"
+  | "expiringDays";
 
-type PayrollPeriodRow = {
+type ReportDefinition = {
   id: string;
-  year: number;
-  month: number;
-  status: string;
-  lineCount: number;
-  totalGross: number;
-  totalDeductions: number;
-  totalNet: number;
+  category: ReportCategory;
+  title: string;
+  description: string;
+  filters: ReportFilterKey[];
+  featured?: boolean;
+  landscape?: boolean;
 };
 
-type TabId = "ventas" | "vendedores" | "inventario" | "top" | "gastos" | "planillas";
+type FilterOptions = {
+  customers: { id: string; name: string }[];
+  suppliers: { id: string; name: string }[];
+  users: { id: string; name: string }[];
+  sellers: string[];
+  categories: string[];
+  brands: string[];
+  locations: string[];
+  products: { id: string; label: string }[];
+};
 
-function toCsv(rows: Record<string, string | number>[], headers: string[]): string {
-  const esc = (v: string | number) => {
-    const s = String(v);
+type ReportColumn = {
+  key: string;
+  label: string;
+  align?: "left" | "right" | "center";
+  format?: "text" | "money" | "number" | "percent" | "date";
+};
+
+type ReportKpi = {
+  label: string;
+  value: number | string;
+  format?: "money" | "number" | "percent" | "text";
+  hint?: string;
+  tone?: "default" | "primary" | "success" | "warning" | "danger";
+};
+
+type ReportSection = {
+  groupTitle?: string;
+  rows: Record<string, string | number | null>[];
+  subtotals?: Record<string, number>;
+};
+
+type ReportResult = {
+  id: string;
+  category: ReportCategory;
+  title: string;
+  subtitle: string;
+  landscape: boolean;
+  generatedAt: string;
+  kpis: ReportKpi[];
+  columns: ReportColumn[];
+  sections: ReportSection[];
+  totals?: Record<string, number>;
+  rowCount: number;
+};
+
+type FilterState = {
+  from: string;
+  to: string;
+  term: string;
+  seller: string;
+  userId: string;
+  customerId: string;
+  supplierId: string;
+  category: string;
+  brand: string;
+  location: string;
+  productId: string;
+  expiringDays: string;
+};
+
+const EMPTY_FILTERS: FilterState = {
+  from: "",
+  to: "",
+  term: "",
+  seller: "",
+  userId: "",
+  customerId: "",
+  supplierId: "",
+  category: "",
+  brand: "",
+  location: "",
+  productId: "",
+  expiringDays: "30",
+};
+
+const CATEGORY_META: Record<
+  ReportCategory,
+  { label: string; short: string; icon: typeof Receipt; badgeClass: string }
+> = {
+  ventas: {
+    label: "Ventas y Facturas",
+    short: "Ventas",
+    icon: Receipt,
+    badgeClass: "bg-pf-primary-soft text-pf-primary-hover",
+  },
+  productos: {
+    label: "Productos e Inventario",
+    short: "Productos",
+    icon: Package,
+    badgeClass: "bg-pf-info-soft text-pf-info",
+  },
+  compras: {
+    label: "Compras y Proveedores",
+    short: "Compras",
+    icon: ShoppingBag,
+    badgeClass: "bg-pf-warning-soft text-pf-warning",
+  },
+  administracion: {
+    label: "Gastos, Utilidad y Planillas",
+    short: "Administración",
+    icon: Wallet,
+    badgeClass: "bg-pf-success-soft text-pf-success",
+  },
+};
+
+const CATEGORY_ORDER: ReportCategory[] = ["ventas", "productos", "compras", "administracion"];
+
+function toYmd(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function formatCellValue(v: string | number | null | undefined, col: ReportColumn, sym: string): string {
+  if (v === null || v === undefined || v === "") return "—";
+  if (typeof v === "number") {
+    if (!Number.isFinite(v)) return "—";
+    if (col.format === "money") return formatMoney(sym, v);
+    if (col.format === "percent") {
+      return `${v.toLocaleString("es-HN", { minimumFractionDigits: 1, maximumFractionDigits: 2 })}%`;
+    }
+    if (col.format === "number") {
+      return v.toLocaleString("es-HN", { maximumFractionDigits: 2 });
+    }
+  }
+  return String(v);
+}
+
+function formatKpiValue(k: ReportKpi, sym: string): string {
+  if (typeof k.value === "number") {
+    if (k.format === "money") return formatMoney(sym, k.value);
+    if (k.format === "percent") return `${k.value.toFixed(1)}%`;
+    return k.value.toLocaleString("es-HN", { maximumFractionDigits: 2 });
+  }
+  return String(k.value);
+}
+
+function buildReportCsv(report: ReportResult): string {
+  const esc = (v: unknown) => {
+    const s = v === null || v === undefined ? "" : String(v);
     if (s.includes(",") || s.includes('"') || s.includes("\n")) return `"${s.replace(/"/g, '""')}"`;
     return s;
   };
-  const line = (obj: Record<string, string | number>) => headers.map((h) => esc(obj[h] ?? "")).join(",");
-  return [headers.join(","), ...rows.map(line)].join("\n");
+  const hasGroups = report.sections.some((s) => Boolean(s.groupTitle));
+  const headers = [...(hasGroups ? ["Grupo"] : []), ...report.columns.map((c) => c.label)];
+  const lines = [headers.map(esc).join(",")];
+  for (const sec of report.sections) {
+    for (const r of sec.rows) {
+      const cells = [
+        ...(hasGroups ? [sec.groupTitle ?? ""] : []),
+        ...report.columns.map((c) => r[c.key] ?? ""),
+      ];
+      lines.push(cells.map(esc).join(","));
+    }
+  }
+  if (report.totals && Object.keys(report.totals).length > 0) {
+    const totCells = [
+      ...(hasGroups ? ["RESUMEN"] : []),
+      ...report.columns.map((c, idx) =>
+        !hasGroups && idx === 0 ? "RESUMEN" : report.totals && c.key in report.totals ? report.totals[c.key] : "",
+      ),
+    ];
+    lines.push(totCells.map(esc).join(","));
+  }
+  return "\uFEFF" + lines.join("\n");
 }
 
-function downloadText(filename: string, content: string, mime: string) {
-  const blob = new Blob([content], { type: mime });
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
+  a.href = url;
   a.download = filename;
   a.click();
-  URL.revokeObjectURL(a.href);
-}
-
-function monthLabel(year: number, month: number): string {
-  const d = new Date(year, month - 1, 1);
-  return d.toLocaleDateString("es-HN", { month: "long", year: "numeric" });
+  URL.revokeObjectURL(url);
 }
 
 export function ReportsPage() {
   const { token, organization, user } = useAuth();
   const sym = organization?.currencySymbol ?? "L";
-  const isAdmin = user?.role === "admin";
-  const canExpensesTab = isAdmin || hasPermission(user, PERMISSION_KEYS.EXPENSES_VIEW);
-  const canPayrollTab = isAdmin || hasPermission(user, PERMISSION_KEYS.PAYROLL_VIEW);
-  const [tab, setTab] = useState<TabId>("ventas");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [salesSum, setSalesSum] = useState<SalesSummary | null>(null);
-  const [inventory, setInventory] = useState<InventoryReport | null>(null);
-  const [topRows, setTopRows] = useState<TopRow[]>([]);
-  const [sellerRows, setSellerRows] = useState<SellerRow[]>([]);
-  const [expensesSum, setExpensesSum] = useState<ExpensesSummary | null>(null);
-  const [payrollRows, setPayrollRows] = useState<PayrollPeriodRow[]>([]);
-  const [loading, setLoading] = useState(false);
+
+  const [catalog, setCatalog] = useState<ReportDefinition[]>([]);
+  const [options, setOptions] = useState<FilterOptions>({
+    customers: [],
+    suppliers: [],
+    users: [],
+    sellers: [],
+    categories: [],
+    brands: [],
+    locations: [],
+    products: [],
+  });
+  const [company, setCompany] = useState<OrganizationFull | null>(null);
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogErr, setCatalogErr] = useState("");
+
+  const [categoryFilter, setCategoryFilter] = useState<"all" | ReportCategory>("all");
+  const [catalogSearch, setCatalogSearch] = useState("");
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
+  const [result, setResult] = useState<ReportResult | null>(null);
+  const [running, setRunning] = useState(false);
+  const [runErr, setRunErr] = useState("");
+  const [exportBusy, setExportBusy] = useState<"excel" | "pdf" | null>(null);
+  const [previewMode, setPreviewMode] = useState(false);
+  const [rowSearch, setRowSearch] = useState("");
+
+  const canReports = hasPermission(user, PERMISSION_KEYS.REPORTS_VIEW);
 
   useEffect(() => {
-    if (tab === "gastos" && !canExpensesTab) setTab("ventas");
-    if (tab === "planillas" && !canPayrollTab) setTab("ventas");
-  }, [canExpensesTab, canPayrollTab, tab]);
+    if (!token || !canReports) return;
+    let cancelled = false;
+    setCatalogLoading(true);
+    setCatalogErr("");
+    Promise.all([
+      apiFetch<{ reports: ReportDefinition[]; options: FilterOptions }>("/api/reports/catalog", { token }),
+      apiFetch<OrganizationFull>("/api/organizations/current", { token }).catch(() => null),
+    ])
+      .then(([cat, org]) => {
+        if (cancelled) return;
+        setCatalog(cat.reports ?? []);
+        if (cat.options) setOptions(cat.options);
+        if (org) setCompany(org);
+      })
+      .catch((e) => {
+        if (!cancelled) setCatalogErr(e instanceof Error ? e.message : "No se pudo cargar el catálogo de reportes.");
+      })
+      .finally(() => {
+        if (!cancelled) setCatalogLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, canReports]);
 
-  const loadSales = useCallback(async () => {
-    if (!token) return;
-    setLoading(true);
-    try {
-      const params = new URLSearchParams();
-      if (from) params.set("from", from);
-      if (to) params.set("to", to);
-      const qs = params.toString();
-      const data = await apiFetch<SalesSummary>(`/api/reports/sales-summary${qs ? `?${qs}` : ""}`, { token });
-      setSalesSum(data);
-    } catch {
-      setSalesSum(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [token, from, to]);
+  const activeDef = useMemo(() => catalog.find((r) => r.id === activeId) ?? null, [catalog, activeId]);
 
-  const loadInv = useCallback(async () => {
-    if (!token) return;
-    setLoading(true);
-    try {
-      const data = await apiFetch<InventoryReport>("/api/reports/inventory", { token });
-      setInventory(data);
-    } catch {
-      setInventory(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [token]);
+  const buildQueryString = useCallback(
+    (def: ReportDefinition, f: FilterState) => {
+      const p = new URLSearchParams();
+      if (def.filters.includes("dateRange")) {
+        if (f.from) p.set("from", f.from);
+        if (f.to) p.set("to", f.to);
+      }
+      if (def.filters.includes("term") && f.term) p.set("term", f.term);
+      if (def.filters.includes("seller") && f.seller) p.set("seller", f.seller);
+      if (def.filters.includes("userId") && f.userId) p.set("userId", f.userId);
+      if (def.filters.includes("customerId") && f.customerId) p.set("customerId", f.customerId);
+      if (def.filters.includes("supplierId") && f.supplierId) p.set("supplierId", f.supplierId);
+      if (def.filters.includes("category") && f.category) p.set("category", f.category);
+      if (def.filters.includes("brand") && f.brand) p.set("brand", f.brand);
+      if (def.filters.includes("location") && f.location) p.set("location", f.location);
+      if (def.filters.includes("productId") && f.productId) p.set("productId", f.productId);
+      if (def.filters.includes("expiringDays") && f.expiringDays) p.set("expiringDays", f.expiringDays);
+      return p.toString();
+    },
+    [],
+  );
 
-  const loadTop = useCallback(async () => {
-    if (!token) return;
-    setLoading(true);
-    try {
-      const params = new URLSearchParams();
-      if (from) params.set("from", from);
-      if (to) params.set("to", to);
-      params.set("limit", "30");
-      const qs = params.toString();
-      const data = await apiFetch<{ rows: TopRow[] }>(`/api/reports/top-products?${qs}`, { token });
-      setTopRows(data.rows ?? []);
-    } catch {
-      setTopRows([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [token, from, to]);
-
-  const loadSellers = useCallback(async () => {
-    if (!token) return;
-    setLoading(true);
-    try {
-      const params = new URLSearchParams();
-      if (from) params.set("from", from);
-      if (to) params.set("to", to);
-      const qs = params.toString();
-      const data = await apiFetch<{ rows: SellerRow[] }>(`/api/reports/sales-by-seller${qs ? `?${qs}` : ""}`, { token });
-      setSellerRows(data.rows ?? []);
-    } catch {
-      setSellerRows([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [token, from, to]);
-
-  const loadExpenses = useCallback(async () => {
-    if (!token || !canExpensesTab) return;
-    setLoading(true);
-    try {
-      const params = new URLSearchParams();
-      if (from) params.set("from", from);
-      if (to) params.set("to", to);
-      const qs = params.toString();
-      const data = await apiFetch<ExpensesSummary>(`/api/reports/expenses-summary${qs ? `?${qs}` : ""}`, { token });
-      setExpensesSum(data);
-    } catch {
-      setExpensesSum(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [token, from, to, canExpensesTab]);
-
-  const loadPayroll = useCallback(async () => {
-    if (!token || !canPayrollTab) return;
-    setLoading(true);
-    try {
-      const data = await apiFetch<{ periods: PayrollPeriodRow[] }>("/api/reports/payroll-summary", { token });
-      setPayrollRows(data.periods ?? []);
-    } catch {
-      setPayrollRows([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [token, canPayrollTab]);
+  const loadReport = useCallback(
+    async (def: ReportDefinition, f: FilterState) => {
+      if (!token) return;
+      setRunning(true);
+      setRunErr("");
+      try {
+        const qs = buildQueryString(def, f);
+        const data = await apiFetch<ReportResult>(`/api/reports/run/${def.id}${qs ? `?${qs}` : ""}`, { token });
+        setResult(data);
+      } catch (e) {
+        setRunErr(e instanceof Error ? e.message : "No se pudo generar el reporte.");
+        setResult(null);
+      } finally {
+        setRunning(false);
+      }
+    },
+    [token, buildQueryString],
+  );
 
   useEffect(() => {
-    if (tab === "ventas") loadSales();
-    if (tab === "inventario") loadInv();
-    if (tab === "top") loadTop();
-    if (tab === "vendedores") loadSellers();
-    if (tab === "gastos") loadExpenses();
-    if (tab === "planillas") loadPayroll();
-  }, [tab, loadSales, loadInv, loadTop, loadExpenses, loadPayroll]);
+    if (!activeDef) {
+      setResult(null);
+      setRunErr("");
+      return;
+    }
+    void loadReport(activeDef, filters);
+  }, [activeDef, filters, loadReport]);
 
-  function exportSalesCsv() {
-    if (!salesSum) return;
-    const rows = [
-      { concepto: "Ventas (conteo)", valor: salesSum.count },
-      { concepto: "Subtotal", valor: salesSum.subtotal },
-      { concepto: "Impuesto", valor: salesSum.tax },
-      { concepto: "Total", valor: salesSum.total },
-    ];
-    downloadText("reporte-ventas-resumen.csv", toCsv(rows, ["concepto", "valor"]), "text/csv;charset=utf-8");
+  // Set page orientation for browser printing dynamically according to active report
+  useEffect(() => {
+    if (!result) return;
+    const orientation = result.landscape || result.columns.length >= 8 ? "letter landscape" : "letter portrait";
+    const style = document.createElement("style");
+    style.textContent = `@media print { @page { size: ${orientation}; margin: 10mm; } }`;
+    document.head.appendChild(style);
+    return () => style.remove();
+  }, [result]);
+
+  async function handleExport(kind: "excel" | "pdf") {
+    if (!token || !activeDef) return;
+    setExportBusy(kind);
+    setRunErr("");
+    try {
+      const qs = buildQueryString(activeDef, filters);
+      const blob = await apiDownload(`/api/reports/run/${activeDef.id}/${kind}${qs ? `?${qs}` : ""}`, token);
+      downloadBlob(blob, `reporte-${activeDef.id}.${kind === "excel" ? "xlsx" : "pdf"}`);
+    } catch (e) {
+      setRunErr(e instanceof Error ? e.message : `No se pudo exportar a ${kind.toUpperCase()}.`);
+    } finally {
+      setExportBusy(null);
+    }
   }
 
-  function exportTopCsv() {
-    const rows = topRows.map((r) => ({
-      sku: r.sku,
-      nombre: r.name,
-      cantidad: r.qty,
-      importe: r.lineTotal,
-    }));
-    downloadText("top-productos.csv", toCsv(rows, ["sku", "nombre", "cantidad", "importe"]), "text/csv;charset=utf-8");
+  function handleExportCsv() {
+    if (!result) return;
+    const csv = buildReportCsv(result);
+    downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), `reporte-${result.id}.csv`);
   }
 
-  function exportSellersCsv() {
-    const rows = sellerRows.map((r) => ({ vendedor: r.seller, ventas: r.count, total: r.total }));
-    downloadText("ventas-por-vendedor.csv", toCsv(rows, ["vendedor", "ventas", "total"]), "text/csv;charset=utf-8");
+  function applyDatePreset(preset: "today" | "7d" | "month" | "prevMonth" | "all") {
+    const now = new Date();
+    if (preset === "all") {
+      setFilters((f) => ({ ...f, from: "", to: "" }));
+      return;
+    }
+    if (preset === "today") {
+      const ymd = toYmd(now);
+      setFilters((f) => ({ ...f, from: ymd, to: ymd }));
+      return;
+    }
+    if (preset === "7d") {
+      const start = new Date(now);
+      start.setDate(start.getDate() - 6);
+      setFilters((f) => ({ ...f, from: toYmd(start), to: toYmd(now) }));
+      return;
+    }
+    if (preset === "month") {
+      const start = new Date(now.getFullYear(), now.getMonth(), 1);
+      setFilters((f) => ({ ...f, from: toYmd(start), to: toYmd(now) }));
+      return;
+    }
+    const start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const end = new Date(now.getFullYear(), now.getMonth(), 0);
+    setFilters((f) => ({ ...f, from: toYmd(start), to: toYmd(end) }));
   }
 
-  function exportExpensesCsv() {
-    if (!expensesSum) return;
-    const rows = expensesSum.byCategory.map((r) => ({
-      categoria: r.category,
-      registros: r.count,
-      total: r.total,
-    }));
-    downloadText(
-      "reporte-gastos-por-categoria.csv",
-      toCsv(rows, ["categoria", "registros", "total"]),
-      "text/csv;charset=utf-8"
-    );
+  function selectReport(id: string) {
+    setActiveId(id);
+    setRowSearch("");
+    setPreviewMode(false);
   }
 
-  function exportPayrollCsv() {
-    const rows = payrollRows.map((p) => ({
-      periodo: `${p.year}-${String(p.month).padStart(2, "0")}`,
-      estado: p.status,
-      empleados: p.lineCount,
-      bruto: p.totalGross,
-      deducciones: p.totalDeductions,
-      neto: p.totalNet,
-    }));
-    downloadText("reporte-planillas-resumen.csv", toCsv(rows, ["periodo", "estado", "empleados", "bruto", "deducciones", "neto"]), "text/csv;charset=utf-8");
-  }
+  const categoryCounts = useMemo(() => {
+    const counts: Record<ReportCategory, number> = { ventas: 0, productos: 0, compras: 0, administracion: 0 };
+    for (const r of catalog) counts[r.category] += 1;
+    return counts;
+  }, [catalog]);
 
-  function exportInventoryCsv() {
-    if (!inventory) return;
-    const rows = inventory.products.map((p) => ({
-      sku: p.sku,
-      nombre: p.name,
-      stock: p.stock,
-      minimo: p.minStock,
-      bajo_minimo: p.stock <= p.minStock ? "si" : "no",
-      costo: p.cost,
-      precio: p.price,
-    }));
-    downloadText(
-      "reporte-inventario-productos.csv",
-      toCsv(rows, ["sku", "nombre", "stock", "minimo", "bajo_minimo", "costo", "precio"]),
-      "text/csv;charset=utf-8"
-    );
-  }
+  const filteredCatalog = useMemo(() => {
+    const q = catalogSearch.trim().toLowerCase();
+    return catalog.filter((r) => {
+      if (categoryFilter !== "all" && r.category !== categoryFilter) return false;
+      if (!q) return true;
+      return r.title.toLowerCase().includes(q) || r.description.toLowerCase().includes(q);
+    });
+  }, [catalog, categoryFilter, catalogSearch]);
 
-  if (!hasPermission(user, PERMISSION_KEYS.REPORTS_VIEW)) {
+  const groupedCatalog = useMemo(() => {
+    return CATEGORY_ORDER.map((cat) => ({
+      category: cat,
+      items: filteredCatalog.filter((r) => r.category === cat),
+    })).filter((g) => g.items.length > 0);
+  }, [filteredCatalog]);
+
+  const visibleSections = useMemo(() => {
+    if (!result) return [];
+    const q = rowSearch.trim().toLowerCase();
+    if (!q) return result.sections;
+    return result.sections
+      .map((sec) => {
+        const groupMatch = (sec.groupTitle ?? "").toLowerCase().includes(q);
+        const rows = groupMatch
+          ? sec.rows
+          : sec.rows.filter((r) => Object.values(r).some((v) => v != null && String(v).toLowerCase().includes(q)));
+        return { ...sec, rows };
+      })
+      .filter((sec) => sec.rows.length > 0);
+  }, [result, rowSearch]);
+
+  if (!canReports) {
     return <Navigate to="/" replace />;
   }
 
-  const tabs: { id: TabId; label: string; needsExpenses?: boolean; needsPayroll?: boolean }[] = [
-    { id: "ventas", label: "Ventas" },
-    { id: "inventario", label: "Inventario" },
-    { id: "vendedores", label: "Por vendedor" },
-    { id: "top", label: "Top productos" },
-    { id: "gastos", label: "Gastos", needsExpenses: true },
-    { id: "planillas", label: "Planillas (RH)", needsPayroll: true },
-  ];
+  const activeFiltersSet = new Set(activeDef?.filters ?? []);
+  const hasAnyNonDefaultFilter =
+    Boolean(filters.from || filters.to || filters.term || filters.seller || filters.userId || filters.customerId || filters.supplierId || filters.category || filters.brand || filters.location || filters.productId);
 
-  const visibleTabs = tabs.filter((t) => {
-    if (t.needsExpenses) return canExpensesTab;
-    if (t.needsPayroll) return canPayrollTab;
-    return true;
-  });
-
-  return (
-    <div className="space-y-5 pf-safe-page">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-pf-text">Reportes</h1>
-          <p className="mt-1 text-sm text-pf-text-tertiary">
-            Resumen de ventas, existencias y productos más vendidos
-            {canExpensesTab || canPayrollTab ? ", junto con gastos y planillas" : ""}. Filtre por fechas y exporte a CSV cuando lo necesite.
-          </p>
+  // ── CATALOG VIEW ──────────────────────────────────────────────────────────
+  if (!activeDef) {
+    return (
+      <div className="space-y-5 pf-safe-page">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-pf-text">Reportes</h1>
+            <p className="mt-1 text-sm text-pf-text-tertiary">
+              {catalog.length > 0
+                ? `${catalog.length} reportes disponibles de ventas, inventario, compras y administración. Con vista previa oficial y exportación a Excel, PDF y CSV.`
+                : "Informes detallados de ventas, utilidades, inventario, compras y administración."}
+            </p>
+          </div>
         </div>
-      </div>
 
-      <Card className="space-y-3 rounded-2xl p-3 sm:p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <nav
-            className="flex flex-wrap gap-1.5 rounded-xl bg-pf-surface p-1"
-            aria-label="Tipo de reporte"
-          >
-            {visibleTabs.map((t) => (
+        <Card className="space-y-3 rounded-2xl p-3.5 sm:p-4">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <nav className="flex flex-wrap gap-1.5 rounded-xl bg-pf-surface p-1" aria-label="Categorías de reportes">
               <button
-                key={t.id}
                 type="button"
-                onClick={() => setTab(t.id)}
-                className={`min-h-9 whitespace-nowrap touch-manipulation rounded-lg px-3.5 py-1.5 text-sm font-semibold transition-all ${
-                  tab === t.id
+                onClick={() => setCategoryFilter("all")}
+                className={`min-h-9 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-semibold transition-all ${
+                  categoryFilter === "all"
                     ? "bg-pf-surface-elevated text-pf-primary-hover shadow-[var(--pf-shadow-warm-sm)]"
                     : "text-pf-text-secondary hover:text-pf-text"
                 }`}
               >
-                {t.label}
+                Todos ({catalog.length})
               </button>
-            ))}
-          </nav>
+              {CATEGORY_ORDER.filter((c) => categoryCounts[c] > 0).map((cat) => {
+                const meta = CATEGORY_META[cat];
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setCategoryFilter(cat)}
+                    className={`min-h-9 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-semibold transition-all ${
+                      categoryFilter === cat
+                        ? "bg-pf-surface-elevated text-pf-primary-hover shadow-[var(--pf-shadow-warm-sm)]"
+                        : "text-pf-text-secondary hover:text-pf-text"
+                    }`}
+                  >
+                    {meta.short} ({categoryCounts[cat]})
+                  </button>
+                );
+              })}
+            </nav>
 
-          {tab === "inventario" || tab === "planillas" ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                className="min-h-9 shrink-0"
-                onClick={() => {
-                  if (tab === "inventario") loadInv();
-                  if (tab === "planillas") loadPayroll();
-                }}
-              >
-                <RefreshCw className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-                Actualizar
-              </Button>
-              {tab === "inventario" ? (
-                <Button type="button" variant="secondary" className="min-h-9 shrink-0" onClick={exportInventoryCsv} disabled={!inventory?.products.length}>
-                  <FileDown className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-                  CSV inventario
-                </Button>
-              ) : null}
-              {tab === "planillas" && canPayrollTab ? (
-                <Button type="button" variant="secondary" className="min-h-9 shrink-0" onClick={exportPayrollCsv} disabled={payrollRows.length === 0}>
-                  <FileDown className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-                  CSV resumen
-                </Button>
-              ) : null}
+            <div className="relative w-full lg:w-80">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-pf-muted"
+                strokeWidth={2}
+                aria-hidden
+              />
+              <Input
+                type="search"
+                value={catalogSearch}
+                onChange={(e) => setCatalogSearch(e.target.value)}
+                placeholder="Buscar reporte… (ej. utilidad, libro, proveedor)"
+                className="!min-h-10 w-full pl-9 text-sm"
+                aria-label="Buscar reporte"
+              />
             </div>
-          ) : null}
-        </div>
+          </div>
+        </Card>
 
-        {(tab === "ventas" || tab === "vendedores" || tab === "top" || tab === "gastos") && (
-          <div className="flex flex-wrap items-end justify-between gap-3 border-t border-[var(--pf-border-soft)] pt-3">
-            <div className="flex flex-wrap items-end gap-2.5">
-              <label className="flex min-w-[144px] flex-1 flex-col text-[11px] font-semibold uppercase tracking-[0.04em] text-pf-text-tertiary sm:flex-none">
-                Desde
-                <Input
-                  type="date"
-                  className="mt-1 !h-9 !min-h-9 text-sm"
-                  value={from}
-                  onChange={(e) => setFrom(e.target.value)}
-                />
-              </label>
-              <label className="flex min-w-[144px] flex-1 flex-col text-[11px] font-semibold uppercase tracking-[0.04em] text-pf-text-tertiary sm:flex-none">
-                Hasta
-                <Input
-                  type="date"
-                  className="mt-1 !h-9 !min-h-9 text-sm"
-                  value={to}
-                  onChange={(e) => setTo(e.target.value)}
-                />
-              </label>
-            </div>
+        {catalogErr ? (
+          <Card className="rounded-2xl border-pf-danger-soft bg-pf-danger-soft/40 p-4 text-sm font-medium text-pf-danger">
+            {catalogErr}
+          </Card>
+        ) : null}
 
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                className="min-h-9 shrink-0"
-                onClick={() => {
-                  if (tab === "ventas") loadSales();
-                  if (tab === "top") loadTop();
-                  if (tab === "vendedores") loadSellers();
-                  if (tab === "gastos") loadExpenses();
-                }}
-              >
-                <RefreshCw className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-                Actualizar
-              </Button>
-              {tab === "ventas" && (
-                <Button type="button" variant="secondary" className="min-h-9 shrink-0" onClick={exportSalesCsv} disabled={!salesSum}>
-                  <FileDown className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-                  Exportar CSV
-                </Button>
-              )}
-              {tab === "vendedores" && (
-                <Button type="button" variant="secondary" className="min-h-9 shrink-0" onClick={exportSellersCsv} disabled={sellerRows.length === 0}>
-                  <FileDown className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-                  Exportar CSV
-                </Button>
-              )}
-              {tab === "top" && (
-                <Button type="button" variant="secondary" className="min-h-9 shrink-0" onClick={exportTopCsv} disabled={topRows.length === 0}>
-                  <FileDown className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-                  Exportar CSV
-                </Button>
-              )}
-              {tab === "gastos" && canExpensesTab && (
-                <Button type="button" variant="secondary" className="min-h-9 shrink-0" onClick={exportExpensesCsv} disabled={!expensesSum?.byCategory.length}>
-                  <FileDown className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-                  CSV por categoría
-                </Button>
-              )}
-            </div>
+        {catalogLoading ? (
+          <Card className="rounded-2xl p-8 text-center text-sm font-medium text-pf-muted">
+            Cargando catálogo de reportes…
+          </Card>
+        ) : groupedCatalog.length === 0 ? (
+          <Card className="rounded-2xl p-8 text-center">
+            <p className="text-sm font-semibold text-pf-text">No hay reportes que coincidan con “{catalogSearch}”</p>
+            <Button
+              type="button"
+              variant="secondary"
+              className="mt-3"
+              onClick={() => {
+                setCatalogSearch("");
+                setCategoryFilter("all");
+              }}
+            >
+              Ver todos los reportes
+            </Button>
+          </Card>
+        ) : (
+          <div className="space-y-6">
+            {groupedCatalog.map((group) => {
+              const meta = CATEGORY_META[group.category];
+              const Icon = meta.icon;
+              return (
+                <section key={group.category} className="space-y-3">
+                  <div className="flex items-center gap-2.5">
+                    <span className={`inline-flex h-8 w-8 items-center justify-center rounded-xl ${meta.badgeClass}`}>
+                      <Icon className="h-4 w-4" strokeWidth={2} aria-hidden />
+                    </span>
+                    <h2 className="text-base font-bold tracking-tight text-pf-text">{meta.label}</h2>
+                    <span className="rounded-full bg-pf-surface-muted px-2.5 py-0.5 text-xs font-semibold text-pf-text-tertiary">
+                      {group.items.length}
+                    </span>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {group.items.map((rep) => (
+                      <button
+                        key={rep.id}
+                        type="button"
+                        onClick={() => selectReport(rep.id)}
+                        className="group flex flex-col justify-between rounded-2xl border border-pf-border bg-pf-surface-elevated p-4 text-left shadow-[var(--pf-shadow-warm-sm)] transition-all hover:border-pf-primary/50 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pf-primary"
+                      >
+                        <div className="space-y-1.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="text-sm font-bold text-pf-text group-hover:text-pf-primary-hover">
+                              {rep.title}
+                            </span>
+                            {rep.featured ? (
+                              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-pf-primary-soft px-2 py-0.5 text-[11px] font-semibold text-pf-primary-hover">
+                                <Sparkles className="h-3 w-3" aria-hidden />
+                                Clave
+                              </span>
+                            ) : null}
+                          </div>
+                          <p className="text-xs leading-relaxed text-pf-text-tertiary">{rep.description}</p>
+                        </div>
+                        <div className="mt-3 flex items-center justify-between border-t border-[var(--pf-border-soft)] pt-2.5 text-xs font-semibold text-pf-primary-hover">
+                          <span>Abrir reporte</span>
+                          <BarChart3 className="h-3.5 w-3.5 opacity-60 transition-transform group-hover:translate-x-0.5 group-hover:opacity-100" aria-hidden />
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              );
+            })}
           </div>
         )}
-      </Card>
+      </div>
+    );
+  }
 
-      {loading ? (
-        <p className="pf-card-surface rounded-2xl px-4 py-6 text-center text-sm font-medium text-pf-muted">
-          Cargando…
-        </p>
-      ) : null}
+  // ── ACTIVE REPORT VIEW ────────────────────────────────────────────────────
+  const todayStr = new Intl.DateTimeFormat("es-HN", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(new Date());
 
-      {tab === "ventas" && salesSum ? (
-        <div className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Card className="rounded-2xl p-5">
-              <p className="text-xs font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">
-                Tickets / ventas
-              </p>
-              <p className="mt-2 text-3xl font-bold tabular-nums tracking-tight text-pf-text">
-                {salesSum.count}
-              </p>
-              <p className="mt-1 text-xs text-pf-muted">Documentos emitidos en el rango</p>
-            </Card>
-            <Card className="rounded-2xl p-5">
-              <p className="text-xs font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">
-                Subtotal gravado
-              </p>
-              <p className="mt-2 text-3xl font-bold tabular-nums tracking-tight text-pf-text">
-                {formatMoney(sym, salesSum.subtotal)}
-              </p>
-              <p className="mt-1 text-xs text-pf-muted">Base antes de impuestos</p>
-            </Card>
-            <Card className="rounded-2xl p-5">
-              <p className="text-xs font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">
-                Impuesto (ISV)
-              </p>
-              <p className="mt-2 text-3xl font-bold tabular-nums tracking-tight text-pf-text">
-                {formatMoney(sym, salesSum.tax)}
-              </p>
-              <p className="mt-1 text-xs text-pf-muted">Total de impuestos recaudados</p>
-            </Card>
-            <Card className="rounded-2xl border-pf-primary/25 bg-pf-primary-soft/35 p-5">
-              <p className="text-xs font-semibold uppercase tracking-[0.06em] text-pf-primary-hover">
-                Total vendido
-              </p>
-              <p className="mt-2 text-3xl font-bold tabular-nums tracking-tight text-pf-text">
-                {formatMoney(sym, salesSum.total)}
-              </p>
-              <p className="mt-1 text-xs text-pf-text-secondary">
-                Ticket promedio: {formatMoney(sym, salesSum.count ? salesSum.total / salesSum.count : 0)}
-              </p>
-            </Card>
-          </div>
-          <Card className="rounded-2xl px-5 py-3.5 text-sm text-pf-text-secondary">
-            Mostrando todas las ventas activas
-            {from || to ? ` entre ${from || "el inicio"} y ${to || "hoy"}` : " del historial completo"}.
-          </Card>
+  return (
+    <div className="space-y-4 pf-safe-page">
+      {/* Top navigation & export bar */}
+      <div className="flex flex-col gap-3 print:hidden lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Button
+            type="button"
+            variant="secondary"
+            className="min-h-10 shrink-0"
+            onClick={() => {
+              setActiveId(null);
+              setPreviewMode(false);
+            }}
+          >
+            <ArrowLeft className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+            Catálogo
+          </Button>
+
+          <Select
+            aria-label="Cambiar de reporte"
+            value={activeDef.id}
+            onChange={(e) => selectReport(e.target.value)}
+            className="!min-h-10 w-full max-w-xs font-semibold sm:w-auto"
+          >
+            {CATEGORY_ORDER.map((cat) => {
+              const items = catalog.filter((r) => r.category === cat);
+              if (!items.length) return null;
+              return (
+                <optgroup key={cat} label={CATEGORY_META[cat].label}>
+                  {items.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.title}
+                    </option>
+                  ))}
+                </optgroup>
+              );
+            })}
+          </Select>
         </div>
-      ) : null}
 
-      {tab === "inventario" && inventory ? (
-        <div className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <Card className="rounded-2xl p-5">
-              <p className="text-xs font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">
-                Valor inventario a costo
-              </p>
-              <p className="mt-2 text-3xl font-bold tabular-nums tracking-tight text-pf-text">
-                {formatMoney(sym, inventory.stockValueAtCost)}
-              </p>
-              <p className="mt-1 text-xs text-pf-muted">{inventory.products.length} productos activos</p>
-            </Card>
-            <Card className="rounded-2xl p-5">
-              <p className="text-xs font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">
-                Artículos bajo mínimo
-              </p>
-              <p className={`mt-2 text-3xl font-bold tabular-nums tracking-tight ${inventory.lowStock.length > 0 ? "text-pf-warning" : "text-pf-success"}`}>
-                {inventory.lowStock.length}
-              </p>
-              <p className="mt-1 text-xs text-pf-muted">
-                {inventory.lowStock.length > 0 ? "Requieren reposición pronta" : "Todo el stock sobre el mínimo"}
-              </p>
-            </Card>
-          </div>
-          <Card className="pf-table-shell overflow-x-auto rounded-2xl p-0">
-            <table className="w-full min-w-[640px] text-sm">
-              <thead className="sticky top-0 z-10">
-                <tr className="pf-table-thead text-left text-xs">
-                  <th className="px-4 py-3">SKU</th>
-                  <th className="px-4 py-3">Nombre</th>
-                  <th className="px-4 py-3 text-right">Stock</th>
-                  <th className="px-4 py-3 text-right">Costo</th>
-                  <th className="px-4 py-3 text-right">Precio</th>
-                </tr>
-              </thead>
-              <tbody className="pf-table-body">
-                {inventory.products.slice(0, 200).map((p) => (
-                  <tr key={p.id} className="pf-table-row pf-table-row-hoverable">
-                    <td className="px-4 py-2.5 font-mono text-xs text-pf-muted">{p.sku}</td>
-                    <td className="px-4 py-2.5 font-medium text-pf-text">{p.name}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">{p.stock}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">{formatMoney(sym, p.cost)}</td>
-                    <td className="px-4 py-2.5 text-right font-semibold tabular-nums">{formatMoney(sym, p.price)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </Card>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant={previewMode ? "primary" : "secondary"}
+            className="min-h-10"
+            onClick={() => setPreviewMode((v) => !v)}
+            disabled={!result}
+          >
+            <Eye className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+            {previewMode ? "Salir vista previa" : "Vista previa"}
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            className="min-h-10"
+            onClick={() => window.print()}
+            disabled={!result || running}
+          >
+            <Printer className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+            Imprimir
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            className="min-h-10"
+            onClick={() => void handleExport("excel")}
+            disabled={!result || exportBusy !== null}
+          >
+            <FileSpreadsheet className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+            {exportBusy === "excel" ? "Excel…" : "Excel"}
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            className="min-h-10"
+            onClick={() => void handleExport("pdf")}
+            disabled={!result || exportBusy !== null}
+          >
+            <FileText className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+            {exportBusy === "pdf" ? "PDF…" : "PDF"}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            className="min-h-10"
+            onClick={handleExportCsv}
+            disabled={!result}
+            title="Descargar CSV"
+          >
+            <FileDown className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+            CSV
+          </Button>
         </div>
-      ) : null}
+      </div>
 
-      {tab === "vendedores" ? (
-        <Card className="pf-table-shell overflow-x-auto rounded-2xl p-0">
-          <div className="border-b border-[var(--pf-border-soft)] bg-pf-surface/50 px-4 py-2.5">
-            <p className="text-xs text-pf-muted">Ventas registradas por cada vendedor en el rango seleccionado. Útil para cálculo de comisiones.</p>
+      {/* Contextual filter card */}
+      {!previewMode ? (
+        <Card className="space-y-3 rounded-2xl p-4 print:hidden">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h1 className="text-xl font-bold tracking-tight text-pf-text">{activeDef.title}</h1>
+              <p className="mt-0.5 text-xs text-pf-text-tertiary">{activeDef.description}</p>
+            </div>
+            <div className="flex items-center gap-2">
+              {hasAnyNonDefaultFilter ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="min-h-9 text-xs"
+                  onClick={() => setFilters(EMPTY_FILTERS)}
+                >
+                  <FilterX className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
+                  Limpiar filtros
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                variant="secondary"
+                className="min-h-9"
+                onClick={() => void loadReport(activeDef, filters)}
+                disabled={running}
+              >
+                <RefreshCw className={`h-4 w-4 shrink-0 ${running ? "animate-spin" : ""}`} strokeWidth={2} aria-hidden />
+                Actualizar
+              </Button>
+            </div>
           </div>
-          <table className="w-full min-w-[420px] text-sm">
-            <thead className="sticky top-0 z-10">
-              <tr className="pf-table-thead text-left text-xs">
-                <th className="px-4 py-3">Vendedor</th>
-                <th className="px-4 py-3 text-right">Ventas</th>
-                <th className="px-4 py-3 text-right">Total vendido</th>
-                <th className="px-4 py-3 text-right">Promedio por venta</th>
-              </tr>
-            </thead>
-            <tbody className="pf-table-body">
-              {sellerRows.map((r) => (
-                <tr key={r.seller} className="pf-table-row pf-table-row-hoverable">
-                  <td className={`px-4 py-2.5 ${r.seller === "Sin vendedor" ? "text-pf-muted" : "font-medium text-pf-text"}`}>{r.seller}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">{r.count}</td>
-                  <td className="px-4 py-2.5 text-right font-semibold tabular-nums">{formatMoney(sym, r.total)}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">{formatMoney(sym, r.count ? r.total / r.count : 0)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {!loading && sellerRows.length === 0 ? <p className="p-8 text-center text-sm font-medium text-pf-muted">Sin ventas en el rango</p> : null}
-        </Card>
-      ) : null}
 
-      {tab === "top" ? (
-        <Card className="pf-table-shell overflow-x-auto rounded-2xl p-0">
-          <table className="w-full min-w-[520px] text-sm">
-            <thead className="sticky top-0 z-10">
-              <tr className="pf-table-thead text-left text-xs">
-                <th className="px-4 py-3">SKU</th>
-                <th className="px-4 py-3">Producto</th>
-                <th className="px-4 py-3 text-right">Cant. vendida</th>
-                <th className="px-4 py-3 text-right">Importe líneas</th>
-              </tr>
-            </thead>
-            <tbody className="pf-table-body">
-              {topRows.map((r) => (
-                <tr key={r.productId} className="pf-table-row pf-table-row-hoverable">
-                  <td className="px-4 py-2.5 font-mono text-xs text-pf-muted">{r.sku}</td>
-                  <td className="px-4 py-2.5 font-medium text-pf-text">{r.name}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">{r.qty}</td>
-                  <td className="px-4 py-2.5 text-right font-semibold tabular-nums">{formatMoney(sym, r.lineTotal)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {!loading && topRows.length === 0 ? (
-            <p className="p-8 text-center text-sm font-medium text-pf-muted">Sin datos en el rango</p>
+          {activeDef.filters.length > 0 ? (
+            <div className="space-y-3 border-t border-[var(--pf-border-soft)] pt-3">
+              {activeFiltersSet.has("dateRange") ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="mr-1 text-xs font-semibold text-pf-text-tertiary">Periodo rápido:</span>
+                  {[
+                    { id: "today", label: "Hoy" },
+                    { id: "7d", label: "7 días" },
+                    { id: "month", label: "Este mes" },
+                    { id: "prevMonth", label: "Mes pasado" },
+                    { id: "all", label: "Todo" },
+                  ].map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => applyDatePreset(p.id as "today" | "7d" | "month" | "prevMonth" | "all")}
+                      className="rounded-lg border border-pf-border bg-pf-surface px-2.5 py-1 text-xs font-semibold text-pf-text-secondary transition-colors hover:border-pf-primary/50 hover:text-pf-primary-hover"
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+
+              <div className="flex flex-wrap items-end gap-2.5">
+                {activeFiltersSet.has("dateRange") ? (
+                  <>
+                    <label className="flex min-w-[144px] flex-col text-[11px] font-semibold uppercase tracking-[0.04em] text-pf-text-tertiary">
+                      Desde
+                      <Input
+                        type="date"
+                        className="mt-1 !h-9 !min-h-9 cursor-pointer text-sm"
+                        value={filters.from}
+                        onChange={(e) => setFilters((f) => ({ ...f, from: e.target.value }))}
+                        onClick={(e) => (e.target as HTMLInputElement).showPicker?.()}
+                      />
+                    </label>
+                    <label className="flex min-w-[144px] flex-col text-[11px] font-semibold uppercase tracking-[0.04em] text-pf-text-tertiary">
+                      Hasta
+                      <Input
+                        type="date"
+                        className="mt-1 !h-9 !min-h-9 cursor-pointer text-sm"
+                        value={filters.to}
+                        onChange={(e) => setFilters((f) => ({ ...f, to: e.target.value }))}
+                        onClick={(e) => (e.target as HTMLInputElement).showPicker?.()}
+                      />
+                    </label>
+                  </>
+                ) : null}
+
+                {activeFiltersSet.has("term") ? (
+                  <label className="flex min-w-[155px] flex-col text-[11px] font-semibold uppercase tracking-[0.04em] text-pf-text-tertiary">
+                    Forma de pago
+                    <Select
+                      className="mt-1 !h-9 !min-h-9 text-sm"
+                      value={filters.term}
+                      onChange={(e) => setFilters((f) => ({ ...f, term: e.target.value }))}
+                    >
+                      <option value="">Todas</option>
+                      {SALE_TERMS_OPTIONS.map((t) => (
+                        <option key={t.value} value={t.value}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                ) : null}
+
+                {activeFiltersSet.has("customerId") ? (
+                  <label className="flex min-w-[180px] flex-col text-[11px] font-semibold uppercase tracking-[0.04em] text-pf-text-tertiary">
+                    Cliente
+                    <Select
+                      className="mt-1 !h-9 !min-h-9 text-sm"
+                      value={filters.customerId}
+                      onChange={(e) => setFilters((f) => ({ ...f, customerId: e.target.value }))}
+                    >
+                      <option value="">Todos los clientes</option>
+                      {options.customers.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                ) : null}
+
+                {activeFiltersSet.has("supplierId") ? (
+                  <label className="flex min-w-[180px] flex-col text-[11px] font-semibold uppercase tracking-[0.04em] text-pf-text-tertiary">
+                    Proveedor
+                    <Select
+                      className="mt-1 !h-9 !min-h-9 text-sm"
+                      value={filters.supplierId}
+                      onChange={(e) => setFilters((f) => ({ ...f, supplierId: e.target.value }))}
+                    >
+                      <option value="">Todos los proveedores</option>
+                      {options.suppliers.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                ) : null}
+
+                {activeFiltersSet.has("seller") ? (
+                  <label className="flex min-w-[165px] flex-col text-[11px] font-semibold uppercase tracking-[0.04em] text-pf-text-tertiary">
+                    Vendedor
+                    <Select
+                      className="mt-1 !h-9 !min-h-9 text-sm"
+                      value={filters.seller}
+                      onChange={(e) => setFilters((f) => ({ ...f, seller: e.target.value }))}
+                    >
+                      <option value="">Todos</option>
+                      {options.sellers.map((s) => (
+                        <option key={s} value={s}>
+                          {s}
+                        </option>
+                      ))}
+                      <option value="__none__">Sin vendedor</option>
+                    </Select>
+                  </label>
+                ) : null}
+
+                {activeFiltersSet.has("userId") ? (
+                  <label className="flex min-w-[165px] flex-col text-[11px] font-semibold uppercase tracking-[0.04em] text-pf-text-tertiary">
+                    Usuario / Cajero
+                    <Select
+                      className="mt-1 !h-9 !min-h-9 text-sm"
+                      value={filters.userId}
+                      onChange={(e) => setFilters((f) => ({ ...f, userId: e.target.value }))}
+                    >
+                      <option value="">Todos</option>
+                      {options.users.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                ) : null}
+
+                {activeFiltersSet.has("category") ? (
+                  <label className="flex min-w-[165px] flex-col text-[11px] font-semibold uppercase tracking-[0.04em] text-pf-text-tertiary">
+                    Categoría
+                    <Select
+                      className="mt-1 !h-9 !min-h-9 text-sm"
+                      value={filters.category}
+                      onChange={(e) => setFilters((f) => ({ ...f, category: e.target.value }))}
+                    >
+                      <option value="">Todas</option>
+                      {options.categories.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                ) : null}
+
+                {activeFiltersSet.has("brand") ? (
+                  <label className="flex min-w-[155px] flex-col text-[11px] font-semibold uppercase tracking-[0.04em] text-pf-text-tertiary">
+                    Marca
+                    <Select
+                      className="mt-1 !h-9 !min-h-9 text-sm"
+                      value={filters.brand}
+                      onChange={(e) => setFilters((f) => ({ ...f, brand: e.target.value }))}
+                    >
+                      <option value="">Todas</option>
+                      {options.brands.map((b) => (
+                        <option key={b} value={b}>
+                          {b}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                ) : null}
+
+                {activeFiltersSet.has("location") ? (
+                  <label className="flex min-w-[165px] flex-col text-[11px] font-semibold uppercase tracking-[0.04em] text-pf-text-tertiary">
+                    Ubicación / Bodega
+                    <Select
+                      className="mt-1 !h-9 !min-h-9 text-sm"
+                      value={filters.location}
+                      onChange={(e) => setFilters((f) => ({ ...f, location: e.target.value }))}
+                    >
+                      <option value="">Todas</option>
+                      {options.locations.map((l) => (
+                        <option key={l} value={l}>
+                          {l}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                ) : null}
+
+                {activeFiltersSet.has("productId") ? (
+                  <label className="flex min-w-[220px] flex-col text-[11px] font-semibold uppercase tracking-[0.04em] text-pf-text-tertiary">
+                    Producto
+                    <Select
+                      className="mt-1 !h-9 !min-h-9 text-sm"
+                      value={filters.productId}
+                      onChange={(e) => setFilters((f) => ({ ...f, productId: e.target.value }))}
+                    >
+                      <option value="">Todos los productos</option>
+                      {options.products.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                ) : null}
+
+                {activeFiltersSet.has("expiringDays") ? (
+                  <label className="flex min-w-[155px] flex-col text-[11px] font-semibold uppercase tracking-[0.04em] text-pf-text-tertiary">
+                    Ventana vencimiento
+                    <Select
+                      className="mt-1 !h-9 !min-h-9 text-sm"
+                      value={filters.expiringDays}
+                      onChange={(e) => setFilters((f) => ({ ...f, expiringDays: e.target.value }))}
+                    >
+                      <option value="0">Solo ya vencidos</option>
+                      <option value="15">Próximos 15 días</option>
+                      <option value="30">Próximos 30 días</option>
+                      <option value="60">Próximos 60 días</option>
+                      <option value="90">Próximos 90 días</option>
+                      <option value="180">Próximos 6 meses</option>
+                    </Select>
+                  </label>
+                ) : null}
+              </div>
+            </div>
           ) : null}
         </Card>
       ) : null}
 
-      {tab === "gastos" && canExpensesTab && expensesSum ? (
-        <div className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <Card className="rounded-2xl p-5">
-              <p className="text-xs font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">
-                Total gastos (rango)
-              </p>
-              <p className="mt-2 text-3xl font-bold tabular-nums tracking-tight text-pf-text">
-                {formatMoney(sym, expensesSum.total)}
-              </p>
-              <p className="mt-1 text-xs text-pf-muted">Suma de todos los movimientos</p>
-            </Card>
-            <Card className="rounded-2xl p-5">
-              <p className="text-xs font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">
-                Movimientos registrados
-              </p>
-              <p className="mt-2 text-3xl font-bold tabular-nums tracking-tight text-pf-text">
-                {expensesSum.count}
-              </p>
-              <p className="mt-1 text-xs text-pf-muted">{expensesSum.byCategory.length} categorías con actividad</p>
-            </Card>
-          </div>
-          <Card className="pf-table-shell overflow-x-auto rounded-2xl p-0">
-            <table className="w-full min-w-[480px] text-sm">
-              <thead className="sticky top-0 z-10">
-                <tr className="pf-table-thead text-left text-xs">
-                  <th className="px-4 py-3">Categoría</th>
-                  <th className="px-4 py-3 text-right">Registros</th>
-                  <th className="px-4 py-3 text-right">Total</th>
-                </tr>
-              </thead>
-              <tbody className="pf-table-body">
-                {expensesSum.byCategory.map((r) => (
-                  <tr key={r.category} className="pf-table-row pf-table-row-hoverable">
-                    <td className="px-4 py-2.5 font-medium text-pf-text">{r.category}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">{r.count}</td>
-                    <td className="px-4 py-2.5 text-right font-semibold tabular-nums">{formatMoney(sym, r.total)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!loading && expensesSum.byCategory.length === 0 ? (
-              <p className="p-8 text-center text-sm font-medium text-pf-muted">Sin gastos en el rango</p>
-            ) : null}
-          </Card>
+      {runErr ? (
+        <Card className="rounded-2xl border-pf-danger-soft bg-pf-danger-soft/40 p-4 text-sm font-medium text-pf-danger print:hidden">
+          {runErr}
+        </Card>
+      ) : null}
+
+      {/* KPI cards (screen mode) */}
+      {!previewMode && result && result.kpis.length > 0 ? (
+        <div
+          className={`grid gap-3 print:hidden ${
+            result.kpis.length === 2
+              ? "sm:grid-cols-2"
+              : result.kpis.length === 3
+                ? "sm:grid-cols-3"
+                : "sm:grid-cols-2 lg:grid-cols-4"
+          }`}
+        >
+          {result.kpis.map((k) => {
+            const cardTone =
+              k.tone === "primary"
+                ? "border-pf-primary/25 bg-pf-primary-soft/30"
+                : k.tone === "warning"
+                  ? "border-pf-warning-soft bg-pf-warning-soft/25"
+                  : k.tone === "danger"
+                    ? "border-pf-danger-soft bg-pf-danger-soft/25"
+                    : "";
+            const valTone =
+              k.tone === "success"
+                ? "text-pf-success"
+                : k.tone === "warning"
+                  ? "text-pf-warning"
+                  : k.tone === "danger"
+                    ? "text-pf-danger"
+                    : "text-pf-text";
+            return (
+              <Card key={k.label} className={`rounded-2xl p-4 sm:p-5 ${cardTone}`}>
+                <p className="text-xs font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">{k.label}</p>
+                <p className={`mt-2 text-2xl font-bold tabular-nums tracking-tight sm:text-3xl ${valTone}`}>
+                  {formatKpiValue(k, sym)}
+                </p>
+                {k.hint ? <p className="mt-1 text-xs text-pf-muted">{k.hint}</p> : null}
+              </Card>
+            );
+          })}
         </div>
       ) : null}
 
-      {tab === "planillas" && canPayrollTab ? (
-        <Card className="pf-table-shell overflow-x-auto rounded-2xl p-0">
-          <table className="w-full min-w-[720px] text-sm">
-            <thead className="sticky top-0 z-10">
-              <tr className="pf-table-thead text-left text-xs">
-                <th className="px-4 py-3">Periodo</th>
-                <th className="px-4 py-3">Estado</th>
-                <th className="px-4 py-3 text-right">Empleados</th>
-                <th className="px-4 py-3 text-right">Bruto</th>
-                <th className="px-4 py-3 text-right">Deducciones</th>
-                <th className="px-4 py-3 text-right">Neto</th>
-              </tr>
-            </thead>
-            <tbody className="pf-table-body">
-              {payrollRows.map((p) => (
-                <tr key={p.id} className="pf-table-row pf-table-row-hoverable">
-                  <td className="px-4 py-2.5 capitalize font-medium text-pf-text">{monthLabel(p.year, p.month)}</td>
-                  <td className="px-4 py-2.5">{p.status}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">{p.lineCount}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">{formatMoney(sym, p.totalGross)}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">{formatMoney(sym, p.totalDeductions)}</td>
-                  <td className="px-4 py-2.5 text-right font-semibold tabular-nums">{formatMoney(sym, p.totalNet)}</td>
-                </tr>
+      {/* Printable Report Sheet + Data Table */}
+      <div
+        className={`pf-report-print-root overflow-hidden rounded-2xl border border-pf-border bg-white shadow-[var(--pf-shadow-warm-sm)] ${
+          previewMode ? "mx-auto max-w-[1100px] p-6 sm:p-8" : ""
+        }`}
+      >
+        {/* Official document header: always visible in Print & Vista Previa */}
+        <header
+          className={`${
+            previewMode ? "block" : "hidden print:block"
+          } mb-5 border-b border-stone-300 pb-4 text-stone-900`}
+        >
+          <div className="flex items-start justify-between gap-4">
+            <div className="w-28 shrink-0">
+              {company?.logoUrl ? (
+                <img src={company.logoUrl} alt="" className="max-h-14 max-w-[110px] object-contain" />
+              ) : null}
+            </div>
+            <div className="flex-1 text-center">
+              <p className="text-base font-bold uppercase tracking-wide">
+                {company?.name ?? organization?.name ?? "Empresa"}
+              </p>
+              {company?.slogan ? <p className="text-xs text-stone-600">{company.slogan}</p> : null}
+              <p className="text-xs text-stone-600">
+                {[
+                  company?.taxId ? `${company.taxIdType ?? "RTN"}: ${company.taxId}` : null,
+                  company?.phone ? `TEL: ${company.phone}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+              <h2 className="mt-2 text-sm font-extrabold uppercase tracking-wider text-stone-900">
+                {result?.title ?? activeDef.title}
+              </h2>
+              <p className="text-xs text-stone-600">{result?.subtitle ?? ""}</p>
+            </div>
+            <div className="w-28 shrink-0 text-right text-xs">
+              <p className="font-bold uppercase text-stone-500">Fecha</p>
+              <p className="font-semibold tabular-nums text-stone-800">{todayStr}</p>
+            </div>
+          </div>
+
+          {result && result.kpis.length > 0 ? (
+            <div className="mt-3 grid grid-cols-2 gap-2 rounded-lg border border-stone-200 bg-stone-50 p-2.5 text-xs sm:grid-cols-4">
+              {result.kpis.map((k) => (
+                <div key={k.label}>
+                  <p className="text-[10px] font-bold uppercase text-stone-500">{k.label}</p>
+                  <p className="font-bold tabular-nums text-stone-900">{formatKpiValue(k, sym)}</p>
+                </div>
               ))}
-            </tbody>
-          </table>
-          {!loading && payrollRows.length === 0 ? (
-            <p className="p-8 text-center text-sm font-medium text-pf-muted">Sin planillas registradas</p>
+            </div>
           ) : null}
-        </Card>
-      ) : null}
+        </header>
+
+        {/* Inline table search bar (screen mode only) */}
+        {!previewMode && result && result.rowCount > 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--pf-border-soft)] bg-pf-surface/50 px-4 py-2.5 print:hidden">
+            <span className="text-xs font-semibold text-pf-text-tertiary">
+              {result.rowCount} {result.rowCount === 1 ? "registro" : "registros"} · {result.subtitle}
+            </span>
+            <div className="relative w-full sm:w-64">
+              <Search
+                className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-pf-muted"
+                aria-hidden
+              />
+              <Input
+                type="search"
+                value={rowSearch}
+                onChange={(e) => setRowSearch(e.target.value)}
+                placeholder="Filtrar filas en pantalla…"
+                className="!h-8 !min-h-8 w-full pl-8 text-xs"
+                aria-label="Filtrar filas del reporte"
+              />
+            </div>
+          </div>
+        ) : null}
+
+        {running && !result ? (
+          <p className="p-10 text-center text-sm font-medium text-pf-muted">Generando reporte…</p>
+        ) : !result || visibleSections.length === 0 ? (
+          <p className="p-10 text-center text-sm font-medium text-pf-muted">
+            {rowSearch.trim()
+              ? "Ninguna fila coincide con el texto buscado."
+              : "No hay datos para los filtros seleccionados."}
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-sm">
+              <thead className="sticky top-0 z-10">
+                <tr className="pf-table-thead border-b border-pf-border text-left text-xs print:bg-stone-100">
+                  {result.columns.map((col) => (
+                    <th
+                      key={col.key}
+                      className={`whitespace-nowrap px-3.5 py-2.5 font-semibold ${
+                        col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left"
+                      }`}
+                    >
+                      {col.label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="pf-table-body">
+                {visibleSections.map((sec, sIdx) => (
+                  <Fragment key={`${sec.groupTitle ?? "sec"}-${sIdx}`}>
+                    {sec.groupTitle ? (
+                      <tr className="border-y border-pf-border bg-pf-surface/80 print:bg-stone-100">
+                        <td
+                          colSpan={result.columns.length}
+                          className="px-3.5 py-2 text-xs font-bold capitalize tracking-wide text-pf-text"
+                        >
+                          {sec.groupTitle}
+                        </td>
+                      </tr>
+                    ) : null}
+
+                    {sec.rows.map((row, rIdx) => (
+                      <tr key={rIdx} className="pf-table-row pf-table-row-hoverable">
+                        {result.columns.map((col) => (
+                          <td
+                            key={col.key}
+                            className={`px-3.5 py-2 ${
+                              col.align === "right"
+                                ? "whitespace-nowrap text-right tabular-nums"
+                                : col.align === "center"
+                                  ? "whitespace-nowrap text-center tabular-nums"
+                                  : "text-left"
+                            } ${col.key === "sku" || col.key === "factura" || col.key === "referencia" ? "font-mono text-xs text-pf-text-secondary" : "text-pf-text"}`}
+                          >
+                            {formatCellValue(row[col.key], col, sym)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+
+                    {sec.subtotals && Object.keys(sec.subtotals).length > 0 && !rowSearch.trim() ? (
+                      <tr className="border-t border-pf-border-strong bg-pf-surface/40 font-semibold text-pf-text print:bg-stone-50">
+                        {result.columns.map((col, idx) => (
+                          <td
+                            key={col.key}
+                            className={`whitespace-nowrap px-3.5 py-2 tabular-nums ${
+                              col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left"
+                            }`}
+                          >
+                            {idx === 0
+                              ? "Subtotal"
+                              : sec.subtotals && col.key in sec.subtotals
+                                ? formatCellValue(sec.subtotals[col.key], col, sym)
+                                : ""}
+                          </td>
+                        ))}
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                ))}
+              </tbody>
+
+              {result.totals && Object.keys(result.totals).length > 0 && !rowSearch.trim() ? (
+                <tfoot>
+                  <tr className="border-t-2 border-pf-text bg-pf-primary-soft/30 font-bold text-pf-text print:bg-stone-100">
+                    {result.columns.map((col, idx) => (
+                      <td
+                        key={col.key}
+                        className={`whitespace-nowrap px-3.5 py-2.5 tabular-nums ${
+                          col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left"
+                        }`}
+                      >
+                        {idx === 0
+                          ? "RESUMEN"
+                          : result.totals && col.key in result.totals
+                            ? formatCellValue(result.totals[col.key], col, sym)
+                            : ""}
+                      </td>
+                    ))}
+                  </tr>
+                </tfoot>
+              ) : null}
+            </table>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

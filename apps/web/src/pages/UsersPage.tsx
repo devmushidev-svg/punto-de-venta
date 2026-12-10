@@ -1,9 +1,9 @@
-import { Check, Pencil, UserPlus, X } from "lucide-react";
+import { Check, Copy, Pencil, UserPlus, X } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Navigate } from "react-router-dom";
 import { apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
-import { Button, Card, Field, Input, Modal } from "../components/ui";
+import { Button, Card, Field, Input, Modal, Select } from "../components/ui";
 import { formatDate } from "../lib/format";
 import {
   ALL_PERMISSION_KEYS,
@@ -113,6 +113,7 @@ export function UsersPage() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [fromTemplate, setFromTemplate] = useState(false);
+  const [copiedFromName, setCopiedFromName] = useState("");
 
   const load = useCallback(() => {
     if (!token || user?.role !== "admin") return;
@@ -145,6 +146,7 @@ export function UsersPage() {
     setPermAllow(template?.allow ?? []);
     setPermDeny(template?.deny ?? []);
     setFromTemplate(Boolean(template));
+    setCopiedFromName("");
     setErr("");
     setModal("new");
   }
@@ -161,8 +163,20 @@ export function UsersPage() {
     setPermAllow(p.allow);
     setPermDeny(p.deny);
     setFromTemplate(false);
+    setCopiedFromName("");
     setErr("");
     setModal("edit");
+  }
+
+  function copyPermissionsFromUser(sourceId: string) {
+    const src = list.find((u) => u.id === sourceId);
+    if (!src) return;
+    const p = parsePermissionsJson(src.permissionsJson);
+    setRole(src.role);
+    setPermAllow(p.allow);
+    setPermDeny(p.deny);
+    setFromTemplate(false);
+    setCopiedFromName(src.displayName);
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -316,6 +330,35 @@ export function UsersPage() {
               required={modal === "new"}
             />
           </Field>
+          {list.filter((u) => u.id !== editing?.id).length > 0 && (
+            <div className="rounded-lg border border-pf-border bg-pf-surface/55 p-3">
+              <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-pf-text-secondary">
+                <Copy className="h-3.5 w-3.5 text-pf-primary-hover" strokeWidth={2} aria-hidden />
+                Copiar rol y permisos de otro usuario
+              </label>
+              <Select
+                aria-label="Copiar permisos de otro usuario"
+                value=""
+                onChange={(e) => {
+                  if (e.target.value) copyPermissionsFromUser(e.target.value);
+                }}
+              >
+                <option value="">— Seleccionar usuario para copiar —</option>
+                {list
+                  .filter((u) => u.id !== editing?.id)
+                  .map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.displayName} (@{u.username}) · {ROLES.find((r) => r.id === u.role)?.label ?? u.role}
+                    </option>
+                  ))}
+              </Select>
+              {copiedFromName ? (
+                <p className="mt-1.5 text-xs font-medium text-pf-success">
+                  Rol y permisos copiados de {copiedFromName}. Puede ajustarlos antes de guardar.
+                </p>
+              ) : null}
+            </div>
+          )}
           <fieldset>
             <legend className="mb-2 text-sm font-semibold text-pf-text">Rol</legend>
             <div className="grid gap-2 sm:grid-cols-3">

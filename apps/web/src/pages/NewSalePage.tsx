@@ -64,6 +64,9 @@ import {
   type PosBehavior,
 } from "../lib/posBehavior";
 import { resolveProductUnitPrice } from "../lib/volumePrice";
+import { planSaleCustomer } from "../lib/saleCustomer";
+import { SaleTermsOptions } from "../components/SaleTermsOptions";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import type { Customer, Product, Sale, Supplier } from "../types";
 
 function roundMoney2(n: number): number {
@@ -98,6 +101,10 @@ type SaleDraft = {
   terms: string;
   paid: string;
   notes: string;
+  taxExempt?: boolean;
+  exemptOrderNumber?: string;
+  exemptConstancyNumber?: string;
+  exemptSagNumber?: string;
   sellerName: string;
   documentSaleDate: string;
   lines: Line[];
@@ -321,6 +328,10 @@ export function NewSalePage() {
   const [terms, setTerms] = useState("CONTADO");
   const [paid, setPaid] = useState("");
   const [notes, setNotes] = useState("");
+  const [taxExempt, setTaxExempt] = useState(false);
+  const [exemptOrderNumber, setExemptOrderNumber] = useState("");
+  const [exemptConstancyNumber, setExemptConstancyNumber] = useState("");
+  const [exemptSagNumber, setExemptSagNumber] = useState("");
   const [sellerName, setSellerName] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
   const [busy, setBusy] = useState(false);
@@ -571,6 +582,10 @@ export function NewSalePage() {
             setTerms(draft.terms);
             setPaid(draft.paid);
             setNotes(draft.notes);
+            setTaxExempt(Boolean(draft.taxExempt));
+            setExemptOrderNumber(draft.exemptOrderNumber ?? "");
+            setExemptConstancyNumber(draft.exemptConstancyNumber ?? "");
+            setExemptSagNumber(draft.exemptSagNumber ?? "");
             setSellerName(draft.sellerName);
             setDocumentSaleDate(new Date(draft.documentSaleDate));
             setLines(draft.lines);
@@ -605,6 +620,10 @@ export function NewSalePage() {
         }
         setPriceTier(sale.priceTier ?? 1);
         setTerms(sale.terms || "CONTADO");
+        setTaxExempt(Boolean(sale.taxExempt));
+        setExemptOrderNumber(sale.exemptOrderNumber ?? "");
+        setExemptConstancyNumber(sale.exemptConstancyNumber ?? "");
+        setExemptSagNumber(sale.exemptSagNumber ?? "");
         setCheckoutReference(sale.paymentReference ?? "");
         setPaid(String(sale.paid ?? 0));
         setNotes(sale.notes ?? "");
@@ -645,6 +664,10 @@ export function NewSalePage() {
       terms,
       paid,
       notes,
+      taxExempt,
+      exemptOrderNumber,
+      exemptConstancyNumber,
+      exemptSagNumber,
       sellerName,
       documentSaleDate: documentSaleDate.toISOString(),
       lines,
@@ -830,7 +853,18 @@ export function NewSalePage() {
     if (dt != null && dt >= 1 && dt <= 4) {
       changePriceTier(Math.trunc(dt));
     }
-  }, [changePriceTier]);
+    if (c.defaultTerms && posBehavior.allowedSaleTerms.includes(c.defaultTerms)) {
+      setTerms(c.defaultTerms);
+    }
+    if (c.taxExempt) {
+      setTaxExempt(true);
+    } else {
+      setTaxExempt(false);
+      setExemptOrderNumber("");
+      setExemptConstancyNumber("");
+      setExemptSagNumber("");
+    }
+  }, [changePriceTier, posBehavior.allowedSaleTerms]);
 
   useEffect(() => {
     if (!customerSearchOpen || !token) return;
@@ -1064,15 +1098,16 @@ export function NewSalePage() {
   }, [lines, selectedLineIndex]);
 
   const focusSaleLineField = useCallback(
-    (lineIndex: number, field: SaleLineField) => {
+    (lineIndex: number, field: SaleLineField): boolean => {
       const el = Array.from(
         document.querySelectorAll<HTMLInputElement>(
           `[data-sale-form-line="${lineIndex}"][data-sale-form-field="${field}"]`,
         ),
       ).find((candidate) => candidate.offsetParent !== null);
-      if (!el) return;
+      if (!el) return false;
       el.focus();
       el.select();
+      return true;
     },
     [],
   );
@@ -1209,18 +1244,26 @@ export function NewSalePage() {
       if (e.shiftKey) {
         e.preventDefault();
         e.stopPropagation();
-        if (fi > 0) focusSaleLineField(lineIndex, SALE_LINE_FIELDS[fi - 1]);
-        else if (lineIndex > 0) focusSaleLineField(lineIndex - 1, "disc");
-        else salePriceTierRef.current?.focus();
+        for (let prev = fi - 1; prev >= 0; prev--) {
+          if (focusSaleLineField(lineIndex, SALE_LINE_FIELDS[prev])) return;
+        }
+        if (lineIndex > 0) {
+          for (let prev = SALE_LINE_FIELDS.length - 1; prev >= 0; prev--) {
+            if (focusSaleLineField(lineIndex - 1, SALE_LINE_FIELDS[prev])) return;
+          }
+        }
+        salePriceTierRef.current?.focus();
         return;
       }
 
       e.preventDefault();
       e.stopPropagation();
-      if (fi < SALE_LINE_FIELDS.length - 1)
-        focusSaleLineField(lineIndex, SALE_LINE_FIELDS[fi + 1]);
+      /* Precio y descuento no se pintan sin permiso de precios: saltar al siguiente campo que exista. */
+      for (let next = fi + 1; next < SALE_LINE_FIELDS.length; next++) {
+        if (focusSaleLineField(lineIndex, SALE_LINE_FIELDS[next])) return;
+      }
       /* Tras el último campo de la fila ir siempre al código nuevo (no recorrer fila por fila). */
-      else queueMicrotask(() => getQuickAddInput()?.focus());
+      queueMicrotask(() => getQuickAddInput()?.focus());
     },
     [lines.length, terms, focusSaleLineField],
   );
@@ -1389,6 +1432,50 @@ export function NewSalePage() {
     };
   }, [addProductById]);
 
+  /**
+   * Única regla para cambiar la cantidad de una línea (campo, − y +): tope de existencia,
+   * enteros si no es granel y precio por volumen según la nueva cantidad.
+   */
+  function changeLineQty(i: number, l: Line, raw: number) {
+    let qty = Number.isFinite(raw) ? Math.max(0, raw) : l.qty;
+    if (!posBehavior.warnOutOfStock && tracksStock(l.product)) {
+      const cap = l.product.stock;
+      if (!l.product.esGranel) qty = Math.round(qty);
+      if (qty > cap) {
+        setErr(`«${l.product.name}»: no puede vender más de ${cap} (existencia). Aumente el stock en Productos antes de continuar.`);
+        qty = cap;
+      }
+      if (qty > 0) {
+        const floor = l.product.esGranel ? 0.0001 : 1;
+        if (qty < floor) qty = Math.min(floor, cap);
+      }
+    } else if (qty > 0 && qty < 0.0001) {
+      qty = 0.0001;
+    }
+    updateLine(i, { qty, unitPrice: resolveProductUnitPrice(l.product, qty, priceTier) });
+  }
+
+  /** − / + junto a la cantidad. tabIndex −1: no rompen el recorrido con Enter (código → cantidad → precio). */
+  function qtyStepButton(i: number, l: Line, delta: 1 | -1) {
+    const disabled = delta < 0 && l.qty <= 1;
+    return (
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label={delta > 0 ? `Sumar uno a ${l.product.name}` : `Restar uno a ${l.product.name}`}
+        disabled={disabled}
+        onClick={(e) => {
+          e.stopPropagation();
+          setSelectedLineIndex(i);
+          changeLineQty(i, l, delta > 0 ? l.qty + 1 : Math.max(1, l.qty - 1));
+        }}
+        className="inline-flex h-10 w-9 shrink-0 items-center justify-center rounded-lg border border-pf-border bg-pf-surface-soft text-base font-bold text-pf-text-secondary transition hover:border-pf-primary/50 hover:bg-pf-surface hover:text-pf-text disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        {delta > 0 ? "+" : "−"}
+      </button>
+    );
+  }
+
   function updateLine(i: number, patch: Partial<Line>) {
     setLines((prev) => {
       const next = [...prev];
@@ -1421,30 +1508,43 @@ export function NewSalePage() {
     setQuickAddCode("");
     setQuickAddErr("");
   }, []);
+  /** Vaciar (botón o F11) pide confirmación si hay productos: evita perder la venta por un toque. */
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const requestClearLines = useCallback(() => {
+    if (lines.length === 0) return;
+    setConfirmClearOpen(true);
+  }, [lines.length]);
 
   const totals = useMemo(() => {
     let exento = 0;
+    let exonerado = 0;
     let gravado = 0;
     let tax = 0;
     for (const l of lines) {
       const gross = computeLineTotal(l);
       const split = splitTaxIncluded(gross, l.product.taxPercent);
-      if (l.product.taxPercent > 0) gravado += split.net;
-      else exento += gross;
-      tax += split.tax;
+      if (taxExempt) {
+        exonerado += roundMoney2(split.net);
+      } else if (l.product.taxPercent > 0) {
+        gravado += split.net;
+        tax += split.tax;
+      } else {
+        exento += gross;
+      }
     }
-    const subtotal = exento + gravado;
+    const subtotal = exento + exonerado + gravado;
     const rawTotal = subtotal + tax;
     if (!posBehavior.roundTotals)
-      return { exento, gravado, subtotal, tax, total: rawTotal };
+      return { exento, exonerado, gravado, subtotal, tax, total: rawTotal };
     return {
       exento: roundMoney2(exento),
+      exonerado: roundMoney2(exonerado),
       gravado: roundMoney2(gravado),
       subtotal: roundMoney2(subtotal),
       tax: roundMoney2(tax),
       total: roundMoney2(rawTotal),
     };
-  }, [lines, posBehavior.roundTotals]);
+  }, [lines, posBehavior.roundTotals, taxExempt]);
 
   const canSubmitSaleLines = useMemo(
     () => lines.length > 0 && lines.every((l) => saleLineQtyError(l, posBehavior) === null),
@@ -1507,6 +1607,10 @@ export function NewSalePage() {
         setErr("Escriba el número de la transferencia.");
         return;
       }
+      if (taxExempt && !exemptOrderNumber.trim() && !exemptConstancyNumber.trim()) {
+        setErr("En una venta exonerada indique al menos el N° de Orden de Compra Exenta o Constancia de Registro Exonerado.");
+        return;
+      }
       const initialPayment = isCreditSaleTerm(saleTerms)
         ? opts?.paidOverride ?? validateInitialPayment()
         : 0;
@@ -1517,25 +1621,43 @@ export function NewSalePage() {
       }
       setBusy(true);
       try {
-        if (customerId.trim()) {
-          const name = customerName.trim() || "Cliente";
-          try {
-            await apiFetch(`/api/customers/${customerId}`, {
+        // Nunca se pisa "Consumidor final": si el comprador escribió sus datos se crea su propio cliente.
+        let saleCustomerId: string | null = customerId.trim() || null;
+        const customerPlan = planSaleCustomer(
+          {
+            customerId: customerId.trim(),
+            name: customerName,
+            taxId: customerTaxId,
+            phone: customerPhone,
+            address: customerAddress,
+          },
+          customerPickList,
+        );
+        try {
+          if (customerPlan.kind === "use") {
+            saleCustomerId = customerPlan.customerId;
+          } else if (customerPlan.kind === "patch") {
+            await apiFetch(`/api/customers/${customerPlan.customerId}`, {
               method: "PATCH",
-              body: JSON.stringify({
-                name,
-                address: customerAddress.trim() || null,
-                phone: customerPhone.trim() || null,
-                taxId: customerTaxId.trim() || null,
-              }),
+              body: JSON.stringify(customerPlan.data),
               token,
             });
-          } catch (e) {
-            if (!isOfflineError(e)) throw e; // sin red: la venta sigue; el cambio de cliente se omite
+            saleCustomerId = customerPlan.customerId;
+          } else {
+            const created = await apiFetch<Customer>("/api/customers", {
+              method: "POST",
+              body: JSON.stringify(customerPlan.data),
+              token,
+            });
+            saleCustomerId = created.id;
+            setCustomerPickList((prev) => [...prev, created]);
+            setCustomerId(created.id);
           }
+        } catch (e) {
+          if (!isOfflineError(e)) throw e; // sin red: la venta sigue; el cambio de cliente se omite
         }
         const body = {
-          customerId: customerId || null,
+          customerId: saleCustomerId,
           terms: saleTerms,
           priceTier,
           notes: notes.trim() || undefined,
@@ -1546,6 +1668,10 @@ export function NewSalePage() {
           paid: isCreditSaleTerm(saleTerms) ? initialPayment : undefined,
           paymentReference: saleTerms === "TRANSFERENCIA" ? opts?.paymentReference?.trim() || undefined : undefined,
           amountTendered: opts?.amountTendered,
+          taxExempt,
+          exemptOrderNumber: taxExempt ? exemptOrderNumber.trim() || null : null,
+          exemptConstancyNumber: taxExempt ? exemptConstancyNumber.trim() || null : null,
+          exemptSagNumber: taxExempt ? exemptSagNumber.trim() || null : null,
           saleDate: documentSaleDate.toISOString(),
           lines: lines
             .map((l) => ({
@@ -1652,6 +1778,10 @@ export function NewSalePage() {
           setLines([]);
           setSelectedLineIndex(null);
           setNotes("");
+          setTaxExempt(false);
+          setExemptOrderNumber("");
+          setExemptConstancyNumber("");
+          setExemptSagNumber("");
           // Vacío: el selector propone el último vendedor de esta PC (o lo pide, si es obligatorio).
           setSellerName("");
           setPriceAuth(null);
@@ -1699,6 +1829,10 @@ export function NewSalePage() {
       priceTier,
       paid,
       notes,
+      taxExempt,
+      exemptOrderNumber,
+      exemptConstancyNumber,
+      exemptSagNumber,
       sellerName,
       documentSaleDate,
       isEditMode,
@@ -1739,6 +1873,10 @@ export function NewSalePage() {
         setCustomerSearchOpen(true);
         return;
       }
+      if (taxExempt && !exemptOrderNumber.trim() && !exemptConstancyNumber.trim()) {
+        setErr("En una venta exonerada indique al menos el N° de Orden de Compra Exenta o Constancia de Registro Exonerado.");
+        return;
+      }
       if (posBehavior.requireSeller && !sellerName.trim()) {
         setErr("Elija el vendedor que atendió la venta.");
         return;
@@ -1774,6 +1912,9 @@ export function NewSalePage() {
       sellerName,
       paid,
       isEditMode,
+      taxExempt,
+      exemptOrderNumber,
+      exemptConstancyNumber,
       saveSale,
       totals.total,
     ],
@@ -1890,6 +2031,9 @@ export function NewSalePage() {
       // acción nativa del navegador cuando el evento todavía es cancelable.
       if (isSaleCommand) e.preventDefault();
       if ((cashRequiredBlocked || cashRequiredLoading) && isSaleCommand) return;
+      // Con una ventana abierta (cobro, clientes, confirmaciones…) los atajos de la venta no actúan:
+      // F11 no puede vaciar la venta mientras se está cobrando.
+      if (isSaleCommand && (checkoutOpen || document.querySelector('[role="dialog"][aria-modal]'))) return;
 
       // Atajos alternativos para Chrome/Edge, que pueden reservar F4/F5.
       if (commandKey && e.key.toLowerCase() === "k") {
@@ -1899,7 +2043,7 @@ export function NewSalePage() {
       }
       if (commandKey && e.key === "Enter") {
         if (busy || loadingSale || lines.length === 0) return;
-        if (isCreditSaleTerm(terms) && !customerId.trim()) return;
+        // Crédito sin cliente: openCheckout explica el problema y abre el buscador de clientes.
         openCheckout({ destination: "ticket", autoPrintTicket: !e.shiftKey });
         return;
       }
@@ -1936,12 +2080,12 @@ export function NewSalePage() {
         return;
       }
       if (e.key === "F11") {
-        clearLines();
+        requestClearLines();
         return;
       }
       if (e.key !== "F5" && e.key !== "F8") return;
       if (busy || loadingSale || lines.length === 0) return;
-      if (isCreditSaleTerm(terms) && !customerId.trim()) return;
+      // Crédito sin cliente: openCheckout explica el problema y abre el buscador de clientes.
       if (e.key === "F8")
         openCheckout({ destination: "ticket", autoPrintTicket: true });
       else openCheckout({ destination: "ticket" });
@@ -1955,8 +2099,8 @@ export function NewSalePage() {
     cashRequiredLoading,
     loadingSale,
     lines.length,
-    terms,
-    customerId,
+    checkoutOpen,
+    requestClearLines,
     openCheckout,
     openProductSearchModal,
     insertRowAfterSelection,
@@ -2380,39 +2524,26 @@ export function NewSalePage() {
                           </button>
                         </div>
 
-                        <div className="mt-3 grid grid-cols-[5.5rem_minmax(0,1fr)_auto] items-end gap-2">
-                          <label className="min-w-0">
+                        <div className="mt-3 grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-2">
+                          <div className="min-w-0">
                             <span className="mb-1 block text-xs font-semibold text-pf-text-tertiary">Cant.</span>
-                            <Input
-                              type="number"
-                              step="any"
-                              data-sale-form-line={i}
-                              data-sale-form-field="qty"
-                              className="!min-h-10 w-full px-2 py-1.5 text-right text-sm font-semibold tabular-nums [-moz-appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                              value={l.qty}
-                              onFocus={() => setSelectedLineIndex(i)}
-                              onKeyDown={(e) => handleSaleLineInputKeyDown(e, i, "qty")}
-                              onChange={(e) => {
-                                const parsed = Number(e.target.value);
-                                let qty = Number.isFinite(parsed) ? Math.max(0, parsed) : l.qty;
-                                if (!posBehavior.warnOutOfStock && tracksStock(l.product)) {
-                                  const cap = l.product.stock;
-                                  if (!l.product.esGranel) qty = Math.round(qty);
-                                  if (qty > cap) {
-                                    setErr(`«${l.product.name}»: no puede vender más de ${cap} (existencia).`);
-                                    qty = cap;
-                                  }
-                                  if (qty > 0) {
-                                    const floor = l.product.esGranel ? 0.0001 : 1;
-                                    if (qty < floor) qty = Math.min(floor, cap);
-                                  }
-                                } else if (qty > 0 && qty < 0.0001) {
-                                  qty = 0.0001;
-                                }
-                                updateLine(i, { qty, unitPrice: resolveProductUnitPrice(l.product, qty, priceTier) });
-                              }}
-                            />
-                          </label>
+                            <div className="flex items-center gap-1">
+                              {qtyStepButton(i, l, -1)}
+                              <Input
+                                type="number"
+                                step="any"
+                                aria-label={`Cantidad de ${l.product.name}`}
+                                data-sale-form-line={i}
+                                data-sale-form-field="qty"
+                                className="!min-h-10 w-14 px-1.5 py-1.5 text-center text-sm font-semibold tabular-nums [-moz-appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                value={l.qty}
+                                onFocus={() => setSelectedLineIndex(i)}
+                                onKeyDown={(e) => handleSaleLineInputKeyDown(e, i, "qty")}
+                                onChange={(e) => changeLineQty(i, l, Number(e.target.value))}
+                              />
+                              {qtyStepButton(i, l, 1)}
+                            </div>
+                          </div>
                           <label className="min-w-0">
                             <span className="mb-1 block text-xs font-semibold text-pf-text-tertiary">Precio</span>
                             {canOverridePrice ? (
@@ -2529,35 +2660,22 @@ export function NewSalePage() {
                               onClick={(e) => e.stopPropagation()}
                               onDoubleClick={(e) => e.stopPropagation()}
                             >
-                              <Input
-                                type="number"
-                                step="any"
-                                data-sale-form-line={i}
-                                data-sale-form-field="qty"
-                                className="!min-h-10 w-20 px-2.5 py-1.5 text-right text-sm font-semibold tabular-nums [-moz-appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                value={l.qty}
-                                onFocus={() => setSelectedLineIndex(i)}
-                                onKeyDown={(e) => handleSaleLineInputKeyDown(e, i, "qty")}
-                                onChange={(e) => {
-                                  const parsed = Number(e.target.value);
-                                  let qty = Number.isFinite(parsed) ? Math.max(0, parsed) : l.qty;
-                                  if (!posBehavior.warnOutOfStock && tracksStock(l.product)) {
-                                    const cap = l.product.stock;
-                                    if (!l.product.esGranel) qty = Math.round(qty);
-                                    if (qty > cap) {
-                                      setErr(`«${l.product.name}»: no puede vender más de ${cap} (existencia). Aumente el stock en Productos antes de continuar.`);
-                                      qty = cap;
-                                    }
-                                    if (qty > 0) {
-                                      const floor = l.product.esGranel ? 0.0001 : 1;
-                                      if (qty < floor) qty = Math.min(floor, cap);
-                                    }
-                                  } else if (qty > 0 && qty < 0.0001) {
-                                    qty = 0.0001;
-                                  }
-                                  updateLine(i, { qty, unitPrice: resolveProductUnitPrice(l.product, qty, priceTier) });
-                                }}
-                              />
+                              <div className="flex items-center justify-end gap-1">
+                                {qtyStepButton(i, l, -1)}
+                                <Input
+                                  type="number"
+                                  step="any"
+                                  aria-label={`Cantidad de ${l.product.name}`}
+                                  data-sale-form-line={i}
+                                  data-sale-form-field="qty"
+                                  className="!min-h-10 w-16 px-2 py-1.5 text-center text-sm font-semibold tabular-nums [-moz-appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                  value={l.qty}
+                                  onFocus={() => setSelectedLineIndex(i)}
+                                  onKeyDown={(e) => handleSaleLineInputKeyDown(e, i, "qty")}
+                                  onChange={(e) => changeLineQty(i, l, Number(e.target.value))}
+                                />
+                                {qtyStepButton(i, l, 1)}
+                              </div>
                             </td>
                             <td
                               className="px-3 py-3 text-right"
@@ -2663,7 +2781,7 @@ export function NewSalePage() {
                   </span>
                   <button
                     type="button"
-                    onClick={clearLines}
+                    onClick={requestClearLines}
                     className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-pf-text-secondary transition hover:bg-pf-danger-soft hover:text-pf-danger"
                     title="Vaciar líneas (F11)"
                   >
@@ -2689,7 +2807,7 @@ export function NewSalePage() {
                     type="button"
                     onClick={() => setCustomerCatalogModal({ kind: "new" })}
                     title="Crear cliente nuevo (F6)"
-                    className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-semibold text-pf-text-secondary transition hover:bg-pf-surface hover:text-pf-text"
+                    className="inline-flex min-h-9 items-center gap-1 rounded-md px-2 text-xs font-semibold text-pf-text-secondary transition hover:bg-pf-surface hover:text-pf-text"
                   >
                     <UserPlus className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
                     <span>Nuevo</span>
@@ -2699,15 +2817,12 @@ export function NewSalePage() {
                       type="button"
                       onClick={startEditCustomerFlow}
                       title="Editar datos del cliente seleccionado"
-                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-semibold text-pf-text-secondary transition hover:bg-pf-surface hover:text-pf-text"
+                      className="inline-flex min-h-9 items-center gap-1 rounded-md px-2 text-xs font-semibold text-pf-text-secondary transition hover:bg-pf-surface hover:text-pf-text"
                     >
                       <Pencil className="h-3 w-3" strokeWidth={2} aria-hidden />
                       <span>Editar</span>
                     </button>
                   ) : null}
-                  <kbd className="rounded border border-pf-border bg-pf-surface px-1.5 py-0.5 font-sans text-[11px] font-semibold text-pf-text-tertiary">
-                    F2
-                  </kbd>
                 </div>
               </div>
               <button
@@ -2729,7 +2844,12 @@ export function NewSalePage() {
                     </span>
                   ) : null}
                 </span>
-                <span className="shrink-0 text-xs font-semibold text-pf-primary-hover">Cambiar</span>
+                <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-pf-primary-hover">
+                  Cambiar
+                  <kbd className="rounded border border-pf-border bg-pf-surface-elevated px-1.5 py-0.5 font-sans text-[11px] font-semibold text-pf-text-tertiary">
+                    F2
+                  </kbd>
+                </span>
               </button>
             </div>
 
@@ -2749,11 +2869,7 @@ export function NewSalePage() {
                   }}
                   className="!min-h-11 text-sm font-semibold"
                 >
-                  {allowedSaleTermOptions.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
+                  <SaleTermsOptions options={allowedSaleTermOptions} value={terms} />
                 </Select>
               </label>
 
@@ -2762,6 +2878,56 @@ export function NewSalePage() {
                   Requiere cliente registrado. El abono inicial se pide al cobrar.
                 </p>
               ) : null}
+
+              {/* Venta Exonerada SAR (Honduras) */}
+              <div className="rounded-xl border border-pf-border bg-pf-surface/60 px-3 py-2.5">
+                <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-semibold text-pf-text-secondary">
+                  <span>Venta exonerada de ISV (SAR)</span>
+                  <input
+                    type="checkbox"
+                    checked={taxExempt}
+                    onChange={(e) => {
+                      setTaxExempt(e.target.checked);
+                      setErr("");
+                    }}
+                    className="h-4 w-4 rounded border-pf-border accent-[color:var(--pf-primary)]"
+                  />
+                </label>
+                {taxExempt ? (
+                  <div className="mt-2.5 space-y-2 border-t border-pf-border-soft pt-2.5">
+                    <Field label="N° Orden de Compra Exenta *" compact>
+                      <Input
+                        value={exemptOrderNumber}
+                        onChange={(e) => {
+                          setExemptOrderNumber(e.target.value);
+                          setErr("");
+                        }}
+                        placeholder="Ej. OCE-2026-0014"
+                        className="!min-h-9 text-xs"
+                      />
+                    </Field>
+                    <Field label="N° Constancia Registro Exonerado" compact>
+                      <Input
+                        value={exemptConstancyNumber}
+                        onChange={(e) => {
+                          setExemptConstancyNumber(e.target.value);
+                          setErr("");
+                        }}
+                        placeholder="Ej. CRE-99812"
+                        className="!min-h-9 text-xs"
+                      />
+                    </Field>
+                    <Field label="N° Registro SAG (opcional)" compact>
+                      <Input
+                        value={exemptSagNumber}
+                        onChange={(e) => setExemptSagNumber(e.target.value)}
+                        placeholder="Si aplica"
+                        className="!min-h-9 text-xs"
+                      />
+                    </Field>
+                  </div>
+                ) : null}
+              </div>
             </div>
 
             {/* Selector de caja (solo admin con sesiones abiertas) */}
@@ -3033,6 +3199,12 @@ export function NewSalePage() {
             {/* Desglose monetario tipo recibo limpio */}
             <div className="border-t border-pf-border pt-4">
               <dl className="space-y-1.5 text-sm">
+                {totals.exonerado > 0 ? (
+                  <div className="flex items-center justify-between gap-2 text-pf-info">
+                    <dt className="font-semibold">Importe exonerado (SAR)</dt>
+                    <dd className="font-semibold tabular-nums">{formatMoney(sym, totals.exonerado)}</dd>
+                  </div>
+                ) : null}
                 {totals.exento > 0 ? (
                   <div className="flex items-center justify-between gap-2 text-pf-text-tertiary">
                     <dt>Importe exento</dt>
@@ -3081,7 +3253,7 @@ export function NewSalePage() {
               </button>
             ) : null}
 
-            {/* Acciones principales: Imprimir es la acción principal, Solo guardar y Factura carta debajo */}
+            {/* Acciones principales: Imprimir es la acción principal, Cobrar sin imprimir y Factura carta debajo */}
             <div className="space-y-2.5">
               <Button
                 type="button"
@@ -3102,16 +3274,19 @@ export function NewSalePage() {
                 <Button
                   type="button"
                   variant="secondary"
-                  className="h-10 whitespace-nowrap px-2.5 text-xs font-bold sm:text-sm"
+                  className="h-10 !gap-1.5 whitespace-nowrap !px-2.5 text-xs font-bold sm:text-sm"
                   onClick={() => openCheckout({ destination: "ticket" })}
                   disabled={busy || !canSubmitSaleLines || loadingSale || cashRequiredBlocked || cashRequiredLoading}
-                  title={isEditMode ? "Guardar cambios sin imprimir (F5)" : "Guardar venta sin imprimir (F5)"}
+                  title={isEditMode ? "Guardar cambios sin imprimir (F5)" : "Cobrar la venta sin imprimir la factura (F5)"}
                 >
                   <Save className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-                  <span>Guardar</span>
-                  <kbd className="hidden rounded border border-current/30 px-1 font-sans text-[11px] font-semibold opacity-80 sm:inline">
-                    F5
-                  </kbd>
+                  <span>{isEditMode ? "Guardar" : "Cobrar sin imprimir"}</span>
+                  {/* "Cobrar sin imprimir" no deja sitio a la tecla en el panel (ancho fijo); el title ya indica F5. */}
+                  {isEditMode ? (
+                    <kbd className="hidden rounded border border-current/30 px-1 font-sans text-[11px] font-semibold opacity-80 sm:inline">
+                      F5
+                    </kbd>
+                  ) : null}
                 </Button>
                 <Button
                   type="button"
@@ -3144,6 +3319,29 @@ export function NewSalePage() {
               </p>
             ) : null}
           </aside>
+        </div>
+        {/* Teclas de uso diario a la vista (solo con teclado: en pantallas táctiles se ocultan). */}
+        <div
+          aria-label="Atajos de teclado"
+          className="mt-4 hidden flex-wrap items-center gap-x-5 gap-y-1.5 rounded-xl border border-pf-border bg-pf-surface-muted px-4 py-2.5 text-xs font-medium text-pf-text-secondary lg:flex"
+        >
+          {(
+            [
+              ["F2", "Cliente"],
+              ["F4", "Catálogo"],
+              ["F5", isEditMode ? "Guardar cambios" : "Cobrar sin imprimir"],
+              ["F8", "Cobrar e imprimir"],
+              ["F10", "Quitar línea"],
+              ["F11", "Vaciar"],
+            ] as const
+          ).map(([key, label]) => (
+            <span key={key} className="inline-flex items-center gap-1.5">
+              <kbd className="rounded border border-pf-border bg-pf-surface-elevated px-1.5 py-0.5 font-sans text-xs font-bold text-pf-text">
+                {key}
+              </kbd>
+              {label}
+            </span>
+          ))}
         </div>
         <Modal
           open={customerSearchOpen}
@@ -3241,7 +3439,7 @@ export function NewSalePage() {
           onClose={() => setSaleDatePickerOpen(false)}
         >
           <p className="mb-3 text-sm text-pf-muted">
-            Esta fecha se guardará en la factura al pulsar Guardar o Cobrar
+            Esta fecha se guardará en la factura al cobrar (con o sin imprimir)
             (informes y caja la usan como fecha de venta).
           </p>
           <Input
@@ -3575,6 +3773,16 @@ export function NewSalePage() {
             setPriceAuthOpen(false);
           }}
         />
+
+        <ConfirmDialog
+          open={confirmClearOpen}
+          title="¿Vaciar la venta?"
+          confirmLabel="Vaciar venta"
+          onConfirm={clearLines}
+          onClose={() => setConfirmClearOpen(false)}
+        >
+          Se quitarán {lines.length} {lines.length === 1 ? "producto" : "productos"} de esta venta. No se puede deshacer.
+        </ConfirmDialog>
 
         <NewProductModal
           open={catalogModal.kind !== "closed"}

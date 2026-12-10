@@ -101,14 +101,22 @@ const QUOTE_ITEMS: NavItem[] = [
   { to: "/ventas/preventas", label: "PreVentas", icon: ClipboardList },
 ];
 
+/** Agrupado por tarea (qué quiere hacer la persona), no por tipo de documento. */
 const SECTIONS: NavSectionDef[] = [
   {
+    // El id se conserva: sectionsFor() reordena las cotizaciones de esta sección.
     id: "facturacion",
-    label: "Facturación",
+    label: "Vender",
     items: [
       { to: "/venta/tactil", label: "Venta táctil", icon: LayoutGrid },
       ...QUOTE_ITEMS,
       { to: "/cxc", label: "Cuentas por cobrar", icon: Landmark, permission: PERMISSION_KEYS.ACCOUNTS_RECEIVABLE },
+    ],
+  },
+  {
+    id: "compras",
+    label: "Comprar e inventario",
+    items: [
       {
         to: "/compras",
         label: "Compras",
@@ -116,24 +124,24 @@ const SECTIONS: NavSectionDef[] = [
         anyOfPermissions: [PERMISSION_KEYS.PURCHASES_RECORD, PERMISSION_KEYS.PURCHASES_VIEW],
       },
       { to: "/pedidos-proveedor", label: "Pedidos a proveedor", icon: PackageSearch },
-      { to: "/traslados", label: "Traslados", icon: ArrowLeftRight, permission: PERMISSION_KEYS.INVENTORY_TRANSFERS },
-    ],
-  },
-  {
-    id: "directorio",
-    label: "Directorio",
-    items: [
       { to: "/proveedores", label: "Proveedores", icon: Warehouse },
+      { to: "/traslados", label: "Traslados", icon: ArrowLeftRight, permission: PERMISSION_KEYS.INVENTORY_TRANSFERS },
+      { to: "/auditoria-inventario", label: "Auditoría inventario", icon: ScanSearch, admin: true },
     ],
   },
   {
-    id: "administracion",
-    label: "Administración",
+    id: "dinero",
+    label: "Dinero",
     items: [
       { to: "/cxp", label: "Cuentas por pagar", icon: CreditCard, permission: PERMISSION_KEYS.ACCOUNTS_PAYABLE },
       { to: "/gastos", label: "Gastos", icon: Receipt, adminOrAnyPermission: [PERMISSION_KEYS.EXPENSES_VIEW, PERMISSION_KEYS.EXPENSES_RECORD] },
       { to: "/reportes", label: "Reportes", icon: BarChart3, permission: PERMISSION_KEYS.REPORTS_VIEW },
-      { to: "/auditoria-inventario", label: "Auditoría inventario", icon: ScanSearch, admin: true },
+    ],
+  },
+  {
+    id: "personal",
+    label: "Personal",
+    items: [
       { to: "/empleados", label: "Empleados", icon: UserSquare, admin: true },
       { to: "/planillas", label: "Planillas", icon: FileSpreadsheet, adminOrAnyPermission: [PERMISSION_KEYS.PAYROLL_VIEW] },
     ],
@@ -625,6 +633,8 @@ export function AppShell({ children }: { children?: ReactNode }) {
   const [saleToolbarSlot, setSaleToolbarSlot] = useState<ReactNode>(null);
   const [newSaleConfirmOpen, setNewSaleConfirmOpen] = useState(false);
   const [salesWorkflow, setSalesWorkflow] = useState<SalesWorkflow>("mixed");
+  const [autoLockMinutes, setAutoLockMinutes] = useState(0);
+  const lastActivityRef = useRef(Date.now());
   const tabsStorageKey = workspaceTabsStorageKey(organization?.id, user?.id);
   const [workspaceTabs, setWorkspaceTabs] = useState<WorkspaceTab[]>(() => readWorkspaceTabs(tabsStorageKey));
   const [syncStatus, setSyncStatus] = useState<{
@@ -702,10 +712,44 @@ export function AppShell({ children }: { children?: ReactNode }) {
 
   useEffect(() => {
     if (!token) return;
-    apiFetch<{ general?: { salesWorkflow?: unknown } }>("/api/settings", { token })
-      .then((s) => setSalesWorkflow(normalizeSalesWorkflow(s.general?.salesWorkflow)))
-      .catch(() => setSalesWorkflow("mixed"));
+    const loadShellSettings = () => {
+      apiFetch<{ general?: { salesWorkflow?: unknown; posBehavior?: { autoLockMinutes?: unknown } } }>("/api/settings", { token })
+        .then((s) => {
+          setSalesWorkflow(normalizeSalesWorkflow(s.general?.salesWorkflow));
+          const mins = Number(s.general?.posBehavior?.autoLockMinutes);
+          setAutoLockMinutes(Number.isFinite(mins) && mins > 0 ? Math.min(240, Math.round(mins)) : 0);
+        })
+        .catch(() => {
+          setSalesWorkflow("mixed");
+          setAutoLockMinutes(0);
+        });
+    };
+    loadShellSettings();
+    window.addEventListener("pf-settings-saved", loadShellSettings);
+    return () => window.removeEventListener("pf-settings-saved", loadShellSettings);
   }, [token]);
+
+  useEffect(() => {
+    if (!token || autoLockMinutes <= 0 || screenLocked) return;
+    lastActivityRef.current = Date.now();
+    const bump = () => {
+      lastActivityRef.current = Date.now();
+    };
+    const events: (keyof WindowEventMap)[] = ["pointerdown", "keydown", "mousemove", "touchstart", "wheel"];
+    for (const ev of events) window.addEventListener(ev, bump, { passive: true });
+    const limitMs = autoLockMinutes * 60_000;
+    const id = window.setInterval(() => {
+      if (Date.now() - lastActivityRef.current >= limitMs) {
+        setScreenLocked(true);
+        setLockPw("");
+        setLockErr("");
+      }
+    }, 15_000);
+    return () => {
+      for (const ev of events) window.removeEventListener(ev, bump);
+      window.clearInterval(id);
+    };
+  }, [token, autoLockMinutes, screenLocked]);
 
   useEffect(() => {
     setWorkspaceTabs(readWorkspaceTabs(tabsStorageKey));
@@ -1052,12 +1096,18 @@ export function AppShell({ children }: { children?: ReactNode }) {
         ) : null}
 
         {screenLocked ? (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[color:var(--pf-modal-scrim-from)] px-4 print:hidden">
-            <div className="w-full max-w-sm rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated p-5 shadow-[var(--pf-shadow-warm-xl)]">
-              <p className="text-center text-sm font-semibold text-pf-text">Pantalla bloqueada</p>
-              <p className="mt-1 text-center text-xs text-pf-muted">Ingrese su contraseña para continuar.</p>
+          <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[color:var(--pf-modal-scrim-from)] px-4 backdrop-blur-sm print:hidden">
+            <div className="w-full max-w-sm rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated p-6 shadow-[var(--pf-shadow-warm-xl)]">
+              <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-pf-primary-soft text-pf-primary-hover">
+                <Lock className="h-5 w-5" strokeWidth={2} aria-hidden />
+              </div>
+              <p className="text-center text-base font-semibold text-pf-text">Pantalla bloqueada</p>
+              <p className="mt-1 text-center text-xs text-pf-muted">
+                {user?.displayName ? `${user.displayName} · ` : ""}Ingrese su contraseña para continuar.
+              </p>
               <input
                 type="password"
+                autoFocus
                 autoComplete="current-password"
                 className="mt-4 w-full rounded-lg border border-pf-border bg-pf-surface-elevated px-3 py-2.5 text-sm text-pf-text"
                 placeholder="Contraseña"
@@ -1071,6 +1121,16 @@ export function AppShell({ children }: { children?: ReactNode }) {
               <Button type="button" className="mt-4 w-full min-h-11" disabled={lockBusy} onClick={() => void unlockScreen()}>
                 {lockBusy ? "Verificando…" : "Desbloquear"}
               </Button>
+              <button
+                type="button"
+                onClick={() => {
+                  setScreenLocked(false);
+                  doLogout();
+                }}
+                className="mt-3 block w-full text-center text-xs font-medium text-pf-muted transition hover:text-pf-text"
+              >
+                Cerrar sesión / cambiar de usuario
+              </button>
             </div>
           </div>
         ) : null}

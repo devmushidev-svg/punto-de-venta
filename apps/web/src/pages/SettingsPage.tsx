@@ -13,6 +13,8 @@ import {
 } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { ExcelImportButton } from "../components/ExcelImportButton";
+import { RestoreBackupDialog } from "../components/RestoreBackupDialog";
+import { summarizeBackup, type BackupPreview } from "../lib/backupPreview";
 import { Button, Card, Field, Input, Select, Textarea } from "../components/ui";
 import type { PfThemeId } from "../theme/pfTheme";
 import { usePfTheme } from "../theme/ThemeProvider";
@@ -33,9 +35,12 @@ const SETTINGS_SECTIONS = [
 ] as const;
 
 
+type ComprobantePaperFormat = "letter" | "half_letter" | "preprinted";
+
 type ComprobanteSettings = {
   title: string;
   showSku: boolean;
+  paperFormat: ComprobantePaperFormat;
 };
 
 type KitchenSettings = { kitchenPrintEnabled?: boolean; kitchenPrinterName?: string };
@@ -72,7 +77,11 @@ type SyncStatus = {
   storageBucket?: string;
 };
 
-const DEFAULT_COMPROBANTE: ComprobanteSettings = { title: "Comprobante de venta", showSku: true };
+const DEFAULT_COMPROBANTE: ComprobanteSettings = {
+  title: "Comprobante de venta",
+  showSku: true,
+  paperFormat: "letter",
+};
 
 /** Alineado a `general.salesWorkflow` en el API (Manual Smart: modos operación). */
 export type SalesWorkflow = "mixed" | "preorder_focus" | "pos_focus";
@@ -148,6 +157,11 @@ export function SettingsPage() {
   const [backupBusy, setBackupBusy] = useState(false);
   const [importBusy, setImportBusy] = useState(false);
   const [importMsg, setImportMsg] = useState("");
+  const [restoreOpen, setRestoreOpen] = useState(false);
+  const [restorePayload, setRestorePayload] = useState<unknown>(null);
+  const [restorePreview, setRestorePreview] = useState<BackupPreview | null>(null);
+  const [restoreOrg, setRestoreOrg] = useState<{ id: string; name: string } | null>(null);
+  const [restoreMsg, setRestoreMsg] = useState("");
   const [err, setErr] = useState("");
   const [ok, setOk] = useState("");
 
@@ -163,9 +177,11 @@ export function SettingsPage() {
       setSalesWorkflow(normalizeSalesWorkflow(gen.salesWorkflow));
       setPosBehavior(parsePosBehavior(gen.posBehavior));
       setTicket(parseTicketSettings(data.invoice?.ticket));
+      const rawPaper = data.invoice?.comprobante?.paperFormat;
       setComprobante({
-          title: data.invoice?.comprobante?.title ?? DEFAULT_COMPROBANTE.title,
-          showSku: data.invoice?.comprobante?.showSku ?? DEFAULT_COMPROBANTE.showSku,
+        title: data.invoice?.comprobante?.title ?? DEFAULT_COMPROBANTE.title,
+        showSku: data.invoice?.comprobante?.showSku ?? DEFAULT_COMPROBANTE.showSku,
+        paperFormat: rawPaper === "half_letter" || rawPaper === "preprinted" ? rawPaper : "letter",
       });
       const k = data.invoice?.kitchen;
       setKitchenPrintEnabled(!!k?.kitchenPrintEnabled);
@@ -314,54 +330,52 @@ export function SettingsPage() {
   }
 
 
-  async function replaceBackupFull(file: File | null) {
+  /** Elegir el archivo solo abre la vista previa; nada se borra hasta confirmar en el diálogo. */
+  async function openRestoreBackup(file: File | null) {
     if (!token || !admin || !file) return;
     setImportMsg("");
-    let orgName = "";
+    setRestoreMsg("");
+    let payload: unknown = null;
     try {
-      const o = await apiFetch<{ name: string }>("/api/organizations/current", { token });
-      orgName = o.name;
+      payload = JSON.parse(await file.text()) as unknown;
+    } catch {
+      payload = null;
+    }
+    try {
+      const o = await apiFetch<{ id: string; name: string }>("/api/organizations/current", { token });
+      setRestoreOrg({ id: o.id, name: o.name });
     } catch {
       setImportMsg("No se pudo leer la empresa actual.");
       return;
     }
-    const typed = window.prompt(
-      `REEMPLAZO TOTAL: se borrarán ventas, caja, usuarios (se restauran desde el JSON) y todo lo demás.\n` +
-        `Descargue un respaldo reciente antes de continuar.\n\n` +
-        `Tipee el nombre exacto de la empresa:\n«${orgName}»`
-    );
-    if (typed == null) return;
-    if (typed.trim() !== orgName) {
-      setImportMsg("El nombre no coincide. Operación cancelada.");
-      return;
-    }
-    if (
-      !window.confirm(
-        "Última confirmación: el archivo debe ser un respaldo de ESTA misma organización (mismo organization.id). ¿Continuar?"
-      )
-    ) {
-      return;
-    }
+    setRestorePayload(payload);
+    setRestorePreview(summarizeBackup(payload));
+    setRestoreOpen(true);
+  }
+
+  async function confirmRestoreBackup(typedOrgName: string) {
+    if (!token || !admin || restorePayload == null) return;
     setImportBusy(true);
+    setRestoreMsg("");
     try {
-      const payload = JSON.parse(await file.text()) as unknown;
       await apiFetch("/api/backup/import", {
         method: "POST",
         body: JSON.stringify({
-          payload,
+          payload: restorePayload,
           confirm: "REPLACE_FULL",
-          typedOrgName: typed.trim(),
+          typedOrgName,
+          // Solo se llega aquí después de descargar el respaldo actual desde el diálogo.
           ackExport: true,
         }),
         token,
       });
-      setImportMsg("Restauración completa. Debe iniciar sesión de nuevo.");
+      setRestoreMsg("Restauración completa. Debe iniciar sesión de nuevo.");
       window.setTimeout(() => {
         logout();
         window.location.href = "/login";
       }, 1500);
     } catch (e) {
-      setImportMsg(e instanceof Error ? e.message : "Error");
+      setRestoreMsg(e instanceof Error ? e.message : "Error");
     } finally {
       setImportBusy(false);
     }
@@ -390,8 +404,8 @@ export function SettingsPage() {
     }
   }
 
-  async function downloadBackup() {
-    if (!token || !admin) return;
+  async function downloadBackup(): Promise<boolean> {
+    if (!token || !admin) return false;
     setBackupBusy(true);
     setErr("");
     try {
@@ -401,8 +415,12 @@ export function SettingsPage() {
       a.download = `multipos-backup-${Date.now()}.json`;
       a.click();
       URL.revokeObjectURL(a.href);
+      return true;
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Error al descargar");
+      const msg = e instanceof Error ? e.message : "Error al descargar";
+      setErr(msg);
+      setRestoreMsg(msg);
+      return false;
     } finally {
       setBackupBusy(false);
     }
@@ -663,6 +681,27 @@ export function SettingsPage() {
                   onChange={(v) => setPosBehavior({ ...posBehavior, retainInventoryOnSaleEdit: v })}
                   label="Al editar venta (admin): no recalcular inventario automáticamente"
                 />
+                <div className="border-t border-pf-border-soft pt-4">
+                  <Field label="Bloqueo automático de pantalla por inactividad">
+                    <Select
+                      value={String(posBehavior.autoLockMinutes)}
+                      onChange={(e) =>
+                        setPosBehavior({ ...posBehavior, autoLockMinutes: Number(e.target.value) || 0 })
+                      }
+                      className="w-full max-w-md"
+                    >
+                      <option value="0">Desactivado (solo bloqueo manual)</option>
+                      <option value="5">Después de 5 minutos sin actividad</option>
+                      <option value="10">Después de 10 minutos sin actividad</option>
+                      <option value="15">Después de 15 minutos sin actividad</option>
+                      <option value="30">Después de 30 minutos sin actividad</option>
+                      <option value="60">Después de 60 minutos sin actividad</option>
+                    </Select>
+                  </Field>
+                  <p className="mt-1 text-xs text-pf-muted">
+                    Protege la caja cuando el operador se aleja sin perder la venta en curso. Se desbloquea con la contraseña del usuario.
+                  </p>
+                </div>
               </div>
             </div>
           </Card>
@@ -762,8 +801,26 @@ export function SettingsPage() {
             </Card>
 
             <Card className="space-y-4 p-4 md:p-5">
-              <h2 className="text-base font-semibold text-pf-text">Comprobante (carta / PDF)</h2>
-              <p className="text-xs text-pf-text-tertiary">Configuración del documento impreso en formato carta.</p>
+              <h2 className="text-base font-semibold text-pf-text">Comprobante (carta / media carta / PDF)</h2>
+              <p className="text-xs text-pf-text-tertiary">Configuración del documento impreso y descargado en PDF.</p>
+              <Field label="Formato de papel predeterminado">
+                <Select
+                  value={comprobante.paperFormat}
+                  onChange={(e) =>
+                    setComprobante({
+                      ...comprobante,
+                      paperFormat:
+                        e.target.value === "half_letter" || e.target.value === "preprinted"
+                          ? e.target.value
+                          : "letter",
+                    })
+                  }
+                >
+                  <option value="letter">Carta completa (8.5 × 11 pulgadas)</option>
+                  <option value="half_letter">Media carta compacta (8.5 × 5.5 pulgadas)</option>
+                  <option value="preprinted">Formulario preimpreso (solo datos dinámicos)</option>
+                </Select>
+              </Field>
               <Field label="Título del comprobante">
                 <Input
                   value={comprobante.title}
@@ -961,7 +1018,7 @@ export function SettingsPage() {
                 type="button"
                 variant="secondary"
                 className="min-h-[48px] w-full shadow-md sm:w-auto sm:min-h-11"
-                onClick={downloadBackup}
+                onClick={() => void downloadBackup()}
                 disabled={backupBusy}
               >
                 <Download className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
@@ -990,9 +1047,26 @@ export function SettingsPage() {
                   accept="application/json,.json"
                   className="mt-2 text-sm"
                   disabled={importBusy}
-                  onChange={(e) => void replaceBackupFull(e.target.files?.[0] ?? null)}
+                  onChange={(e) => {
+                    void openRestoreBackup(e.target.files?.[0] ?? null);
+                    e.target.value = "";
+                  }}
                 />
+                <p className="mt-1 text-xs text-pf-danger/80">Al elegir el archivo verá su contenido antes de confirmar.</p>
               </div>
+              <RestoreBackupDialog
+                open={restoreOpen}
+                preview={restorePreview}
+                currentOrg={restoreOrg}
+                busy={importBusy}
+                message={restoreMsg}
+                onDownloadCurrent={downloadBackup}
+                onConfirm={(typed) => void confirmRestoreBackup(typed)}
+                onClose={() => {
+                  setRestoreOpen(false);
+                  setRestorePayload(null);
+                }}
+              />
             </Card>
 
             <Card className="space-y-4 p-4 md:p-5">
