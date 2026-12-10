@@ -3,7 +3,12 @@
  * Sin ellas, mailEnabled() es false y la app ofrece otras salidas (pedírselo al administrador).
  */
 export function mailEnabled(): boolean {
-  return Boolean(process.env.RESEND_API_KEY?.trim() && process.env.MAIL_FROM?.trim());
+  const from = process.env.MAIL_FROM?.trim() ?? "";
+  // El remitente de prueba de Resend (@resend.dev) solo entrega al dueño de la cuenta de
+  // Resend: a cualquier otro le diríamos «se lo enviamos» y nunca le llegaría. Hasta que
+  // haya un dominio verificado se ofrecen las otras salidas (pedírselo al administrador).
+  if (/@resend\.dev>?$/i.test(from)) return false;
+  return Boolean(process.env.RESEND_API_KEY?.trim() && from);
 }
 
 export async function sendMail(msg: { to: string; subject: string; text: string; html: string }): Promise<boolean> {

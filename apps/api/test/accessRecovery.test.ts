@@ -36,6 +36,16 @@ describe("recuperación de acceso", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("con el remitente de prueba de Resend no promete correos que no llegarían", () => {
+    process.env.RESEND_API_KEY = "re_prueba";
+    process.env.MAIL_FROM = "Punto de Venta <onboarding@resend.dev>";
+    expect(mailEnabled()).toBe(false);
+    process.env.MAIL_FROM = "onboarding@resend.dev";
+    expect(mailEnabled()).toBe(false);
+    process.env.MAIL_FROM = "MultiPOS <acceso@resend.dev.mitienda.com>";
+    expect(mailEnabled()).toBe(true);
+  });
+
   it("con Resend configurado envía al correo indicado", async () => {
     process.env.RESEND_API_KEY = "re_prueba";
     process.env.MAIL_FROM = "MultiPOS <hola@ejemplo.com>";
