@@ -1,7 +1,8 @@
 import { Printer } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { apiDownload, apiFetch } from "../api/client";
+import { PF_TICKET_PRINT_DONE } from "../lib/ticketPrint";
 import { useAuth } from "../auth/AuthContext";
 import { Button, Card } from "../components/ui";
 import { formatDate, formatMoney } from "../lib/format";
@@ -27,6 +28,9 @@ function parseComprobante(inv: Record<string, unknown> | undefined): Comprobante
 
 export function SaleComprobantePage() {
   const { id } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
+  const autoPrint = searchParams.get("print") === "1";
+  const embedded = searchParams.get("embed") === "1";
   const { token, organization } = useAuth();
   const sym = organization?.currencySymbol ?? "L";
   const [sale, setSale] = useState<Sale | null>(null);
@@ -78,6 +82,23 @@ export function SaleComprobantePage() {
       markPrintReady(false);
     };
   }, [ready]);
+
+  useEffect(() => {
+    if (!ready || !autoPrint) return;
+    const notifyDone = () => {
+      if (embedded && window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: PF_TICKET_PRINT_DONE }, window.location.origin);
+      }
+    };
+    window.addEventListener("afterprint", notifyDone, { once: true });
+    const t = window.setTimeout(() => {
+      window.print();
+    }, 180);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener("afterprint", notifyDone);
+    };
+  }, [ready, autoPrint, embedded]);
 
   function printDoc() {
     if (getDesktop()) void desktopPrintUrl(window.location.pathname, "carta").then((ok) => !ok && window.print());
@@ -133,12 +154,16 @@ export function SaleComprobantePage() {
       ? [{ label: "Transferencia", amount: sale.paid }]
       : sale.terms === "TARJETA"
         ? [{ label: "Tarjeta", amount: sale.paid }]
-        : tendered != null
-          ? [
-              { label: "Efectivo", amount: tendered },
-              { label: "Cambio", amount: Math.max(0, tendered - sale.total) },
-            ]
-          : [{ label: "Pagado", amount: sale.paid }];
+        : sale.terms === "DEPOSITO"
+          ? [{ label: "Depósito", amount: sale.paid }]
+          : sale.terms === "CHEQUE"
+            ? [{ label: "Cheque", amount: sale.paid }]
+            : tendered != null
+              ? [
+                  { label: "Efectivo", amount: tendered },
+                  { label: "Cambio", amount: Math.max(0, tendered - sale.total) },
+                ]
+              : [{ label: "Pagado", amount: sale.paid }];
   const copies = Array.from({ length: ticket.copies }, (_, i) => i);
 
   return (

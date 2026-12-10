@@ -5,6 +5,7 @@ export type PosBehavior = {
   barcodeAddsLineDirectly: boolean;
   barcodeFocusAfterAdd: "quickAdd" | "qty";
   allowedSaleTerms: string[];
+  allowedSaleTermsV2?: boolean;
   immediateSaleDocument: "none" | "ticket" | "comprobante";
   showStockWhileSelling: boolean;
   roundTotals: boolean;
@@ -29,7 +30,7 @@ export const DEFAULT_POS_BEHAVIOR: PosBehavior = {
   barcodeAddsLineDirectly: true,
   barcodeFocusAfterAdd: "quickAdd",
   allowedSaleTerms: [...SALE_TERMS_VALUES],
-  immediateSaleDocument: "ticket",
+  immediateSaleDocument: "none",
   showStockWhileSelling: true,
   roundTotals: false,
   retainInventoryOnSaleEdit: false,
@@ -50,13 +51,18 @@ export function parsePosBehavior(v: unknown): PosBehavior {
     ? o.allowedSaleTerms
         .filter((term): term is string => typeof term === "string")
         .filter((term) => SALE_TERMS_VALUES.includes(term as (typeof SALE_TERMS_VALUES)[number]))
-        .concat(o.saleTermsVersion === 2 ? [] : ["TRANSFERENCIA"])
     : [...SALE_TERMS_VALUES];
+  const mergedSaleTerms =
+    o.allowedSaleTermsV2 === true
+      ? configuredSaleTerms
+      : o.saleTermsVersion === 2
+        ? [...configuredSaleTerms, "DEPOSITO", "CHEQUE"]
+        : [...configuredSaleTerms, "TRANSFERENCIA", "DEPOSITO", "CHEQUE"];
   const immediateSaleDocument =
     o.immediateSaleDocument === "none" || o.immediateSaleDocument === "ticket" || o.immediateSaleDocument === "comprobante"
       ? o.immediateSaleDocument
-      : "comprobante";
-  const allowedSaleTerms = [...new Set(["CONTADO", ...configuredSaleTerms])];
+      : "none";
+  const allowedSaleTerms = [...new Set(["CONTADO", ...mergedSaleTerms])];
   const defaultTaxPercent = typeof o.defaultTaxPercent === "number" && Number.isFinite(o.defaultTaxPercent)
     ? Math.min(100, Math.max(0, o.defaultTaxPercent))
     : 15;
@@ -65,6 +71,7 @@ export function parsePosBehavior(v: unknown): PosBehavior {
     barcodeAddsLineDirectly: o.barcodeAddsLineDirectly !== false,
     barcodeFocusAfterAdd: o.barcodeFocusAfterAdd === "qty" ? "qty" : "quickAdd",
     allowedSaleTerms,
+    allowedSaleTermsV2: o.allowedSaleTermsV2 === true,
     immediateSaleDocument,
     showStockWhileSelling: o.showStockWhileSelling !== false,
     roundTotals: o.roundTotals === true,

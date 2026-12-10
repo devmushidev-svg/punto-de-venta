@@ -72,7 +72,15 @@ function hnDateTime(v: unknown): string {
   return d.toLocaleString("es-HN", { timeZone: "America/Tegucigalpa", dateStyle: "short", timeStyle: "short" });
 }
 
-const TERMS: Record<string, string> = { CONTADO: "contado", CREDITO: "crédito", TARJETA: "tarjeta" };
+const TERMS: Record<string, string> = {
+  CONTADO: "contado",
+  EFECTIVO: "efectivo",
+  TARJETA: "tarjeta",
+  TRANSFERENCIA: "transferencia",
+  DEPOSITO: "depósito",
+  CHEQUE: "cheque",
+  CREDITO: "crédito",
+};
 const termsLabel = (v: unknown) => TERMS[str(v).toUpperCase()] ?? str(v).toLowerCase();
 const ROLE_LABELS: Record<string, string> = { admin: "administrador", cajero: "cajero", vendedor: "vendedor" };
 const roleLabel = (v: unknown) => ROLE_LABELS[str(v)] ?? str(v);

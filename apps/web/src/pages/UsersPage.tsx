@@ -207,50 +207,71 @@ export function UsersPage() {
   }
 
   return (
-    <div className="space-y-4 pf-safe-page">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight text-pf-text">Usuarios y permisos</h1>
-        <Button type="button" onClick={openNew}>
+    <div className="mx-auto max-w-6xl space-y-5 pf-safe-page">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-pf-text">Usuarios y permisos</h1>
+          <p className="mt-1 text-sm text-pf-text-tertiary">
+            Administre accesos al punto de venta, roles de caja y permisos individuales por módulo.
+          </p>
+        </div>
+        <Button type="button" className="min-h-10 shrink-0" onClick={openNew}>
           <UserPlus className="h-4 w-4" strokeWidth={2} aria-hidden />
           Nuevo usuario
         </Button>
-      </header>
-      {notice && <p role="status" className="text-sm text-pf-success">{notice}</p>}
+      </div>
+      {notice && (
+        <p role="status" className="rounded-xl border border-pf-success-soft bg-pf-success-soft px-4 py-2.5 text-sm font-medium text-pf-success">
+          {notice}
+        </p>
+      )}
 
-      <Card className="overflow-x-auto p-0 shadow-lg">
-        <table className="w-full min-w-[520px] text-sm">
+      <Card className="overflow-x-auto rounded-2xl p-0">
+        <table className="w-full min-w-[560px] text-sm">
           <thead className="sticky top-0 z-10">
-            <tr className="border-b border-pf-border/80 bg-pf-surface text-left text-xs font-semibold text-pf-text-secondary shadow-sm backdrop-blur-md">
-              <th className="p-3">Usuario</th>
-              <th className="p-3">Nombre</th>
-              <th className="p-3">Rol</th>
-              <th className="p-3">Estado</th>
-              <th className="p-3">Alta</th>
-              <th className="p-3 w-24" />
+            <tr className="border-b border-pf-border bg-pf-surface/65 text-left text-[11px] font-semibold uppercase tracking-[0.04em] text-pf-muted">
+              <th className="px-5 py-3">Usuario</th>
+              <th className="px-4 py-3">Nombre</th>
+              <th className="px-4 py-3">Rol</th>
+              <th className="px-4 py-3">Estado</th>
+              <th className="px-4 py-3">Alta</th>
+              <th className="px-5 py-3 text-right">
+                <span className="sr-only">Acciones</span>
+              </th>
             </tr>
           </thead>
           <tbody>
             {list.map((u) => (
-              <tr key={u.id} className="border-b border-pf-border/90 transition hover:bg-pf-surface">
-                <td className="p-3 font-mono">{u.username}</td>
-                <td className="p-3">{u.displayName}</td>
-                <td className="p-3">
-                  {ROLES.find((option) => option.id === u.role)?.label ?? u.role}
+              <tr key={u.id} className="border-b border-pf-border/75 last:border-0 transition hover:bg-pf-surface/55">
+                <td className="px-5 py-3 font-mono text-xs font-semibold text-pf-text">{u.username}</td>
+                <td className="px-4 py-3 font-medium text-pf-text">{u.displayName}</td>
+                <td className="px-4 py-3">
+                  <span className="inline-block rounded-full bg-pf-surface px-2.5 py-0.5 text-xs font-semibold text-pf-text-secondary">
+                    {ROLES.find((option) => option.id === u.role)?.label ?? u.role}
+                  </span>
                   {extraKeys(u).length > 0 && (
-                    <span className="block text-xs text-pf-muted">+ {extraKeys(u).map((key) => SHORT_LABELS[key]).join(", ")}</span>
+                    <span className="mt-1 block text-xs text-pf-muted">+ {extraKeys(u).map((key) => SHORT_LABELS[key]).join(", ")}</span>
                   )}
                 </td>
-                <td className="p-3">{u.active ? "Activo" : "Inactivo"}</td>
-                <td className="p-3 whitespace-nowrap text-pf-muted">{formatDate(u.createdAt)}</td>
-                <td className="p-3">
+                <td className="px-4 py-3">
+                  <span
+                    className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                      u.active ? "bg-pf-success-soft text-pf-success" : "bg-pf-surface text-pf-muted"
+                    }`}
+                  >
+                    {u.active ? "Activo" : "Inactivo"}
+                  </span>
+                </td>
+                <td className="px-4 py-3 whitespace-nowrap text-xs text-pf-muted">{formatDate(u.createdAt)}</td>
+                <td className="px-5 py-3 text-right">
                   <Button
                     type="button"
-                    variant="ghost"
-                    className="min-h-11 px-3 py-2 text-sm font-semibold sm:min-h-0 sm:py-1 sm:px-2"
+                    variant="secondary"
+                    className="min-h-8 px-3 text-xs"
                     onClick={() => openEdit(u)}
                     aria-label={`Editar ${u.username}`}
                   >
-                    <Pencil className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" strokeWidth={2} aria-hidden />
+                    <Pencil className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
                     Editar
                   </Button>
                 </td>

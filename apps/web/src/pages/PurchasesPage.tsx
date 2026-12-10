@@ -60,6 +60,7 @@ export function PurchasesPage() {
   const [terms, setTerms] = useState<"CONTADO" | "CREDITO">("CONTADO");
   const [search, setSearch] = useState("");
   const [hits, setHits] = useState<Product[]>([]);
+  const [hitIdx, setHitIdx] = useState(0);
   const [lines, setLines] = useState<Line[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -120,6 +121,7 @@ export function PurchasesPage() {
     }
     const data = await apiFetch<Product[]>(`/api/products?q=${encodeURIComponent(search.trim())}`, { token });
     setHits(data.filter((p) => p.active && p.productType !== "KIT" && p.productType !== "SERVICIO").slice(0, 12));
+    setHitIdx(0);
   }, [token, canRecord, search]);
 
   useEffect(() => {
@@ -219,135 +221,105 @@ export function PurchasesPage() {
   }
 
   return (
-    <div className="mx-auto max-w-[76rem] space-y-4 pf-safe-page">
-      <section className="flex flex-wrap items-end gap-x-10 gap-y-4 border-b border-pf-border pb-4">
+    <div className="mx-auto max-w-[78rem] space-y-5 pf-safe-page">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-[11px] font-semibold text-pf-muted">Comprado</p>
-          <p className="mt-1 text-3xl font-semibold tabular-nums tracking-tight text-pf-text">
-            {formatMoney(sym, summary.spent)}
-          </p>
-          <p className="mt-0.5 text-xs text-pf-text-tertiary">
-            {purchases.length} {purchases.length === 1 ? "compra registrada" : "compras registradas"}
-          </p>
-        </div>
-        <div>
-          <p className="text-[11px] font-semibold text-pf-muted">Debe a proveedores</p>
-          <p
-            className={`mt-1 text-2xl font-semibold tabular-nums tracking-tight ${
-              summary.owed > 0 ? "text-pf-warning" : "text-pf-text-tertiary"
-            }`}
-          >
-            {formatMoney(sym, summary.owed)}
-          </p>
-          <p className="mt-0.5 text-xs text-pf-text-tertiary">
-            {summary.owedCount === 0
-              ? "Todo pagado"
-              : `${summary.owedCount} ${summary.owedCount === 1 ? "compra con saldo" : "compras con saldo"}`}
+          <h1 className="text-2xl font-bold tracking-tight text-pf-text">Compras</h1>
+          <p className="mt-1 text-sm text-pf-text-tertiary">
+            Historial de ingresos de mercancía y registro de nuevas compras con actualización automática de stock y costo.
           </p>
         </div>
         <Button
           type="button"
           variant="secondary"
-          className="ml-auto min-h-10 self-center"
+          className="min-h-10 shrink-0"
           onClick={loadPurchases}
           disabled={listLoading}
           title="Recargar el listado"
-          aria-label="Recargar el listado"
         >
           <RefreshCw className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+          Actualizar
         </Button>
+      </div>
+
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <Card className="rounded-2xl p-5">
+          <p className="text-xs font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">Total comprado</p>
+          <p className="mt-2 text-3xl font-bold tabular-nums tracking-tight text-pf-text">
+            {formatMoney(sym, summary.spent)}
+          </p>
+          <p className="mt-1 text-xs text-pf-muted">
+            {purchases.length} {purchases.length === 1 ? "compra registrada" : "compras registradas"}
+          </p>
+        </Card>
+        <Card className={`rounded-2xl p-5 ${summary.owed > 0 ? "border-pf-warning-soft bg-pf-warning-soft/25" : ""}`}>
+          <p className="text-xs font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">Debe a proveedores</p>
+          <p
+            className={`mt-2 text-3xl font-bold tabular-nums tracking-tight ${
+              summary.owed > 0 ? "text-pf-warning" : "text-pf-text"
+            }`}
+          >
+            {formatMoney(sym, summary.owed)}
+          </p>
+          <p className="mt-1 text-xs text-pf-muted">
+            {summary.owedCount === 0
+              ? "Todas las compras saldadas"
+              : `${summary.owedCount} ${summary.owedCount === 1 ? "compra con saldo pendiente" : "compras con saldo pendiente"}`}
+          </p>
+        </Card>
       </section>
 
-      <Card className="overflow-hidden p-0">
-        {listLoading ? (
-          <p className="p-8 text-center text-sm text-pf-muted">Cargando…</p>
-        ) : purchases.length === 0 ? (
-          <div className="px-5 py-12 text-center">
-            <p className="text-sm font-medium text-pf-text">Todavía no hay compras registradas</p>
-            <p className="mt-1 text-sm text-pf-text-tertiary">
-              {canRecord
-                ? "Registre una compra abajo para dar de alta mercancía y actualizar el costo."
-                : "Para registrar compras necesita el permiso «Registrar compras»."}
-            </p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[800px] text-sm">
-              <caption className="sr-only">Compras registradas</caption>
-              <thead className="sticky top-0 z-[1] bg-pf-surface-elevated">
-                <tr className="border-b border-pf-border text-left text-[11px] font-semibold text-pf-muted">
-                  <th scope="col" className="px-4 py-2.5 font-semibold">Fecha</th>
-                  <th scope="col" className="px-4 py-2.5 font-semibold">Proveedor</th>
-                  <th scope="col" className="px-4 py-2.5 font-semibold">Contiene</th>
-                  <th scope="col" className="px-4 py-2.5 font-semibold">Condición</th>
-                  <th scope="col" className="px-4 py-2.5 text-right font-semibold">Total</th>
-                  <th scope="col" className="px-4 py-2.5 text-right font-semibold">Pendiente</th>
-                </tr>
-              </thead>
-              <tbody>
-                {purchases.map((p) => {
-                  const balance = p.total - p.paid;
-                  const ref = p.reference?.trim();
-                  return (
-                    <tr key={p.id} className="border-b border-pf-border last:border-0 hover:bg-pf-surface">
-                      <td className="whitespace-nowrap px-4 py-3 text-pf-text-secondary">
-                        {formatDateOnly(p.purchaseDate)}
-                        {ref ? <span className="block font-mono text-xs text-pf-muted">{ref}</span> : null}
-                      </td>
-                      <td className="max-w-0 truncate px-4 py-3 font-medium text-pf-text">
-                        {p.supplier?.name ?? "Sin proveedor"}
-                      </td>
-                      <td className="max-w-0 truncate px-4 py-3 text-pf-text-tertiary">{contentSummary(p.lines)}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-pf-text-tertiary">{termsLabel(p.terms)}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-pf-text">
-                        {formatMoney(sym, p.total)}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
-                        {balance > 0.009 ? (
-                          <span className="font-semibold text-pf-warning">{formatMoney(sym, balance)}</span>
-                        ) : (
-                          <span className="text-pf-success">Pagada</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
-
       {canRecord ? (
-        <section className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(17rem,0.9fr)]">
-          <Card className="min-w-0 space-y-3 p-4">
-            <h2 className="text-sm font-semibold text-pf-text">Registrar una compra</h2>
-            <p className="text-xs text-pf-text-tertiary">
-              Sube el inventario y actualiza el costo. Los combos se compran por sus componentes.
-            </p>
+        <section className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+          <Card className="min-w-0 space-y-4 rounded-2xl p-5">
+            <div>
+              <h2 className="text-base font-semibold text-pf-text">Registrar una compra</h2>
+              <p className="mt-0.5 text-xs text-pf-text-tertiary">
+                Sube el inventario y actualiza el costo promedio. Los combos se compran por sus componentes.
+              </p>
+            </div>
 
             <div className="relative">
               <Search
-                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-pf-muted"
+                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-pf-muted"
                 strokeWidth={2}
                 aria-hidden
               />
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Buscar producto por nombre o SKU…"
+                onKeyDown={(e) => {
+                  if (hits.length === 0) return;
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setHitIdx((i) => Math.min(i + 1, hits.length - 1));
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setHitIdx((i) => Math.max(i - 1, 0));
+                  } else if (e.key === "Escape") {
+                    e.preventDefault();
+                    setHits([]);
+                  } else if (e.key === "Enter") {
+                    e.preventDefault();
+                    const chosen = hits[hitIdx] ?? hits[0];
+                    if (chosen) addProduct(chosen);
+                  }
+                }}
+                placeholder="Buscar producto por nombre o SKU… (↓ ↑ y Enter)"
                 aria-label="Buscar producto para agregar a la compra"
-                className="!pl-9"
+                className="!h-11 !rounded-xl !pl-10"
               />
             </div>
 
             {hits.length > 0 ? (
-              <ul className="max-h-52 divide-y divide-pf-border overflow-y-auto rounded-[var(--radius-pf)] border border-pf-border">
-                {hits.map((p) => (
+              <ul className="max-h-52 divide-y divide-pf-border overflow-y-auto rounded-xl border border-pf-border bg-pf-surface-elevated">
+                {hits.map((p, idx) => (
                   <li key={p.id}>
                     <button
                       type="button"
-                      className="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm transition-colors hover:bg-pf-surface focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)]"
+                      className={`flex min-h-11 w-full items-center justify-between gap-3 px-3.5 py-2 text-left text-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] ${
+                        idx === hitIdx ? "bg-pf-primary-soft shadow-[inset_4px_0_0_0_var(--pf-primary)]" : "hover:bg-pf-surface"
+                      }`}
                       onClick={() => addProduct(p)}
                     >
                       <span className="min-w-0 truncate font-medium text-pf-text">{p.name}</span>
@@ -360,7 +332,7 @@ export function PurchasesPage() {
               </ul>
             ) : null}
 
-            <div className="overflow-x-auto rounded-[var(--radius-pf)] border border-pf-border">
+            <div className="overflow-x-auto rounded-xl border border-pf-border">
               <table className="w-full min-w-[520px] text-sm">
                 <thead>
                   <tr className="border-b border-pf-border text-left text-[11px] font-semibold text-pf-muted">
@@ -432,7 +404,7 @@ export function PurchasesPage() {
             </div>
           </Card>
 
-          <Card className="h-fit space-y-3 p-4 lg:sticky lg:top-[7rem]">
+          <Card className="h-fit space-y-4 rounded-2xl p-5 lg:sticky lg:top-[7rem]">
             <Field label="Proveedor">
               <Select value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
                 <option value="">Sin proveedor</option>
@@ -451,7 +423,7 @@ export function PurchasesPage() {
             </Field>
 
             {cashRequiredLoading || cashRequiredBlocked ? (
-              <div className="space-y-3 rounded-[var(--radius-pf)] border border-pf-warning/40 bg-pf-warning-soft/40 p-3">
+              <div className="space-y-3 rounded-xl border border-pf-warning/40 bg-pf-warning-soft/40 p-3">
                 <div>
                   <p className="text-sm font-semibold text-pf-text">
                     {cashRequiredLoading ? "Verificando caja abierta…" : "Caja requerida para compra de contado"}
@@ -475,30 +447,32 @@ export function PurchasesPage() {
               </div>
             ) : null}
 
-            <div className="rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface p-3 text-sm">
+            <div className="space-y-1.5 border-t border-[var(--pf-border-soft)] pt-3 text-sm">
               <div className="flex justify-between text-pf-text-tertiary">
                 <span>Subtotal</span>
-                <span className="tabular-nums">{formatMoney(sym, totals.subtotal)}</span>
+                <span className="tabular-nums text-pf-text-secondary">{formatMoney(sym, totals.subtotal)}</span>
               </div>
-              <div className="mt-1 flex justify-between text-pf-text-tertiary">
-                <span>Impuesto</span>
-                <span className="tabular-nums">{formatMoney(sym, totals.tax)}</span>
+              <div className="flex justify-between text-pf-text-tertiary">
+                <span>Impuesto (ISV)</span>
+                <span className="tabular-nums text-pf-text-secondary">{formatMoney(sym, totals.tax)}</span>
               </div>
-              <div className="mt-2 flex items-baseline justify-between border-t border-pf-border pt-2">
-                <span className="text-[11px] font-semibold text-pf-muted">Total</span>
-                <span className="text-2xl font-semibold tabular-nums text-pf-text">{formatMoney(sym, totals.total)}</span>
+              <div className="mt-2.5 flex items-baseline justify-between border-t border-dashed border-pf-border-strong pt-3">
+                <span className="text-base font-bold text-pf-text">Total</span>
+                <span className="text-3xl font-bold tabular-nums tracking-tight text-pf-text">
+                  {formatMoney(sym, totals.total)}
+                </span>
               </div>
             </div>
 
             {err ? (
-              <p className="rounded-[var(--radius-pf)] border border-pf-danger-soft bg-pf-danger-soft px-3 py-2 text-sm font-medium text-pf-danger">
+              <p className="rounded-xl border border-pf-danger-soft bg-pf-danger-soft px-3 py-2 text-sm font-medium text-pf-danger">
                 {err}
               </p>
             ) : null}
 
             <Button
               type="button"
-              className="min-h-12 w-full"
+              className="min-h-12 w-full rounded-xl text-base font-semibold"
               onClick={submit}
               disabled={busy || lines.length === 0 || cashRequiredLoading || cashRequiredBlocked}
             >
@@ -508,6 +482,72 @@ export function PurchasesPage() {
           </Card>
         </section>
       ) : null}
+
+      <Card className="overflow-hidden rounded-2xl p-0">
+        <div className="flex items-center justify-between border-b border-pf-border bg-pf-surface/50 px-5 py-3">
+          <h2 className="text-sm font-semibold text-pf-text">Historial de compras</h2>
+          <span className="text-xs text-pf-muted">{purchases.length} registros</span>
+        </div>
+        {listLoading ? (
+          <p className="p-8 text-center text-sm text-pf-muted">Cargando…</p>
+        ) : purchases.length === 0 ? (
+          <div className="px-5 py-12 text-center">
+            <p className="text-sm font-medium text-pf-text">Todavía no hay compras registradas</p>
+            <p className="mt-1 text-sm text-pf-text-tertiary">
+              {canRecord
+                ? "Registre su primera compra arriba para dar de alta mercancía y actualizar el costo."
+                : "Para registrar compras necesita el permiso «Registrar compras»."}
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[800px] text-sm">
+              <caption className="sr-only">Compras registradas</caption>
+              <thead className="sticky top-0 z-[1] bg-pf-surface-elevated">
+                <tr className="border-b border-pf-border text-left text-[11px] font-semibold text-pf-muted">
+                  <th scope="col" className="px-4 py-2.5 font-semibold">Fecha</th>
+                  <th scope="col" className="px-4 py-2.5 font-semibold">Proveedor</th>
+                  <th scope="col" className="px-4 py-2.5 font-semibold">Contiene</th>
+                  <th scope="col" className="px-4 py-2.5 font-semibold">Condición</th>
+                  <th scope="col" className="px-4 py-2.5 text-right font-semibold">Total</th>
+                  <th scope="col" className="px-4 py-2.5 text-right font-semibold">Pendiente</th>
+                </tr>
+              </thead>
+              <tbody>
+                {purchases.map((p) => {
+                  const balance = p.total - p.paid;
+                  const ref = p.reference?.trim();
+                  return (
+                    <tr key={p.id} className="border-b border-pf-border last:border-0 hover:bg-pf-surface">
+                      <td className="whitespace-nowrap px-4 py-3 text-pf-text-secondary">
+                        {formatDateOnly(p.purchaseDate)}
+                        {ref ? <span className="block font-mono text-xs text-pf-muted">{ref}</span> : null}
+                      </td>
+                      <td className="min-w-[170px] max-w-[240px] truncate px-4 py-3 font-medium text-pf-text" title={p.supplier?.name ?? "Sin proveedor"}>
+                        {p.supplier?.name ?? "Sin proveedor"}
+                      </td>
+                      <td className="min-w-[200px] max-w-[300px] truncate px-4 py-3 text-pf-text-tertiary" title={contentSummary(p.lines)}>
+                        {contentSummary(p.lines)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-pf-text-tertiary">{termsLabel(p.terms)}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-pf-text">
+                        {formatMoney(sym, p.total)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
+                        {balance > 0.009 ? (
+                          <span className="font-semibold text-pf-warning">{formatMoney(sym, balance)}</span>
+                        ) : (
+                          <span className="text-pf-success">Pagada</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
     </div>
   );
 }

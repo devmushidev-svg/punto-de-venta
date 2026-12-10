@@ -79,10 +79,12 @@ export function SalesTrend({ data, sym }: { data: DailySale[]; sym: string }) {
           <Area
             type="monotone"
             dataKey="total"
+            stroke="var(--pf-primary)"
             strokeWidth={2}
             fill="url(#pfTrendFill)"
             dot={false}
             activeDot={{ r: 4, strokeWidth: 2 }}
+            isAnimationActive={false}
           />
         </AreaChart>
       </ResponsiveContainer>

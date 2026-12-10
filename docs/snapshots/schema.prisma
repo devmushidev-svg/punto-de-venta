@@ -39,6 +39,7 @@ model Organization {
   quotes           Quote[]
   supplierOrders   SupplierOrder[]
   settings         OrganizationSettings?
+  trial            OrganizationTrial?
   stockLocations   StockLocation[]
   stockTransfers   StockTransfer[]
   stockAdjustments StockAdjustment[]
@@ -53,6 +54,17 @@ model Organization {
   documentSeries   DocumentSeries[]
   syncBatches      SyncBatch[]
   syncEvents       SyncEvent[]
+}
+
+model OrganizationTrial {
+  id             String       @id @default(cuid())
+  organizationId String       @unique
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contactEmail   String       @unique
+  createdAt      DateTime     @default(now())
+  expiresAt      DateTime
+  /// "una_caja" o "varias_cajas"; define los límites de cajas y usuarios.
+  plan           String       @default("una_caja")
 }
 
 model Branch {

@@ -1,4 +1,4 @@
-import { FilterX, History, PackagePlus, PackageSearch, Pencil, Plus, Printer, RefreshCw, Save, Trash2 } from "lucide-react";
+import { Columns3, FilterX, History, PackagePlus, PackageSearch, Pencil, Plus, Printer, RefreshCw, Save, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiDownload, apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
@@ -89,6 +89,8 @@ export function ProductsPage() {
   const [expiresBefore, setExpiresBefore] = useState("");
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [list, setList] = useState<Product[]>([]);
+  const [selectedIdx, setSelectedIdx] = useState<number>(-1);
+  const [showExtraCols, setShowExtraCols] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize] = useState(50);
   const [total, setTotal] = useState(0);
@@ -421,9 +423,21 @@ export function ProductsPage() {
     }
   }
 
+  useEffect(() => {
+    if (!canEditProducts) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "n" || e.key === "N")) {
+        e.preventDefault();
+        openNew();
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [canEditProducts]);
+
   const allVisibleLabeled = admin && list.length > 0 && list.every((p) => labelPick[p.id]);
   const someVisibleLabeled = admin && list.some((p) => labelPick[p.id]);
-  const hasFilters = Boolean(q.trim() || stockFilter || supplierId);
+  const hasFilters = Boolean(q.trim() || stockFilter || supplierId || expiresAfter || expiresBefore);
 
   const tabBtn = (id: FormTab, label: string) => (
     <button
@@ -441,26 +455,93 @@ export function ProductsPage() {
   );
 
   return (
-    <div className="flex min-h-0 flex-col space-y-3 pf-safe-page sm:space-y-4">
-      <Card className="space-y-3 p-3">
-        <div className="grid grid-cols-2 items-end gap-2 sm:flex sm:flex-wrap">
-          <div className="col-span-2 min-w-0 sm:min-w-[200px] sm:flex-1">
+    <div className="flex min-h-0 flex-col space-y-4 pf-safe-page">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-pf-text">Productos</h1>
+          <p className="mt-1 text-sm text-pf-text-tertiary">
+            {total} {total === 1 ? "artículo" : "artículos"} en catálogo · Use ↑ ↓ y Enter para abrir rápido
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {admin ? (
+            <Button
+              type="button"
+              variant="secondary"
+              className="min-h-10 shrink-0"
+              onClick={() => void openLabelsPreview()}
+            >
+              <Printer className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+              Etiquetas{labelSelectedCount ? ` (${labelSelectedCount})` : ""}
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            variant="secondary"
+            className="!hidden min-h-10 shrink-0 sm:!inline-flex 2xl:!hidden"
+            aria-pressed={showExtraCols}
+            onClick={() => setShowExtraCols((v) => !v)}
+            title="Mostrar u ocultar Ubicación, Vencimiento, Tipo y Granel"
+          >
+            <Columns3 className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+            {showExtraCols ? "Menos columnas" : "Más columnas"}
+          </Button>
+          {canEditProducts ? (
+            <Button type="button" onClick={openNew} title="Nuevo producto (Alt+N)" className="min-h-10 shrink-0">
+              <PackagePlus className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+              Nuevo producto
+            </Button>
+          ) : null}
+        </div>
+      </div>
+
+      <Card className="space-y-2.5 rounded-2xl p-3 sm:p-4">
+        <div className="grid grid-cols-2 items-end gap-2.5 lg:flex lg:flex-nowrap">
+          <div className="col-span-2 min-w-0 lg:min-w-[210px] lg:flex-1">
             <label
               htmlFor="products-search"
-              className="mb-1 block text-[11px] font-semibold text-pf-muted"
+              className="mb-1 block text-xs font-semibold text-pf-text-secondary"
             >
               Buscar
             </label>
             <Input
               id="products-search"
               placeholder="Nombre, SKU o código…"
-              title="Separe con coma para buscar cualquiera de los términos (ej. café, 200g)"
+              title="Separe con coma para buscar cualquiera de los términos; use ↓ ↑ y Enter para abrir"
               value={q}
-              onChange={(e) => setQ(e.target.value)}
+              onChange={(e) => {
+                setQ(e.target.value);
+                setSelectedIdx(0);
+              }}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || list.length === 0) return;
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  const next = selectedIdx < 0 ? 0 : Math.min(selectedIdx + 1, list.length - 1);
+                  setSelectedIdx(next);
+                  document.querySelector<HTMLElement>(`[data-product-row-idx="${next}"]`)?.scrollIntoView({ block: "nearest" });
+                  return;
+                }
+                if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  const prev = selectedIdx <= 0 ? 0 : selectedIdx - 1;
+                  setSelectedIdx(prev);
+                  document.querySelector<HTMLElement>(`[data-product-row-idx="${prev}"]`)?.scrollIntoView({ block: "nearest" });
+                  return;
+                }
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  const chosen = list[selectedIdx >= 0 && selectedIdx < list.length ? selectedIdx : 0];
+                  if (!chosen) return;
+                  if (canEditProducts) openEdit(chosen);
+                  else setMovementsFor(chosen);
+                }
+              }}
               className="min-w-0"
+              autoFocus
             />
           </div>
-          <label className="min-w-0 text-[11px] font-semibold text-pf-muted sm:min-w-[150px] sm:shrink-0">
+          <label className="block min-w-0 text-xs font-semibold text-pf-text-secondary lg:w-[140px] lg:shrink-0">
             Existencia
             <Select
               className="mt-1 min-h-10"
@@ -473,7 +554,7 @@ export function ProductsPage() {
               <option value="low">Bajo mínimo</option>
             </Select>
           </label>
-          <label className="min-w-0 text-[11px] font-semibold text-pf-muted sm:min-w-[150px] sm:shrink-0">
+          <label className="block min-w-0 text-xs font-semibold text-pf-text-secondary lg:w-[155px] lg:shrink-0">
             Proveedor
             <Select className="mt-1 min-h-10" value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
               <option value="">Todos</option>
@@ -484,97 +565,85 @@ export function ProductsPage() {
               ))}
             </Select>
           </label>
-          <label className="min-w-0 text-[11px] font-semibold text-pf-muted sm:shrink-0">
+          <label className="flex min-w-0 flex-col text-xs font-semibold text-pf-text-secondary lg:w-[138px] lg:shrink-0">
             Vence desde
             <Input
               type="date"
               value={expiresAfter}
               onChange={(e) => setExpiresAfter(e.target.value)}
-              className="mt-1 min-h-10 w-full sm:w-[140px]"
+              className="mt-1 min-h-10 w-full"
             />
           </label>
-          <label className="min-w-0 text-[11px] font-semibold text-pf-muted sm:shrink-0">
+          <label className="flex min-w-0 flex-col text-xs font-semibold text-pf-text-secondary lg:w-[138px] lg:shrink-0">
             Vence hasta
             <Input
               type="date"
               value={expiresBefore}
               onChange={(e) => setExpiresBefore(e.target.value)}
-              className="mt-1 min-h-10 w-full sm:w-[140px]"
+              className="mt-1 min-h-10 w-full"
             />
           </label>
 
-          <Button
-            type="button"
-            variant="secondary"
-            className="min-h-10 w-full justify-self-stretch sm:w-auto sm:shrink-0"
-            title="Recargar la lista"
-            aria-label="Recargar la lista"
-            onClick={() => load()}
-          >
-            <RefreshCw className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-          </Button>
-          {hasFilters ? (
-            <Button type="button" variant="ghost" className="min-h-10 w-full justify-self-stretch sm:w-auto sm:shrink-0" onClick={clearFilters}>
-              <FilterX className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-              Limpiar
-            </Button>
-          ) : null}
-          {admin ? (
+          <div className="col-span-2 flex items-center gap-2 lg:col-span-1 lg:shrink-0">
             <Button
               type="button"
               variant="secondary"
-              className="min-h-10 w-full justify-self-stretch sm:w-auto sm:shrink-0"
-              onClick={() => void openLabelsPreview()}
+              className="min-h-10 shrink-0"
+              title="Recargar la lista"
+              aria-label="Recargar la lista"
+              onClick={() => load()}
             >
-              <Printer className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-              Etiquetas{labelSelectedCount ? ` (${labelSelectedCount})` : ""}
+              <RefreshCw className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
             </Button>
-          ) : null}
-          {canEditProducts ? (
-            <Button type="button" onClick={openNew} className="min-h-10 w-full justify-self-stretch sm:w-auto sm:shrink-0">
-              <PackagePlus className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-              Nuevo producto
-            </Button>
-          ) : null}
+            {hasFilters ? (
+              <Button type="button" variant="ghost" className="min-h-10 shrink-0" onClick={clearFilters}>
+                <FilterX className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                Limpiar
+              </Button>
+            ) : null}
+          </div>
         </div>
 
-        {/* Ayudas de seleccion: solo pesan cuando se van a imprimir etiquetas. */}
         {admin ? (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-            <button
-              type="button"
-              className="min-h-8 font-semibold text-pf-primary-hover hover:underline underline-offset-2"
-              onClick={() =>
-                setLabelPick((m) => ({
-                  ...m,
-                  ...Object.fromEntries(list.map((p) => [p.id, true])),
-                }))
-              }
-            >
-              Marcar los visibles
-            </button>
-            {labelSelectedCount ? (
-              <button
-                type="button"
-                className="min-h-8 font-semibold text-pf-text-tertiary hover:underline underline-offset-2"
-                onClick={() => {
-                  setLabelPick((m) => {
-                    const n = { ...m };
-                    for (const p of list) delete n[p.id];
-                    return n;
-                  });
-                  setLabelsErr("");
-                }}
-              >
-                Quitar marcas
-              </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--pf-border-soft)] pt-2 text-xs">
+            {labelSelectedCount > 0 || labelsErr ? (
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="font-semibold text-pf-text">
+                  {labelSelectedCount} {labelSelectedCount === 1 ? "producto marcado" : "productos marcados"} para etiquetas
+                </span>
+                <button
+                  type="button"
+                  className="font-semibold text-pf-primary-hover hover:underline underline-offset-2"
+                  onClick={() =>
+                    setLabelPick((m) => ({
+                      ...m,
+                      ...Object.fromEntries(list.map((p) => [p.id, true])),
+                    }))
+                  }
+                >
+                  Marcar todos los visibles
+                </button>
+                <button
+                  type="button"
+                  className="font-semibold text-pf-text-tertiary hover:underline underline-offset-2"
+                  onClick={() => {
+                    setLabelPick((m) => {
+                      const n = { ...m };
+                      for (const p of list) delete n[p.id];
+                      return n;
+                    });
+                    setLabelsErr("");
+                  }}
+                >
+                  Quitar marcas
+                </button>
+                {labelsErr ? <p className="font-medium text-pf-danger">{labelsErr}</p> : null}
+              </div>
             ) : null}
             {/* Se usa casi una sola vez (carga inicial): enlace discreto, no un botón principal. */}
             <ExcelImportButton kind="products" variant="link" onImported={() => void load()} className="ml-auto !min-h-8 !text-xs" />
           </div>
         ) : null}
-
-        {labelsErr ? <p className="text-xs font-medium text-pf-danger">{labelsErr}</p> : null}
       </Card>
 
       <Card className="pf-table-shell min-h-0 flex-1 overflow-hidden p-0">
@@ -649,11 +718,11 @@ export function ProductsPage() {
 
                   <div className="mt-3 grid grid-cols-2 gap-2">
                     <div className="rounded-lg bg-pf-surface-soft px-2.5 py-2">
-                      <p className="text-[10px] font-semibold text-pf-muted">Precio</p>
+                      <p className="text-xs font-semibold text-pf-text-tertiary">Precio</p>
                       <p className="mt-0.5 text-sm font-semibold tabular-nums text-pf-text">{formatMoney(sym, p.price)}</p>
                     </div>
                     <div className="rounded-lg bg-pf-surface-soft px-2.5 py-2">
-                      <p className="text-[10px] font-semibold text-pf-muted">Existencia</p>
+                      <p className="text-xs font-semibold text-pf-text-tertiary">Existencia</p>
                       <p className="mt-0.5 truncate text-sm font-semibold tabular-nums text-pf-text" title={productStockValue(p)}>
                         {productStockValue(p)}
                       </p>
@@ -697,7 +766,7 @@ export function ProductsPage() {
           </div>
 
           <div className="hidden overflow-x-auto rounded-2xl sm:block md:rounded-none">
-            <table className="w-full min-w-[1120px] border-collapse text-sm">
+            <table className="w-full border-collapse text-sm">
             <thead className="sticky top-0 z-[1]">
               <tr className="pf-table-thead text-left">
                 {admin ? (
@@ -734,21 +803,29 @@ export function ProductsPage() {
                 <th className="p-2 font-semibold text-right">Exist.</th>
                 <th className="p-2 font-semibold text-right">Precio</th>
                 <th className="p-2 font-semibold">Categoría</th>
-                <th className="p-2 font-semibold">Ubic.</th>
+                <th className={`p-2 font-semibold ${showExtraCols ? "" : "hidden 2xl:table-cell"}`}>Ubic.</th>
                 <th className="p-2 font-semibold">Cód. rápido</th>
                 <th className="p-2 font-semibold text-right">ISV %</th>
-                <th className="p-2 font-semibold whitespace-nowrap">Vence</th>
-                <th className="p-2 font-semibold">Tipo</th>
-                <th className="p-2 font-semibold">Granel</th>
+                <th className={`p-2 font-semibold whitespace-nowrap ${showExtraCols ? "" : "hidden 2xl:table-cell"}`}>Vence</th>
+                <th className={`p-2 font-semibold ${showExtraCols ? "" : "hidden 2xl:table-cell"}`}>Tipo</th>
+                <th className={`p-2 font-semibold ${showExtraCols ? "" : "hidden 2xl:table-cell"}`}>Granel</th>
                 <th className="p-2 w-24 font-semibold">Historial</th>
                 {canEditProducts ? <th className="p-2 w-20" /> : null}
               </tr>
             </thead>
             <tbody className="pf-table-body">
-              {list.map((p) => (
+              {list.map((p, idx) => (
                 <tr
                   key={p.id}
-                  className="pf-table-row pf-table-row-hoverable"
+                  data-product-row-idx={idx}
+                  aria-selected={idx === selectedIdx}
+                  onClick={() => setSelectedIdx(idx)}
+                  onDoubleClick={() => (canEditProducts ? openEdit(p) : setMovementsFor(p))}
+                  className={`pf-table-row pf-table-row-hoverable cursor-pointer ${
+                    idx === selectedIdx
+                      ? "bg-pf-primary-soft shadow-[inset_4px_0_0_0_var(--pf-primary)] ring-1 ring-inset ring-pf-primary/60"
+                      : ""
+                  }`}
                 >
                   {admin ? (
                     <td className="p-2 w-10">
@@ -773,20 +850,20 @@ export function ProductsPage() {
                   <td className="p-2 font-mono text-xs">{p.sku}</td>
                   <td className="p-2 max-w-[220px]">
                     <span className={p.active ? "" : "text-pf-muted line-through"}>{p.name}</span>
-                    {p.barcode ? <span className="block text-[10px] text-pf-muted">BC {p.barcode}</span> : null}
+                    {p.barcode ? <span className="block font-mono text-xs text-pf-muted">BC {p.barcode}</span> : null}
                   </td>
                   <td className="p-2">{p.unit}</td>
                   <td className="p-2 text-right font-medium">{p.stock}</td>
                   <td className="p-2 text-right whitespace-nowrap">{formatMoney(sym, p.price)}</td>
-                  <td className="p-2 truncate max-w-[100px]">{p.category ?? "—"}</td>
-                  <td className="p-2 truncate max-w-[80px]">{p.location ?? "—"}</td>
+                  <td className="p-2 truncate max-w-[120px]">{p.category ?? "—"}</td>
+                  <td className={`p-2 truncate max-w-[80px] ${showExtraCols ? "" : "hidden 2xl:table-cell"}`}>{p.location ?? "—"}</td>
                   <td className="p-2 font-mono text-xs">{p.quickCode ?? "—"}</td>
                   <td className="p-2 text-right">{p.taxPercent}%</td>
-                  <td className="p-2 text-xs whitespace-nowrap text-pf-muted">
+                  <td className={`p-2 text-xs whitespace-nowrap text-pf-muted ${showExtraCols ? "" : "hidden 2xl:table-cell"}`}>
                     {p.expiresAt ? formatDateOnly(p.expiresAt) : "—"}
                   </td>
-                  <td className="p-2 text-xs">{p.productType}</td>
-                  <td className="p-2 text-xs">{p.esGranel ? "Sí" : "—"}</td>
+                  <td className={`p-2 text-xs ${showExtraCols ? "" : "hidden 2xl:table-cell"}`}>{p.productType}</td>
+                  <td className={`p-2 text-xs ${showExtraCols ? "" : "hidden 2xl:table-cell"}`}>{p.esGranel ? "Sí" : "—"}</td>
                   <td className="p-2">
                     <Button
                       type="button"
@@ -908,7 +985,7 @@ export function ProductsPage() {
         {formTab === "product" ? (
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Código (SKU)">
-              <Input value={form.sku} onChange={(e) => setForm((f) => ({ ...f, sku: e.target.value }))} />
+              <Input autoFocus value={form.sku} onChange={(e) => setForm((f) => ({ ...f, sku: e.target.value }))} />
             </Field>
             <Field label="Código de barras">
               <Input value={form.barcode} onChange={(e) => setForm((f) => ({ ...f, barcode: e.target.value }))} />
@@ -1309,7 +1386,7 @@ export function ProductsPage() {
         ) : null}
 
         {err ? <p className="mt-3 text-sm text-pf-danger">{err}</p> : null}
-        <div className="mt-4 flex justify-end gap-2">
+        <div className="sticky -bottom-4 -mx-4 mt-4 flex justify-end gap-2 border-t border-pf-border bg-pf-surface-elevated px-4 py-3">
           <Button variant="secondary" type="button" onClick={closeModal}>
             Cancelar
           </Button>

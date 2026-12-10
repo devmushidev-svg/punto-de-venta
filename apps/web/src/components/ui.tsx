@@ -3,8 +3,10 @@ import {
   forwardRef,
   useEffect,
   useId,
+  useRef,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
@@ -34,7 +36,7 @@ export function Button({
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" | "ghost" | "danger" }) {
   const base =
-    "inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-2 rounded-lg border border-transparent px-4 py-2.5 text-sm font-semibold transition-[background-color,border-color,box-shadow,transform] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50 md:rounded-[var(--radius-pf)]";
+    "inline-flex min-h-[44px] touch-manipulation items-center justify-center gap-2 rounded-lg border border-transparent px-4 py-2.5 text-sm font-semibold transition-[background-color,border-color,color,box-shadow,transform] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:pointer-events-none disabled:bg-[#e5e0d8] disabled:text-[#57514a] disabled:border-[#c5bbb0] disabled:shadow-none md:rounded-[var(--radius-pf)]";
   const styles = {
     primary: "pf-btn-primary-gradient focus-visible:outline-pf-primary",
     secondary: "pf-btn-secondary focus-visible:outline-pf-primary",
@@ -94,7 +96,7 @@ export function PaginationBar({
       </span>
       <div className="flex shrink-0 items-center gap-2">
         <span className="hidden text-pf-muted sm:inline">
-          Pagina {page} de {totalPages}
+          Página {page} de {totalPages}
         </span>
         <Button
           type="button"
@@ -102,7 +104,7 @@ export function PaginationBar({
           className="min-h-11 min-w-11 rounded-lg px-2 py-1.5 text-xs sm:min-h-0 sm:min-w-0"
           disabled={page <= 1}
           onClick={() => onPageChange(Math.max(1, page - 1))}
-          aria-label="Pagina anterior"
+          aria-label="Página anterior"
         >
           <ChevronLeft className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
           <span className="hidden sm:inline">Anterior</span>
@@ -113,7 +115,7 @@ export function PaginationBar({
           className="min-h-11 min-w-11 rounded-lg px-2 py-1.5 text-xs sm:min-h-0 sm:min-w-0"
           disabled={page >= totalPages}
           onClick={() => onPageChange(Math.min(totalPages, page + 1))}
-          aria-label="Pagina siguiente"
+          aria-label="Página siguiente"
         >
           <span className="hidden sm:inline">Siguiente</span>
           <ChevronRight className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
@@ -140,7 +142,7 @@ export function Field({
   return (
     <label className={`block ${compact ? "space-y-0.5" : "space-y-1.5"} ${className}`}>
       <span
-        className={`font-medium text-pf-text-secondary ${compact ? "text-[10px] leading-none" : "text-sm"}`}
+        className={`block font-semibold text-pf-text-secondary ${compact ? "text-xs leading-tight" : "text-sm"}`}
       >
         {label}
       </span>
@@ -202,6 +204,8 @@ export function Modal({
   maxWidthClass?: string;
 }) {
   const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
@@ -212,6 +216,102 @@ export function Modal({
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [open, onClose]);
+
+  useEffect(() => {
+    if (!open) return;
+    const timer = window.setTimeout(() => {
+      const panel = dialogRef.current;
+      if (!panel) return;
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && panel.contains(active) && active !== panel) return;
+      const firstField = Array.from(
+        panel.querySelectorAll<HTMLElement>(
+          'input:not([type="hidden"]):not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled]):not([readonly])'
+        )
+      ).find((el) => el.offsetParent !== null && el.tabIndex !== -1);
+      if (firstField) {
+        firstField.focus({ preventScroll: true });
+        if (firstField instanceof HTMLInputElement && (firstField.type === "text" || firstField.type === "number" || firstField.type === "search")) {
+          firstField.select();
+        }
+      }
+    }, 35);
+    return () => window.clearTimeout(timer);
+  }, [open]);
+
+  function handleModalKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
+    if (e.defaultPrevented || e.nativeEvent.isComposing) return;
+    if (e.key !== "Enter") return;
+    const panel = dialogRef.current;
+    if (!panel) return;
+
+    if (e.ctrlKey || e.metaKey) {
+      const primaryBtn =
+        panel.querySelector<HTMLButtonElement>('button[type="submit"]:not(:disabled)') ??
+        panel.querySelector<HTMLButtonElement>("button.pf-btn-primary-gradient:not(:disabled)");
+      if (primaryBtn) {
+        e.preventDefault();
+        primaryBtn.click();
+      }
+      return;
+    }
+
+    if (e.altKey) return;
+    const rawTarget = e.target;
+    const target =
+      rawTarget instanceof HTMLOptionElement ? rawTarget.closest("select") : rawTarget;
+    if (
+      !(target instanceof HTMLInputElement) &&
+      !(target instanceof HTMLSelectElement) &&
+      !(target instanceof HTMLTextAreaElement)
+    ) {
+      return;
+    }
+    if (target instanceof HTMLTextAreaElement && e.shiftKey) return;
+    if (target instanceof HTMLInputElement && (target.type === "checkbox" || target.type === "radio" || target.type === "file")) {
+      return;
+    }
+
+    const fields = Array.from(
+      panel.querySelectorAll<HTMLElement>(
+        'input:not([type="hidden"]):not([type="file"]):not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled]):not([readonly])'
+      )
+    ).filter((el) => el.offsetParent !== null && el.tabIndex !== -1);
+
+    const idx = fields.indexOf(target);
+    if (idx < 0) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+    if (target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement) {
+      target.blur();
+    }
+
+    const focusControl = (el: HTMLElement | null | undefined) => {
+      if (!el) return;
+      window.setTimeout(() => {
+        el.focus();
+        if (el instanceof HTMLInputElement && (el.type === "text" || el.type === "number")) {
+          el.select();
+        }
+      }, 0);
+    };
+
+    if (e.shiftKey) {
+      if (idx > 0) focusControl(fields[idx - 1]);
+      return;
+    }
+
+    if (idx < fields.length - 1) {
+      focusControl(fields[idx + 1]);
+      return;
+    }
+
+    const primaryBtn =
+      panel.querySelector<HTMLButtonElement>('button[type="submit"]:not(:disabled)') ??
+      panel.querySelector<HTMLButtonElement>("button.pf-btn-primary-gradient:not(:disabled)");
+    focusControl(primaryBtn);
+  }
 
   if (!open) return null;
   const widthCls =
@@ -226,9 +326,11 @@ export function Modal({
         onClick={onClose}
       />
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal
         aria-labelledby={titleId}
+        onKeyDown={handleModalKeyDown}
         className={`relative z-10 max-h-[90vh] w-full overflow-y-auto rounded-t-3xl border border-[var(--pf-glass-border)] bg-[color:var(--pf-surface-overlay)] shadow-[var(--pf-shadow-warm-xl)] backdrop-blur-xl sm:rounded-2xl md:border-pf-border md:bg-pf-surface-elevated md:backdrop-blur-none md:shadow-xl ${widthCls}`}
       >
         <div className="sticky top-0 flex items-center justify-between gap-3 border-b border-pf-border-soft bg-pf-surface-elevated px-4 py-3">

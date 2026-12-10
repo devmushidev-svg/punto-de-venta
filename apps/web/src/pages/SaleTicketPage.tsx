@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useLocation, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { Button, Card } from "../components/ui";
@@ -69,6 +69,7 @@ function TotalRow({ label, value, strong = false }: { label: string; value: stri
 export function SaleTicketPage() {
   const { id } = useParams<{ id: string }>();
   const location = useLocation();
+  const navigate = useNavigate();
   const { token, organization } = useAuth();
   const sym = organization?.currencySymbol ?? "L";
   const [sale, setSale] = useState<Sale | null>(null);
@@ -154,7 +155,27 @@ export function SaleTicketPage() {
     else window.print();
   }
 
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && t.closest("input, textarea, select")) return;
+      if (e.key === "F8" || e.key === "p" || e.key === "P") {
+        e.preventDefault();
+        printTicket();
+      } else if (e.key === "Escape" || e.key === "n" || e.key === "N") {
+        e.preventDefault();
+        navigate("/venta");
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [location.pathname, navigate]);
+
   const isEmbed = new URLSearchParams(location.search).get("embed") === "1";
+  const navState = (location.state ?? null) as { cashReceived?: number; cashChange?: number } | null;
+  const cashReceived = typeof navState?.cashReceived === "number" ? navState.cashReceived : null;
+  const cashChange = typeof navState?.cashChange === "number" ? navState.cashChange : null;
   const lineGroups = sale?.lines.reduce((groups, line) => {
     const rate = Number(line.taxPercent) || 0;
     const gross = Number(line.lineTotal) || 0;
@@ -201,10 +222,15 @@ export function SaleTicketPage() {
   }
 
   return (
-    <div className="mx-auto max-w-md space-y-4 pf-safe-page print:max-w-none print:pb-0">
+    <div className="mx-auto max-w-2xl space-y-5 pf-safe-page print:max-w-none print:pb-0">
       {!isEmbed && (
-        <div className="flex flex-col gap-2 print:hidden sm:flex-row sm:flex-wrap">
-          <Button type="button" className="min-h-[48px] w-full shadow-md sm:min-h-11 sm:w-auto" onClick={printTicket}>
+        <div className="flex flex-col gap-2 print:hidden sm:flex-row sm:flex-wrap sm:items-center sm:justify-center">
+          <Link to="/venta" className="block w-full sm:w-auto">
+            <Button variant="primary" type="button" autoFocus className="min-h-[48px] w-full sm:min-h-11 sm:w-auto">
+              Nueva venta
+            </Button>
+          </Link>
+          <Button variant="secondary" type="button" className="min-h-[48px] w-full sm:min-h-11 sm:w-auto" onClick={printTicket}>
             Imprimir
           </Button>
           <Link to={`/ventas/${sale.id}/comprobante`} className="block w-full sm:w-auto">
@@ -215,11 +241,6 @@ export function SaleTicketPage() {
           <Link to="/ventas" className="block w-full sm:w-auto">
             <Button variant="secondary" type="button" className="min-h-[48px] w-full sm:min-h-11 sm:w-auto">
               Lista de ventas
-            </Button>
-          </Link>
-          <Link to="/venta" className="block w-full sm:w-auto">
-            <Button variant="ghost" type="button" className="min-h-[48px] w-full sm:min-h-11 sm:w-auto">
-              Nueva venta
             </Button>
           </Link>
         </div>
@@ -333,10 +354,22 @@ export function SaleTicketPage() {
             </>
           ) : sale.terms === "TARJETA" ? (
             <TotalRow label="TARJETA" value={formatMoney(sym, sale.paid)} />
-          ) : sale.amountTendered != null && sale.amountTendered > 0 ? (
+          ) : sale.terms === "DEPOSITO" ? (
+            <TotalRow label="DEPÓSITO" value={formatMoney(sym, sale.paid)} />
+          ) : sale.terms === "CHEQUE" ? (
+            <TotalRow label="CHEQUE" value={formatMoney(sym, sale.paid)} />
+          ) : (sale.amountTendered != null && sale.amountTendered > 0) || cashReceived !== null ? (
             <>
-              <TotalRow label="EFECTIVO" value={formatMoney(sym, sale.amountTendered)} />
-              <TotalRow label="CAMBIO" value={formatMoney(sym, Math.max(0, sale.amountTendered - sale.total))} />
+              <TotalRow label="EFECTIVO" value={formatMoney(sym, sale.amountTendered ?? cashReceived ?? sale.paid)} />
+              <TotalRow
+                label="CAMBIO"
+                value={formatMoney(
+                  sym,
+                  sale.amountTendered != null && sale.amountTendered > 0
+                    ? Math.max(0, sale.amountTendered - sale.total)
+                    : (cashChange ?? Math.max(0, (cashReceived ?? sale.total) - sale.total)),
+                )}
+              />
             </>
           ) : pending > 0.005 ? (
             <TotalRow label="ABONADO" value={formatMoney(sym, sale.paid)} />

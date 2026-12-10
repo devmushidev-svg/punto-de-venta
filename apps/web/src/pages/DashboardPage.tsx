@@ -151,7 +151,7 @@ export function DashboardPage() {
 
   return (
     <div className="mx-auto max-w-[78rem] pf-safe-page">
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <h1 className="truncate text-xl font-semibold tracking-tight text-pf-text sm:text-2xl first-letter:uppercase">
             {todayLabel}
@@ -173,23 +173,23 @@ export function DashboardPage() {
           <PlusCircle className="h-[18px] w-[18px] shrink-0" strokeWidth={2} aria-hidden />
           Iniciar venta
         </Link>
-      </header>
+      </div>
 
       <div className="mt-6 grid gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div className="min-w-0">
           {canReports ? (
-            <section className="flex flex-wrap items-end gap-x-10 gap-y-5 border-b border-pf-border pb-5" aria-label="Resumen del día">
-              <div className="min-w-0">
-                <p className="text-[11px] font-semibold text-pf-muted">Ventas de hoy</p>
-                <p className="mt-1 text-3xl font-semibold tabular-nums tracking-tight text-pf-text">
+            <section className="grid grid-cols-1 gap-4 sm:grid-cols-3" aria-label="Resumen del día">
+              <div className="min-w-0 rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated p-5 shadow-[var(--pf-shadow-card)]">
+                <p className="text-xs font-semibold uppercase tracking-wide text-pf-text-tertiary">Ventas de hoy</p>
+                <p className="mt-2 text-3xl font-bold tabular-nums tracking-tight text-pf-text">
                   {summary ? formatMoney(sym, summary.total) : "—"}
                 </p>
-                <p className="mt-0.5 text-xs text-pf-text-tertiary">
+                <p className="mt-1 text-xs font-medium text-pf-text-tertiary">
                   {summary ? `${summary.count} documento${summary.count !== 1 ? "s" : ""}` : "Sin datos"}
                 </p>
                 {deltaPct !== null ? (
                   <p
-                    className={`mt-1.5 inline-flex items-center gap-1 text-xs font-semibold ${
+                    className={`mt-2 inline-flex items-center gap-1 text-xs font-semibold ${
                       deltaPct >= 0 ? "text-pf-success" : "text-pf-danger"
                     }`}
                   >
@@ -201,18 +201,18 @@ export function DashboardPage() {
                     {deltaPct >= 0 ? "+" : ""}
                     {deltaPct}%
                     <span className="font-normal text-pf-text-tertiary">
-                      vs. promedio de {previousDays.length} días
+                      vs. {previousDays.length} días
                     </span>
                   </p>
                 ) : null}
               </div>
 
-              <div className="min-w-0">
-                <p className="text-[11px] font-semibold text-pf-muted">Caja</p>
-                <p className={`mt-1 text-lg font-semibold tabular-nums ${cashOpen ? "text-pf-success" : "text-pf-text-tertiary"}`}>
+              <div className="min-w-0 rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated p-5 shadow-[var(--pf-shadow-card)]">
+                <p className="text-xs font-semibold uppercase tracking-wide text-pf-text-tertiary">Caja</p>
+                <p className={`mt-2 text-2xl font-bold tabular-nums ${cashOpen ? "text-pf-success" : "text-pf-text-tertiary"}`}>
                   {!sessionLoaded ? "—" : cashOpen ? "Abierta" : "Cerrada"}
                 </p>
-                <p className="mt-0.5 text-xs text-pf-text-tertiary">
+                <p className="mt-1 text-xs font-medium text-pf-text-tertiary">
                   {cashOpen && session
                     ? `Desde ${timeFmt.format(new Date(session.openedAt))}`
                     : sessionLoaded
@@ -222,11 +222,12 @@ export function DashboardPage() {
               </div>
 
               {canSeeExpenses && expensesToday !== null ? (
-                <div className="min-w-0">
-                  <p className="text-[11px] font-semibold text-pf-muted">Gastos de hoy</p>
-                  <p className="mt-1 text-lg font-semibold tabular-nums text-pf-text-secondary">
+                <div className="min-w-0 rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated p-5 shadow-[var(--pf-shadow-card)]">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-pf-text-tertiary">Gastos de hoy</p>
+                  <p className="mt-2 text-2xl font-bold tabular-nums text-pf-text">
                     {formatMoney(sym, expensesToday)}
                   </p>
+                  <p className="mt-1 text-xs font-medium text-pf-text-tertiary">Registrados hoy</p>
                 </div>
               ) : null}
             </section>
@@ -287,11 +288,11 @@ export function DashboardPage() {
                 </Link>
               </div>
             ) : (
-              <div className="overflow-hidden rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated">
+              <div className="overflow-x-auto rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated">
                 <table className="w-full text-sm">
                   <caption className="sr-only">Últimas ventas registradas</caption>
                   <thead>
-                    <tr className="border-b border-pf-border text-left text-[11px] font-semibold text-pf-muted">
+                    <tr className="pf-table-thead text-left">
                       <th scope="col" className="px-4 py-2.5 font-semibold">Documento</th>
                       <th scope="col" className="px-4 py-2.5 font-semibold">Cliente</th>
                       <th scope="col" className="px-4 py-2.5 text-right font-semibold">Total</th>
@@ -301,7 +302,7 @@ export function DashboardPage() {
                   <tbody>
                     {recent.map((sale) => (
                       <tr key={sale.id} className="border-b border-pf-border last:border-0 hover:bg-pf-surface">
-                        <td className="p-0">
+                        <td className="whitespace-nowrap p-0">
                           <Link
                             to={`/ventas/${sale.id}/ticket`}
                             className="block px-4 py-3 font-medium text-pf-text hover:text-pf-primary-hover hover:underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)]"
@@ -309,8 +310,10 @@ export function DashboardPage() {
                             {sale.invoiceNumber ?? "Sin número"}
                           </Link>
                         </td>
-                        <td className="max-w-0 truncate px-4 py-2.5 text-pf-text-tertiary">
-                          {sale.customer?.name ?? "Consumidor final"}
+                        <td className="px-4 py-2.5 text-pf-text-secondary">
+                          <span className="block max-w-[160px] truncate sm:max-w-[280px]">
+                            {sale.customer?.name ?? "Consumidor final"}
+                          </span>
                         </td>
                         <td className="whitespace-nowrap px-4 py-2.5 text-right font-semibold tabular-nums text-pf-text">
                           {formatMoney(sym, sale.total)}

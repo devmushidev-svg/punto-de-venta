@@ -222,6 +222,14 @@ export function NewProductModal({ open, onClose, existingProductId = null, onSav
     return () => clearTimeout(t);
   }, [runKitPickSearch]);
 
+  useEffect(() => {
+    if (!open || loadingProduct || formTab !== "product") return;
+    const t = window.setTimeout(() => {
+      document.getElementById("np-f-sku")?.focus();
+    }, 35);
+    return () => window.clearTimeout(t);
+  }, [open, loadingProduct, formTab]);
+
   function clearForm() {
     setErr("");
     if (!existingProductId) {

@@ -415,19 +415,37 @@ export function SettingsPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-5 pf-safe-page">
-      <header className="flex flex-wrap items-end justify-between gap-x-5 gap-y-2">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-pf-text">Configuración</h1>
-          <p className="mt-1 text-sm text-pf-text-secondary">Ajustes de la empresa y de este navegador.</p>
+          <h1 className="text-2xl font-bold tracking-tight text-pf-text">Configuración</h1>
+          <p className="mt-1 text-sm text-pf-text-tertiary">Ajustes generales de la empresa, facturación y apariencia de este navegador.</p>
         </div>
-        <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm font-medium text-pf-primary-hover">
-          <Link to="/empresa" className="underline-offset-4 hover:underline">Datos de empresa</Link>
-          <Link to="/usuarios" className="underline-offset-4 hover:underline">Usuarios y permisos</Link>
-          <Link to="/ayuda" className="underline-offset-4 hover:underline">Ayuda</Link>
+        <div className="flex flex-wrap gap-2">
+          <Link
+            to="/empresa"
+            className="inline-flex min-h-9 items-center rounded-xl border border-pf-border bg-pf-surface-elevated px-3 text-xs font-semibold text-pf-text-secondary transition hover:border-pf-border-strong hover:text-pf-text"
+          >
+            Datos de empresa
+          </Link>
+          <Link
+            to="/usuarios"
+            className="inline-flex min-h-9 items-center rounded-xl border border-pf-border bg-pf-surface-elevated px-3 text-xs font-semibold text-pf-text-secondary transition hover:border-pf-border-strong hover:text-pf-text"
+          >
+            Usuarios y permisos
+          </Link>
+          <Link
+            to="/ayuda"
+            className="inline-flex min-h-9 items-center rounded-xl border border-pf-border bg-pf-surface-elevated px-3 text-xs font-semibold text-pf-text-secondary transition hover:border-pf-border-strong hover:text-pf-text"
+          >
+            Ayuda
+          </Link>
         </div>
-      </header>
+      </div>
 
-      <nav className="grid grid-cols-2 gap-1 border-b border-pf-border pb-2 sm:flex sm:flex-wrap" aria-label="Secciones de configuración">
+      <nav
+        className="inline-flex flex-wrap gap-1 rounded-2xl border border-pf-border bg-pf-surface-elevated p-1.5 shadow-[var(--pf-shadow-warm-sm)]"
+        aria-label="Secciones de configuración"
+      >
         {SETTINGS_SECTIONS.map(({ id, label }) => (
           <button
             key={id}
@@ -439,8 +457,10 @@ export function SettingsPage() {
               setOk("");
               setParams({ seccion: id });
             }}
-            className={`min-h-11 touch-manipulation rounded-lg px-3 text-sm font-semibold ${
-              tab === id ? "pf-settings-tab-active" : "pf-settings-tab-idle"
+            className={`min-h-9 touch-manipulation rounded-xl px-4 text-sm font-semibold transition-all ${
+              tab === id
+                ? "bg-pf-primary text-[color:var(--pf-primary-foreground)] shadow-sm"
+                : "text-pf-text-secondary hover:bg-pf-surface hover:text-pf-text"
             }`}
           >
             {label}
@@ -556,6 +576,7 @@ export function SettingsPage() {
                             setPosBehavior({
                               ...posBehavior,
                               allowedSaleTerms: next.length > 0 ? next : [option.value],
+                              allowedSaleTermsV2: true,
                             });
                           }}
                           disabled={option.value === "CONTADO"}

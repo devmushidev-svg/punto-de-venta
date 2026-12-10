@@ -1,14 +1,14 @@
 import { Columns3, Eye, FileText, FilterX, History, Inbox, Pencil, Plus, Printer, RefreshCw, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { useSaleDocumentToolbarSetter } from "../layouts/SaleDocumentToolbarContext";
 import { Button, Card, EmptyState, Input, Modal, PaginationBar, Select, Textarea } from "../components/ui";
-import { ToolbarButton, ToolbarSeparator } from "../components/DocumentToolbar";
 import { formatDateOnly, formatMoney, formatTimeOnly } from "../lib/format";
 import { hasPermission, PERMISSION_KEYS } from "../lib/permissions";
-import { isCreditSaleTerm } from "../lib/saleTerms";
+import { isCreditSaleTerm, isNonCashImmediateSaleTerm, saleTermsLabel } from "../lib/saleTerms";
+import { printSaleComprobanteInHiddenFrame, printSaleTicketInHiddenFrame } from "../lib/ticketPrint";
 import type { Customer, PaginatedResponse, Sale } from "../types";
 
 /** Fila de la bitacora de ventas eliminadas (GET /api/sales/eliminadas). */
@@ -84,7 +84,19 @@ export function SalesPage() {
 
   const [colVis, setColVis] = useState<Record<SalesColKey, boolean>>(SALES_LIST_COL_DEFAULT);
   const [colsOpen, setColsOpen] = useState(false);
+  const [printToast, setPrintToast] = useState("");
   const hasFilters = Boolean(dateFrom || dateTo || debouncedQ.trim() || customerId || termsFilter || sellerFilter);
+
+  const triggerDirectPrint = useCallback((saleId: string, kind: "ticket" | "comprobante") => {
+    if (kind === "ticket") {
+      printSaleTicketInHiddenFrame(saleId);
+      setPrintToast("Enviando ticket a impresión…");
+    } else {
+      printSaleComprobanteInHiddenFrame(saleId);
+      setPrintToast("Enviando factura tamaño carta a impresión…");
+    }
+    window.setTimeout(() => setPrintToast(""), 3200);
+  }, []);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQ(searchQ), 400);
@@ -172,111 +184,93 @@ export function SalesPage() {
     navigate(canEditSales ? `/ventas/${saleId}/editar` : `/ventas/${saleId}/ticket`);
   }
 
-  /**
-   * Acciones sobre la venta seleccionada. "Nueva venta" no vive aqui: es la
-   * accion global de la barra lateral. Los filtros de fecha bajaron al panel
-   * de filtros, junto al resto.
-   */
-  const ribbonBar = useMemo(
-    () => (
-      <>
-        <ToolbarButton
-          tone="primary"
-          icon={Eye}
-          label="Ver"
-          title="Ver el ticket de la venta seleccionada"
-          onClick={() => selectedSaleId && navigate(`/ventas/${selectedSaleId}/ticket`)}
-          disabled={!selectedSaleId}
-        />
-        <ToolbarButton
-          icon={Pencil}
-          label="Editar"
-          title="Editar la venta seleccionada"
-          onClick={() => selectedSaleId && navigate(`/ventas/${selectedSaleId}/editar`)}
-          disabled={!canEditSales || !selectedSaleId}
-        />
-        <ToolbarButton
-          icon={Printer}
-          label="Imprimir"
-          title="Imprimir el ticket de la venta seleccionada"
-          onClick={() => selectedSaleId && navigate(`/ventas/${selectedSaleId}/ticket?print=1`)}
-          disabled={!selectedSaleId}
-        />
-        <ToolbarButton
-          icon={FileText}
-          label="Comprobante"
-          title="Ver el comprobante tamaño carta"
-          onClick={() => selectedSaleId && navigate(`/ventas/${selectedSaleId}/comprobante`)}
-          disabled={!selectedSaleId}
-        />
-        <ToolbarSeparator />
-        <ToolbarButton
-          icon={RefreshCw}
-          label="Actualizar"
-          shortcut="F5"
-          title="Recargar la lista"
-          onClick={load}
-        />
-        <ToolbarButton
-          tone="danger"
-          icon={Trash2}
-          label="Eliminar"
-          title={
-            canDeleteSales
-              ? "Eliminar la venta seleccionada indicando el motivo"
-              : "Requiere el permiso sales.delete"
-          }
-          onClick={() => {
-            if (!selectedSaleId || !canDeleteSales) return;
-            setDeleteReason("");
-            setDeleteErr("");
-            setDeleteOpen(true);
-          }}
-          disabled={!canDeleteSales || !selectedSaleId}
-        />
-        {canEditSales ? (
-          <ToolbarButton
-            icon={History}
-            label="Eliminadas"
-            title="Ver las ventas eliminadas, con su motivo y quién las eliminó"
-            onClick={() => {
-              setAuditOpen(true);
-              setAudit(null);
-              apiFetch<DeletedSale[]>("/api/sales/eliminadas", { token: token! })
-                .then(setAudit)
-                .catch(() => setAudit([]));
-            }}
-          />
-        ) : null}
-      </>
-    ),
-    [canEditSales, canDeleteSales, load, navigate, selectedSaleId, token]
-  );
-
   useLayoutEffect(() => {
-    setSaleToolbar?.(ribbonBar);
+    setSaleToolbar?.(null);
     return () => setSaleToolbar?.(null);
-  }, [ribbonBar, setSaleToolbar]);
+  }, [setSaleToolbar]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.key === "F5") {
         e.preventDefault();
         void load();
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey || !selectedSaleId) return;
+      const t = e.target as HTMLElement | null;
+      if (t && t.closest("input, textarea, select, [contenteditable=true]")) return;
+      if (e.key === "v" || e.key === "V") {
+        e.preventDefault();
+        navigate(`/ventas/${selectedSaleId}/ticket`);
+      } else if (e.key === "p" || e.key === "P") {
+        e.preventDefault();
+        triggerDirectPrint(selectedSaleId, "ticket");
+      } else if ((e.key === "e" || e.key === "E") && canEditSales) {
+        e.preventDefault();
+        navigate(`/ventas/${selectedSaleId}/editar`);
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [load]);
+  }, [canEditSales, load, navigate, selectedSaleId, triggerDirectPrint]);
 
   return (
-    <div className="flex min-h-0 flex-col gap-3 pf-safe-page">
-      <Card className="space-y-3 p-3">
+    <div className="flex min-h-0 flex-col gap-4 pf-safe-page">
+      {printToast ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed left-1/2 top-4 z-[100] flex -translate-x-1/2 items-center gap-2 rounded-xl border border-pf-info-soft bg-pf-info-soft px-4 py-2.5 text-sm font-semibold text-pf-info shadow-[var(--pf-shadow-warm-md)]"
+        >
+          <Printer className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+          {printToast}
+        </div>
+      ) : null}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-pf-text">Ventas</h1>
+          <p className="mt-1 text-sm text-pf-text-tertiary">
+            {total} {total === 1 ? "documento registrado" : "documentos registrados"} · Seleccione una fila o use ↑ ↓ y Enter
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" variant="secondary" className="min-h-10 shrink-0" onClick={() => void load()} title="Recargar (F5)">
+            <RefreshCw className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+            Actualizar
+            <kbd className="hidden rounded border border-pf-border bg-pf-surface px-1.5 py-0.5 text-[10px] font-semibold text-pf-text-tertiary sm:inline">
+              F5
+            </kbd>
+          </Button>
+          {canEditSales ? (
+            <Button
+              type="button"
+              variant="secondary"
+              className="min-h-10 shrink-0"
+              onClick={() => {
+                setAuditOpen(true);
+                setAudit(null);
+                apiFetch<DeletedSale[]>("/api/sales/eliminadas", { token: token! })
+                  .then(setAudit)
+                  .catch(() => setAudit([]));
+              }}
+            >
+              <History className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+              Eliminadas
+            </Button>
+          ) : null}
+          <Button type="button" className="min-h-10 shrink-0" onClick={() => navigate("/venta")}>
+            <Plus className="h-4 w-4 shrink-0" strokeWidth={2.2} aria-hidden />
+            Nueva venta
+          </Button>
+        </div>
+      </div>
+
+      <Card className="space-y-3 rounded-2xl p-3 sm:p-4">
         <div className="flex flex-wrap items-end gap-2">
           <div className="min-w-[180px] flex-1">
             <label
               htmlFor="sales-search"
-              className="mb-1 block text-[11px] font-semibold text-pf-muted"
+              className="mb-1 block text-xs font-semibold text-pf-text-secondary"
             >
               Buscar
             </label>
@@ -285,11 +279,47 @@ export function SalesPage() {
               ref={searchRef}
               value={searchQ}
               onChange={(e) => setSearchQ(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || list.length === 0) return;
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  const curIdx = list.findIndex((s) => s.id === selectedSaleId);
+                  const nextIdx = curIdx < 0 ? 0 : Math.min(curIdx + 1, list.length - 1);
+                  const nextId = list[nextIdx]?.id;
+                  if (nextId) {
+                    setSelectedSaleId(nextId);
+                    const row = document.querySelector<HTMLElement>(`[data-sale-row-id="${nextId}"]`);
+                    row?.scrollIntoView({ block: "nearest" });
+                  }
+                  return;
+                }
+                if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  const curIdx = list.findIndex((s) => s.id === selectedSaleId);
+                  const prevIdx = curIdx <= 0 ? 0 : curIdx - 1;
+                  const prevId = list[prevIdx]?.id;
+                  if (prevId) {
+                    setSelectedSaleId(prevId);
+                    const row = document.querySelector<HTMLElement>(`[data-sale-row-id="${prevId}"]`);
+                    row?.scrollIntoView({ block: "nearest" });
+                  }
+                  return;
+                }
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  const targetId = selectedSaleId && list.some((s) => s.id === selectedSaleId)
+                    ? selectedSaleId
+                    : list[0]?.id;
+                  if (targetId) openSale(targetId);
+                }
+              }}
               placeholder="Cliente, RTN o N° de factura…"
+              title="Escriba para buscar; use ↓ ↑ y Enter para abrir"
               autoComplete="off"
+              autoFocus
             />
           </div>
-          <label className="min-w-[150px] shrink-0 text-[11px] font-semibold text-pf-muted">
+          <label className="block min-w-[150px] shrink-0 text-xs font-semibold text-pf-text-secondary">
             Cliente
             <Select className="mt-1 min-h-10" value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
               <option value="">Todos</option>
@@ -300,7 +330,7 @@ export function SalesPage() {
               ))}
             </Select>
           </label>
-          <label className="min-w-[140px] shrink-0 text-[11px] font-semibold text-pf-muted">
+          <label className="block min-w-[140px] shrink-0 text-xs font-semibold text-pf-text-secondary">
             Vendedor
             <Select className="mt-1 min-h-10" value={sellerFilter} onChange={(e) => setSellerFilter(e.target.value)}>
               <option value="">Todos</option>
@@ -312,7 +342,7 @@ export function SalesPage() {
               <option value="__none__">Sin vendedor</option>
             </Select>
           </label>
-          <label className="min-w-[130px] shrink-0 text-[11px] font-semibold text-pf-muted">
+          <label className="block min-w-[130px] shrink-0 text-xs font-semibold text-pf-text-secondary">
             Términos
             <Select className="mt-1 min-h-10" value={termsFilter} onChange={(e) => setTermsFilter(e.target.value)}>
               <option value="">Todos</option>
@@ -322,6 +352,8 @@ export function SalesPage() {
               <option value="TARJETA">Solo tarjeta</option>
               <option value="TRANSFERENCIA">Solo transferencia</option>
               <option value="EFECTIVO">Solo efectivo</option>
+              <option value="DEPOSITO">Solo depósito</option>
+              <option value="CHEQUE">Solo cheque</option>
               <option value="CREDITO">Crédito</option>
               <option value="15 DIAS">15 días</option>
               <option value="30 DIAS">30 días</option>
@@ -329,21 +361,21 @@ export function SalesPage() {
               <option value="60 DIAS">60 días</option>
             </Select>
           </label>
-          <label className="shrink-0 text-[11px] font-semibold text-pf-muted">
+          <label className="flex flex-col shrink-0 text-xs font-semibold text-pf-text-secondary">
             Desde
             <Input
               type="date"
-              className="mt-1 min-h-10 w-[140px] cursor-pointer"
+              className="mt-1 min-h-10 w-[144px] cursor-pointer"
               value={dateFrom}
               onChange={(e) => setDateFrom(e.target.value)}
               onClick={(e) => (e.target as HTMLInputElement).showPicker?.()}
             />
           </label>
-          <label className="shrink-0 text-[11px] font-semibold text-pf-muted">
+          <label className="flex flex-col shrink-0 text-xs font-semibold text-pf-text-secondary">
             Hasta
             <Input
               type="date"
-              className="mt-1 min-h-10 w-[140px] cursor-pointer"
+              className="mt-1 min-h-10 w-[144px] cursor-pointer"
               value={dateTo}
               onChange={(e) => setDateTo(e.target.value)}
               onClick={(e) => (e.target as HTMLInputElement).showPicker?.()}
@@ -399,7 +431,89 @@ export function SalesPage() {
         ) : null}
       </Card>
 
-      <Card className="pf-table-shell min-h-0 flex-1 overflow-hidden p-0">
+      <Card className="pf-table-shell min-h-0 flex-1 overflow-hidden rounded-2xl p-0">
+        {list.length > 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-pf-border bg-pf-surface/50 px-4 py-2.5">
+            <div className="min-w-0 text-xs text-pf-text-secondary">
+              {selectedSale ? (
+                <span>
+                  Seleccionada:{" "}
+                  <strong className="font-mono text-pf-text">
+                    {selectedSale.invoiceNumber ?? selectedSale.id.slice(0, 8)}
+                  </strong>{" "}
+                  · {selectedSale.customer?.name ?? "Consumidor final"} ({formatMoney(sym, selectedSale.total)})
+                </span>
+              ) : (
+                <span className="text-pf-muted">Haga clic en una venta para ver, editar o imprimir su comprobante.</span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                type="button"
+                variant="secondary"
+                className="min-h-8 px-2.5 text-xs"
+                disabled={!selectedSaleId}
+                onClick={() => selectedSaleId && navigate(`/ventas/${selectedSaleId}/ticket`)}
+                title="Ver ticket (V)"
+              >
+                <Eye className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
+                Ver
+              </Button>
+              {canEditSales ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="min-h-8 px-2.5 text-xs"
+                  disabled={!selectedSaleId}
+                  onClick={() => selectedSaleId && navigate(`/ventas/${selectedSaleId}/editar`)}
+                  title="Editar venta (E)"
+                >
+                  <Pencil className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
+                  Editar
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                variant="secondary"
+                className="min-h-8 px-2.5 text-xs"
+                disabled={!selectedSaleId}
+                onClick={() => selectedSaleId && triggerDirectPrint(selectedSaleId, "ticket")}
+                title="Imprimir ticket directo sin salir de Ventas (P)"
+              >
+                <Printer className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
+                Imprimir
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                className="min-h-8 px-2.5 text-xs"
+                disabled={!selectedSaleId}
+                onClick={() => selectedSaleId && navigate(`/ventas/${selectedSaleId}/comprobante`)}
+                title="Ver o descargar PDF tamaño carta"
+              >
+                <FileText className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
+                Comprobante
+              </Button>
+              {canDeleteSales ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="min-h-8 px-2.5 text-xs !text-pf-danger hover:bg-pf-danger-soft"
+                  disabled={!selectedSaleId}
+                  onClick={() => {
+                    if (!selectedSaleId) return;
+                    setDeleteReason("");
+                    setDeleteErr("");
+                    setDeleteOpen(true);
+                  }}
+                >
+                  <Trash2 className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
+                  Eliminar
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
         {loading ? (
           <p className="p-4 text-center font-medium text-pf-muted">Cargando…</p>
         ) : list.length === 0 ? (
@@ -523,6 +637,9 @@ export function SalesPage() {
                   {colVis.time ? <th className="p-2">Hora</th> : null}
                   {colVis.status ? <th className="p-2">Estado</th> : null}
                   {colVis.seller ? <th className="p-2">Vendedor</th> : null}
+                  <th className="w-[104px] p-2 text-right">
+                    <span className="sr-only">Acciones</span>
+                  </th>
                 </tr>
               </thead>
               <tbody className="pf-table-body">
@@ -532,10 +649,11 @@ export function SalesPage() {
                   return (
                     <tr
                       key={s.id}
+                      data-sale-row-id={s.id}
                       aria-selected={selected}
-                      className={`pf-table-row cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] ${
+                      className={`pf-table-row cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[color:var(--pf-primary)] ${
                         selected
-                          ? "bg-pf-primary-soft shadow-[inset_2px_0_0_0_var(--pf-primary-mid)]"
+                          ? "bg-pf-primary-soft shadow-[inset_4px_0_0_0_var(--pf-primary)] ring-1 ring-inset ring-pf-primary/60"
                           : "hover:bg-pf-surface"
                       }`}
                       onClick={() => setSelectedSaleId(s.id)}
@@ -544,7 +662,36 @@ export function SalesPage() {
                       }}
                       tabIndex={0}
                       onKeyDown={(e) => {
+                        const idx = list.findIndex((item) => item.id === s.id);
+                        if (e.key === "ArrowDown") {
+                          e.preventDefault();
+                          const next = list[Math.min(idx + 1, list.length - 1)];
+                          if (next) {
+                            setSelectedSaleId(next.id);
+                            document.querySelector<HTMLElement>(`[data-sale-row-id="${next.id}"]`)?.focus();
+                          }
+                          return;
+                        }
+                        if (e.key === "ArrowUp") {
+                          e.preventDefault();
+                          if (idx <= 0) {
+                            searchRef.current?.focus();
+                            return;
+                          }
+                          const prev = list[idx - 1];
+                          if (prev) {
+                            setSelectedSaleId(prev.id);
+                            document.querySelector<HTMLElement>(`[data-sale-row-id="${prev.id}"]`)?.focus();
+                          }
+                          return;
+                        }
+                        if (e.key === "Escape") {
+                          e.preventDefault();
+                          searchRef.current?.focus();
+                          return;
+                        }
                         if (e.key === "Enter") {
+                          e.preventDefault();
                           openSale(s.id);
                         }
                       }}
@@ -554,7 +701,21 @@ export function SalesPage() {
                       {colVis.customer ? (
                         <td className="p-2 truncate max-w-[180px]">{s.customer?.name ?? "—"}</td>
                       ) : null}
-                      {colVis.terms ? <td className="p-2">{s.terms}</td> : null}
+                      {colVis.terms ? (
+                        <td className="p-2 whitespace-nowrap">
+                          <span
+                            className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                              isCreditSaleTerm(s.terms)
+                                ? "bg-pf-warning-soft text-pf-warning"
+                                : isNonCashImmediateSaleTerm(s.terms)
+                                  ? "bg-pf-info-soft text-pf-info"
+                                  : "bg-pf-surface text-pf-text-secondary"
+                            }`}
+                          >
+                            {saleTermsLabel(s.terms)}
+                          </span>
+                        </td>
+                      ) : null}
                       {colVis.total ? (
                         <td className="p-2 text-right font-medium whitespace-nowrap tabular-nums">{formatMoney(sym, s.total)}</td>
                       ) : null}
@@ -566,21 +727,60 @@ export function SalesPage() {
                       ) : null}
                       {colVis.time ? <td className="p-2 whitespace-nowrap">{formatTimeOnly(s.saleDate)}</td> : null}
                       {colVis.status ? (
-                        <td className="p-2">
+                        <td className="p-2 whitespace-nowrap">
                           <span
-                            className={
+                            className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                               saleStatus(s) === "PAGADA"
-                                ? "text-pf-success font-medium"
+                                ? "bg-pf-success-soft text-pf-success"
                                 : saleStatus(s) === "CRÉDITO"
-                                  ? "text-pf-warning font-medium"
-                                  : "text-pf-text-soft"
-                            }
+                                  ? "bg-pf-warning-soft text-pf-warning"
+                                  : "bg-pf-surface text-pf-text-soft"
+                            }`}
                           >
                             {saleStatus(s)}
                           </span>
                         </td>
                       ) : null}
                       {colVis.seller ? <td className="p-2 truncate max-w-[120px]">{s.user?.displayName ?? "—"}</td> : null}
+                      <td className="whitespace-nowrap p-2 text-right" onClick={(e) => e.stopPropagation()}>
+                        <div className="inline-flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedSaleId(s.id);
+                              triggerDirectPrint(s.id, "ticket");
+                            }}
+                            title="Imprimir ticket directo"
+                            aria-label={`Imprimir ticket ${s.invoiceNumber ?? ""}`}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-pf-text-secondary transition hover:bg-pf-primary-soft hover:text-pf-primary-hover"
+                          >
+                            <Printer className="h-4 w-4" strokeWidth={2} aria-hidden />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedSaleId(s.id);
+                              triggerDirectPrint(s.id, "comprobante");
+                            }}
+                            title="Imprimir factura carta directo"
+                            aria-label={`Imprimir carta ${s.invoiceNumber ?? ""}`}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-pf-text-secondary transition hover:bg-pf-primary-soft hover:text-pf-primary-hover"
+                          >
+                            <FileText className="h-4 w-4" strokeWidth={2} aria-hidden />
+                          </button>
+                          {canEditSales ? (
+                            <button
+                              type="button"
+                              onClick={() => navigate(`/ventas/${s.id}/editar`)}
+                              title="Editar venta"
+                              aria-label={`Editar ${s.invoiceNumber ?? ""}`}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-pf-text-secondary transition hover:bg-pf-primary-soft hover:text-pf-primary-hover"
+                            >
+                              <Pencil className="h-4 w-4" strokeWidth={2} aria-hidden />
+                            </button>
+                          ) : null}
+                        </div>
+                      </td>
                     </tr>
                   );
                 })}

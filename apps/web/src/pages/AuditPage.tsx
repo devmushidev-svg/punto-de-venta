@@ -81,12 +81,12 @@ export function AuditPage() {
 
   return (
     <div className="space-y-4 pf-safe-page">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight text-pf-text">Bitácora</h1>
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight text-pf-text">Bitácora</h1>
         <p className="mt-1 text-sm text-pf-text-secondary">
           Quién hizo qué y cuándo: ventas, cambios a facturas, productos, caja, compras, gastos y usuarios.
         </p>
-      </header>
+      </div>
 
       <Card className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">
         <Field label="Desde">

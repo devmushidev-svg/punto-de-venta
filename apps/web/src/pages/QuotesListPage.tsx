@@ -1,13 +1,14 @@
-import { ArrowRightLeft, FilePlus, LayoutGrid, PackageSearch, Pencil, Search } from "lucide-react";
+import { ArrowRightLeft, CheckCircle2, FilePlus, LayoutGrid, PackageSearch, Pencil, Printer, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { VentasSectionNav } from "../layouts/SalesHubLayout";
 import { ApiError, apiFetch } from "../api/client";
 import { SaleCashOpening } from "../components/CashOpeningForm";
 import { useAuth } from "../auth/AuthContext";
 import { Button, Card, Field, Input, Modal, Select } from "../components/ui";
 import { formatDate, formatMoney } from "../lib/format";
-import { isCreditSaleTerm, SALE_TERMS_OPTIONS } from "../lib/saleTerms";
+import { isCreditSaleTerm, isNonCashImmediateSaleTerm, SALE_TERMS_OPTIONS } from "../lib/saleTerms";
+import { printSaleTicketInHiddenFrame } from "../lib/ticketPrint";
 import type { Customer, Product } from "../types";
 
 type QuoteLine = {
@@ -64,7 +65,6 @@ function statusLabel(status: string): { text: string; tone: "done" | "open" | "n
 
 export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
   const { token, organization } = useAuth();
-  const navigate = useNavigate();
   const sym = organization?.currencySymbol ?? "L";
   const isPreventas = variant === "preventas";
   const noun = isPreventas ? "PreVenta" : "cotización";
@@ -75,11 +75,13 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
   const [convertId, setConvertId] = useState<string | null>(null);
   const [convTerms, setConvTerms] = useState("CONTADO");
   const [convPaid, setConvPaid] = useState("");
+  const [convReceived, setConvReceived] = useState("");
   const [convCustomerId, setConvCustomerId] = useState("");
   const [cashState, setCashState] = useState<"loading" | "closed" | "open" | "error">("loading");
   const [cashError, setCashError] = useState("");
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [err, setErr] = useState("");
+  const [toast, setToast] = useState("");
   const [q, setQ] = useState("");
 
   const newPath = isPreventas ? "/ventas/preventas/nueva" : "/cotizaciones/nueva";
@@ -124,12 +126,13 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
     setConvertId(id);
     setConvTerms("CONTADO");
     setConvPaid("");
+    setConvReceived(row ? row.total.toFixed(2) : "");
     setConvCustomerId(row?.customer?.id ?? "");
     setErr("");
     void verifyCash();
   }
 
-  async function confirmConvert() {
+  async function confirmConvert(autoPrint: boolean) {
     if (!token || !convertId || cashState !== "open") return;
     setErr("");
     const quoteRow = list.find((x) => x.id === convertId);
@@ -137,6 +140,14 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
     if (isCreditSaleTerm(convTerms) && !resolvedCust) {
       setErr("Las ventas a crédito requieren un cliente. Asígnelo aquí antes de convertir.");
       return;
+    }
+    const isCashPayment = !isCreditSaleTerm(convTerms) && !isNonCashImmediateSaleTerm(convTerms);
+    if (isCashPayment && quoteRow && convReceived.trim() !== "") {
+      const rec = Number(convReceived);
+      if (!Number.isFinite(rec) || rec < quoteRow.total - 0.005) {
+        setErr(`El monto recibido es menor al total (${formatMoney(sym, quoteRow.total)}).`);
+        return;
+      }
     }
     setConverting(convertId);
     try {
@@ -151,7 +162,14 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
         token,
       });
       setConvertId(null);
-      navigate(`/ventas/${sale.id}/ticket`);
+      if (autoPrint) {
+        printSaleTicketInHiddenFrame(sale.id);
+        setToast("Venta registrada. Enviando ticket a impresión…");
+      } else {
+        setToast("Venta registrada correctamente.");
+      }
+      window.setTimeout(() => setToast(""), 3500);
+      await load();
     } catch (e) {
       setErr(e instanceof Error ? e.message : "No se pudo convertir");
       if (e instanceof ApiError && e.code === "CASH_SESSION_REQUIRED") void verifyCash();
@@ -179,20 +197,26 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
   const convertRow = convertId ? list.find((x) => x.id === convertId) ?? null : null;
 
   return (
-    <div className="mx-auto max-w-[72rem] space-y-4 pf-safe-page">
+    <div className="mx-auto max-w-[76rem] space-y-5 pf-safe-page">
+      {toast ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed left-1/2 top-4 z-[100] flex -translate-x-1/2 items-center gap-2 rounded-xl border border-pf-success-soft bg-pf-success-soft px-4 py-2.5 text-sm font-semibold text-pf-success shadow-[var(--pf-shadow-warm-md)]"
+        >
+          <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+          {toast}
+        </div>
+      ) : null}
       {variant === "full" ? <VentasSectionNav /> : null}
 
-      {/* Lo pendiente es lo unico accionable: cuantas esperan y cuanto valen. */}
-      <section className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3 border-b border-pf-border pb-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-[11px] font-semibold text-pf-muted">Pendientes de convertir</p>
-          <p className="mt-1 text-3xl font-semibold tabular-nums tracking-tight text-pf-text">
-            {formatMoney(sym, pendingValue)}
-          </p>
-          <p className="mt-0.5 text-xs text-pf-text-tertiary">
-            {pending.length === 0
-              ? `Ninguna ${noun} esperando`
-              : `${pending.length} ${pending.length === 1 ? noun : isPreventas ? "PreVentas" : "cotizaciones"} sin cobrar`}
+          <h1 className="text-2xl font-bold tracking-tight text-pf-text">
+            {isPreventas ? "PreVentas" : "Cotizaciones"}
+          </h1>
+          <p className="mt-1 text-sm text-pf-text-tertiary">
+            Presupuestos guardados sin descontar inventario, listos para editar o convertir en venta.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -213,18 +237,44 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
             </Button>
           </Link>
         </div>
+      </div>
+
+      {/* Lo pendiente es lo unico accionable: cuantas esperan y cuanto valen. */}
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <Card className="rounded-2xl p-5">
+          <p className="text-xs font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">
+            Pendientes de convertir
+          </p>
+          <p className="mt-2 text-3xl font-bold tabular-nums tracking-tight text-pf-text">
+            {formatMoney(sym, pendingValue)}
+          </p>
+          <p className="mt-1 text-xs text-pf-muted">
+            {pending.length === 0
+              ? `Ninguna ${noun} esperando`
+              : `${pending.length} ${pending.length === 1 ? noun : isPreventas ? "PreVentas" : "cotizaciones"} sin cobrar`}
+          </p>
+        </Card>
+        <Card className="rounded-2xl p-5">
+          <p className="text-xs font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">
+            Total en historial
+          </p>
+          <p className="mt-2 text-3xl font-bold tabular-nums tracking-tight text-pf-text">{list.length}</p>
+          <p className="mt-1 text-xs text-pf-muted">
+            {list.length - pending.length} {list.length - pending.length === 1 ? "convertida o cerrada" : "convertidas o cerradas"}
+          </p>
+        </Card>
       </section>
 
       {err && convertId == null ? (
-        <p className="rounded-[var(--radius-pf)] border border-pf-danger-soft bg-pf-danger-soft px-3 py-2 text-sm font-medium text-pf-danger">
+        <p className="rounded-xl border border-pf-danger-soft bg-pf-danger-soft px-3 py-2 text-sm font-medium text-pf-danger">
           {err}
         </p>
       ) : null}
 
-      <Card className="p-3">
+      <Card className="rounded-2xl p-3 sm:p-4">
         <div className="relative">
           <Search
-            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-pf-muted"
+            className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-pf-muted"
             strokeWidth={2}
             aria-hidden
           />
@@ -233,12 +283,13 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
             onChange={(e) => setQ(e.target.value)}
             placeholder="Buscar por cliente, número, producto o referencia…"
             aria-label={`Buscar ${noun}`}
-            className="!pl-9"
+            className="!pl-10"
+            autoFocus
           />
         </div>
       </Card>
 
-      <Card className="overflow-hidden p-0">
+      <Card className="overflow-hidden rounded-2xl p-0">
         {loading ? (
           <p className="p-8 text-center text-sm text-pf-muted">Cargando…</p>
         ) : filtered.length === 0 ? (
@@ -285,13 +336,15 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
                       <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-pf-text-tertiary">
                         {row.quoteNumber ?? row.id.slice(0, 8)}
                       </td>
-                      <td className="max-w-0 px-4 py-3">
-                        <span className="block truncate font-medium text-pf-text">
+                      <td className="min-w-[170px] max-w-[240px] px-4 py-3">
+                        <span className="block truncate font-medium text-pf-text" title={row.customer?.name ?? "Sin cliente"}>
                           {row.customer?.name ?? "Sin cliente"}
                         </span>
                         {ref ? <span className="block truncate text-xs text-pf-text-tertiary">{ref}</span> : null}
                       </td>
-                      <td className="max-w-0 truncate px-4 py-3 text-pf-text-tertiary">{contentSummary(row.lines)}</td>
+                      <td className="min-w-[200px] max-w-[300px] truncate px-4 py-3 text-pf-text-tertiary" title={contentSummary(row.lines)}>
+                        {contentSummary(row.lines)}
+                      </td>
                       <td className="whitespace-nowrap px-4 py-3">
                         <span className="block text-pf-text-secondary">{ageLabel(row.createdAt)}</span>
                         <span className="block text-xs text-pf-muted">{formatDate(row.createdAt)}</span>
@@ -381,6 +434,33 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
             </Select>
           </Field>
 
+          {!isCreditSaleTerm(convTerms) && !isNonCashImmediateSaleTerm(convTerms) && convertRow ? (
+            <div className="space-y-2">
+              <Field label={`¿Con cuánto paga? (${sym})`}>
+                <Input
+                  type="number"
+                  step="any"
+                  min={0}
+                  value={convReceived}
+                  onChange={(e) => setConvReceived(e.target.value)}
+                  className="text-right text-lg font-bold tabular-nums"
+                />
+              </Field>
+              {(() => {
+                const rec = Number(convReceived) || 0;
+                const change = Math.max(0, rec - convertRow.total);
+                return (
+                  <div className="flex items-center justify-between rounded-xl bg-pf-surface px-3.5 py-2 text-sm">
+                    <span className="text-pf-text-tertiary">Cambio a devolver</span>
+                    <strong className="text-base font-bold tabular-nums text-pf-success">
+                      {formatMoney(sym, change)}
+                    </strong>
+                  </div>
+                );
+              })()}
+            </div>
+          ) : null}
+
           {isCreditSaleTerm(convTerms) ? (
             <>
               <Field label="Cliente (obligatorio a crédito)">
@@ -405,13 +485,26 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
             </p>
           ) : null}
 
-          <div className="flex justify-end gap-2 pt-1">
+          <div className="flex flex-wrap justify-end gap-2 border-t border-pf-border pt-3">
             <Button type="button" variant="ghost" disabled={converting != null} onClick={() => setConvertId(null)}>
               Cancelar
             </Button>
-            <Button type="button" disabled={converting != null || cashState !== "open"} onClick={() => void confirmConvert()}>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={converting != null || cashState !== "open"}
+              onClick={() => void confirmConvert(false)}
+            >
               <ArrowRightLeft className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-              {converting ? "Convirtiendo…" : "Generar venta"}
+              Solo cobrar
+            </Button>
+            <Button
+              type="button"
+              disabled={converting != null || cashState !== "open"}
+              onClick={() => void confirmConvert(true)}
+            >
+              <Printer className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+              {converting ? "Cobrando…" : "Cobrar e imprimir"}
             </Button>
           </div>
         </div>

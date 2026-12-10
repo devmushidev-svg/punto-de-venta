@@ -34,8 +34,8 @@ export function ToolbarButton({
     tone === "primary"
       ? "border-transparent bg-pf-primary text-[color:var(--pf-primary-foreground)] hover:bg-pf-primary-hover"
       : tone === "danger"
-        ? "border-pf-border text-pf-danger hover:bg-pf-danger-soft"
-        : "border-pf-border text-pf-text-secondary hover:bg-pf-surface";
+        ? "border-pf-control-border text-pf-danger hover:bg-pf-danger-soft"
+        : "border-pf-control-border text-pf-text hover:bg-pf-surface";
   return (
     <button
       type="button"
@@ -44,12 +44,12 @@ export function ToolbarButton({
       onClick={onClick}
       disabled={disabled}
       data-mobile-priority={resolvedMobilePriority}
-      className={`pf-document-toolbar-button inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border px-3 text-[13px] font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] disabled:pointer-events-none disabled:opacity-40 ${toneClass}`}
+      className={`pf-document-toolbar-button inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] ${toneClass} disabled:pointer-events-none disabled:border-[#c5bbb0] disabled:bg-[#e8e2d9] disabled:text-[#57514a]`}
     >
       <Icon className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
       <span className="pf-document-toolbar-label whitespace-nowrap">{label}</span>
       {shortcut ? (
-        <kbd className="hidden rounded border border-current/25 px-1 font-sans text-[10px] font-semibold opacity-60 sm:inline">
+        <kbd className="hidden rounded border border-current/35 px-1 font-sans text-[11px] font-semibold opacity-85 xl:inline">
           {shortcut}
         </kbd>
       ) : null}
@@ -58,7 +58,7 @@ export function ToolbarButton({
 }
 
 export function ToolbarSeparator() {
-  return <span className="pf-document-toolbar-separator mx-1 h-6 w-px shrink-0 bg-pf-border" aria-hidden />;
+  return <span className="pf-document-toolbar-separator mx-0.5 h-5 w-px shrink-0 bg-pf-border" aria-hidden />;
 }
 
 export type ToolbarMenuItem = {
@@ -71,9 +71,17 @@ export type ToolbarMenuItem = {
 };
 
 /** Acciones poco frecuentes del documento, para que no ocupen la fila. */
-const MENU_WIDTH = 240;
+const MENU_WIDTH = 272;
 
-export function ToolbarMenu({ items, label = "Más acciones" }: { items: ToolbarMenuItem[]; label?: string }) {
+export function ToolbarMenu({
+  items,
+  label = "Más",
+  className = "",
+}: {
+  items: ToolbarMenuItem[];
+  label?: string;
+  className?: string;
+}) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -87,8 +95,13 @@ export function ToolbarMenu({ items, label = "Más acciones" }: { items: Toolbar
     const r = triggerRef.current?.getBoundingClientRect();
     if (!r) return;
     const left = Math.max(8, Math.min(r.left, window.innerWidth - MENU_WIDTH - 8));
-    setPos({ top: r.bottom + 6, left });
-  }, []);
+    const estHeight = Math.min(items.length * 42 + 16, window.innerHeight - 16);
+    const fitsBelow = r.bottom + 6 + estHeight <= window.innerHeight - 8;
+    const top = fitsBelow
+      ? r.bottom + 6
+      : Math.max(8, r.top - estHeight - 6);
+    setPos({ top, left });
+  }, [items.length]);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -129,7 +142,7 @@ export function ToolbarMenu({ items, label = "Más acciones" }: { items: Toolbar
         aria-haspopup="menu"
         title={label}
         aria-label={label}
-        className="pf-document-toolbar-button pf-document-toolbar-menu inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-pf-border px-3 text-[13px] font-semibold text-pf-text-secondary transition-colors hover:bg-pf-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)]"
+        className={`pf-document-toolbar-button pf-document-toolbar-menu inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-pf-border-strong bg-pf-surface-elevated px-2.5 text-[13px] font-semibold text-pf-text shadow-[var(--pf-shadow-xs)] transition-colors hover:bg-pf-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] ${className}`}
       >
         <MoreHorizontal className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
         <span className="pf-document-toolbar-label whitespace-nowrap">{label}</span>

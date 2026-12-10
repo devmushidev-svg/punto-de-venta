@@ -1,4 +1,4 @@
-import { AlertTriangle, Coins, Plus, Search } from "lucide-react";
+import { AlertTriangle, Coins, Plus, Printer, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { apiFetch } from "../api/client";
@@ -6,6 +6,7 @@ import { useAuth } from "../auth/AuthContext";
 import { Button, Card, Field, Input, Modal } from "../components/ui";
 import { formatDate, formatMoney } from "../lib/format";
 import { hasPermission, PERMISSION_KEYS } from "../lib/permissions";
+import { printPaymentReceiptInHiddenFrame } from "../lib/ticketPrint";
 import type { Customer } from "../types";
 
 type Row = {
@@ -144,14 +145,14 @@ export function AccountsReceivablePage() {
       return;
     }
     setPayFor(row);
-    setPayAmount("");
+    setPayAmount(row.balance > 0 ? row.balance.toFixed(2) : "");
     setSurOpen(false);
     setSurAmount("");
     setSurNote("");
     setErr("");
   }
 
-  async function pay() {
+  async function pay(printReceipt = false) {
     if (!token || !payFor) return;
     if (cashRequiredLoading || cashRequiredBlocked) {
       setErr("Abra una caja antes de registrar abonos.");
@@ -165,12 +166,24 @@ export function AccountsReceivablePage() {
     setErr("");
     setBusy("pay");
     try {
-      await apiFetch(`/api/accounts/receivable/${payFor.saleId}/pay`, {
+      const targetRow = payFor;
+      await apiFetch(`/api/accounts/receivable/${targetRow.saleId}/pay`, {
         method: "POST",
         body: JSON.stringify({ amount }),
         token,
       });
       setPayFor(null);
+      if (printReceipt) {
+        printPaymentReceiptInHiddenFrame({
+          orgName: organization?.name ?? "MultiPOS",
+          customerName: targetRow.customer?.name ?? "Cliente",
+          invoiceNumber: targetRow.invoiceNumber ?? targetRow.saleId.slice(0, 8),
+          amount,
+          previousBalance: targetRow.balance,
+          newBalance: Math.max(0, targetRow.balance - amount),
+          symbol: sym,
+        });
+      }
       await load();
     } catch (e) {
       setErr(e instanceof Error ? e.message : "No se pudo registrar el abono.");
@@ -204,59 +217,71 @@ export function AccountsReceivablePage() {
   }
 
   return (
-    <div className="mx-auto max-w-[72rem] space-y-4 pf-safe-page">
-      {/* Lo que la pantalla responde de un vistazo: cuanto le deben y cuanto esta atrasado. */}
-      <section className="flex flex-wrap items-end gap-x-10 gap-y-4 border-b border-pf-border pb-4">
+    <div className="mx-auto max-w-[76rem] space-y-5 pf-safe-page">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-[11px] font-semibold text-pf-muted">Le deben</p>
-          <p className="mt-1 text-3xl font-semibold tabular-nums tracking-tight text-pf-text">
-            {formatMoney(sym, totals.owed)}
-          </p>
-          <p className="mt-0.5 text-xs text-pf-text-tertiary">
-            {rows.length} {rows.length === 1 ? "factura pendiente" : "facturas pendientes"}
+          <h1 className="text-2xl font-bold tracking-tight text-pf-text">Cuentas por cobrar</h1>
+          <p className="mt-1 text-sm text-pf-text-tertiary">
+            Seguimiento de facturas a crédito y registro de abonos de clientes, ordenadas por vencimiento.
           </p>
         </div>
-        <div>
-          <p className="text-[11px] font-semibold text-pf-muted">Vencido</p>
+        {hasPermission(user, PERMISSION_KEYS.ACCOUNTS_PAYABLE) ? (
+          <Link to="/cxp" className="shrink-0">
+            <Button type="button" variant="secondary" className="min-h-10">
+              Cuentas por pagar →
+            </Button>
+          </Link>
+        ) : null}
+      </div>
+
+      {/* Lo que la pantalla responde de un vistazo: cuanto le deben y cuanto esta atrasado. */}
+      <section className="grid gap-3 sm:grid-cols-3">
+        <Card className="rounded-2xl p-5">
+          <p className="text-xs font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">Le deben</p>
+          <p className="mt-2 text-3xl font-bold tabular-nums tracking-tight text-pf-text">
+            {formatMoney(sym, totals.owed)}
+          </p>
+          <p className="mt-1 text-xs text-pf-muted">Saldo total por recuperar</p>
+        </Card>
+        <Card className="rounded-2xl p-5">
+          <p className="text-xs font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">Facturas pendientes</p>
+          <p className="mt-2 text-3xl font-bold tabular-nums tracking-tight text-pf-text">{rows.length}</p>
+          <p className="mt-1 text-xs text-pf-muted">
+            {rows.length === 1 ? "Documento con saldo" : "Documentos con saldo"}
+          </p>
+        </Card>
+        <Card className={`rounded-2xl p-5 ${totals.overdue > 0 ? "border-pf-danger-soft bg-pf-danger-soft/30" : ""}`}>
+          <p className="text-xs font-semibold uppercase tracking-[0.06em] text-pf-text-tertiary">Monto vencido</p>
           <p
-            className={`mt-1 text-2xl font-semibold tabular-nums tracking-tight ${
-              totals.overdue > 0 ? "text-pf-danger" : "text-pf-text-tertiary"
+            className={`mt-2 text-3xl font-bold tabular-nums tracking-tight ${
+              totals.overdue > 0 ? "text-pf-danger" : "text-pf-text"
             }`}
           >
             {formatMoney(sym, totals.overdue)}
           </p>
-          <p className="mt-0.5 text-xs text-pf-text-tertiary">
+          <p className="mt-1 text-xs text-pf-muted">
             {totals.overdueCount === 0
-              ? "Nada atrasado"
+              ? "Ninguna factura atrasada"
               : `${totals.overdueCount} ${totals.overdueCount === 1 ? "factura atrasada" : "facturas atrasadas"}`}
           </p>
-        </div>
-        {hasPermission(user, PERMISSION_KEYS.ACCOUNTS_PAYABLE) ? (
-          <Link
-            to="/cxp"
-            className="ml-auto self-center text-sm font-semibold text-pf-primary-hover underline-offset-2 hover:underline"
-          >
-            Ver cuentas por pagar
-          </Link>
-        ) : null}
+        </Card>
       </section>
 
-      <Card className="space-y-3 p-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="relative min-w-[200px] flex-1">
-            <Search
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-pf-muted"
-              strokeWidth={2}
-              aria-hidden
-            />
-            <Input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Buscar cliente o N° de factura…"
-              aria-label="Buscar cliente o factura"
-              className="!pl-9"
-            />
-          </div>
+      <Card className="rounded-2xl p-3 sm:p-4">
+        <div className="relative">
+          <Search
+            className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-pf-muted"
+            strokeWidth={2}
+            aria-hidden
+          />
+          <Input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Buscar cliente o N° de factura…"
+            aria-label="Buscar cliente o factura"
+            className="!pl-10"
+            autoFocus
+          />
         </div>
       </Card>
 
@@ -285,7 +310,7 @@ export function AccountsReceivablePage() {
         </Card>
       ) : null}
 
-      <Card className="overflow-hidden p-0">
+      <Card className="overflow-hidden rounded-2xl p-0">
         {loading ? (
           <p className="p-8 text-center text-sm text-pf-muted">Cargando…</p>
         ) : sorted.length === 0 ? (
@@ -321,7 +346,7 @@ export function AccountsReceivablePage() {
                       </p>
                     </div>
                     <div className="shrink-0 text-right">
-                      <p className="text-[10px] font-semibold text-pf-muted">
+                      <p className="text-xs font-semibold text-pf-text-tertiary">
                         Saldo
                       </p>
                       <p className="mt-0.5 text-lg font-semibold tabular-nums text-pf-text">
@@ -389,7 +414,7 @@ export function AccountsReceivablePage() {
                       <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-pf-text-tertiary">
                         {r.invoiceNumber ?? r.saleId.slice(0, 8)}
                       </td>
-                      <td className="max-w-0 truncate px-4 py-3 font-medium text-pf-text">
+                      <td className="min-w-[200px] px-4 py-3 font-medium text-pf-text">
                         {r.customer?.name ?? "Sin cliente"}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3">
@@ -470,7 +495,7 @@ export function AccountsReceivablePage() {
               </div>
             </div>
 
-            <Field label="Monto del abono">
+            <Field label={`Monto del abono (${sym})`}>
               <Input
                 type="number"
                 step="any"
@@ -479,21 +504,31 @@ export function AccountsReceivablePage() {
                 value={payAmount}
                 onChange={(e) => setPayAmount(e.target.value)}
                 placeholder="0.00"
+                className="text-right text-lg font-bold tabular-nums"
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !busy) {
                     e.preventDefault();
-                    void pay();
+                    void pay(false);
                   }
                 }}
               />
             </Field>
-            <button
-              type="button"
-              className="text-sm font-semibold text-pf-primary-hover underline-offset-2 hover:underline"
-              onClick={() => setPayAmount(String(payFor.balance))}
-            >
-              Abonar el saldo completo ({formatMoney(sym, payFor.balance)})
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="rounded-lg border border-pf-border bg-pf-surface px-3 py-1.5 text-xs font-semibold text-pf-text-secondary transition hover:border-pf-primary/50 hover:text-pf-primary-hover"
+                onClick={() => setPayAmount(payFor.balance.toFixed(2))}
+              >
+                Saldo completo ({formatMoney(sym, payFor.balance)})
+              </button>
+              <button
+                type="button"
+                className="rounded-lg border border-pf-border bg-pf-surface px-3 py-1.5 text-xs font-semibold text-pf-text-secondary transition hover:border-pf-primary/50 hover:text-pf-primary-hover"
+                onClick={() => setPayAmount((payFor.balance / 2).toFixed(2))}
+              >
+                50% ({formatMoney(sym, payFor.balance / 2)})
+              </button>
+            </div>
 
             <p className="text-xs text-pf-text-tertiary">
               El abono quedará registrado en la caja abierta.
@@ -505,15 +540,27 @@ export function AccountsReceivablePage() {
               </p>
             ) : null}
 
-            <Button
-              type="button"
-              className="min-h-12 w-full"
-              disabled={busy != null || cashRequiredLoading || cashRequiredBlocked}
-              onClick={() => void pay()}
-            >
-              <Coins className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-              {busy === "pay" ? "Registrando…" : "Registrar abono"}
-            </Button>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Button
+                type="button"
+                className="min-h-11 w-full"
+                disabled={busy != null || cashRequiredLoading || cashRequiredBlocked}
+                onClick={() => void pay(true)}
+              >
+                <Printer className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                {busy === "pay" ? "Registrando…" : "Abonar e imprimir"}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                className="min-h-11 w-full"
+                disabled={busy != null || cashRequiredLoading || cashRequiredBlocked}
+                onClick={() => void pay(false)}
+              >
+                <Coins className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                Solo abonar
+              </Button>
+            </div>
 
             <div className="border-t border-pf-border pt-3">
               {surOpen ? (

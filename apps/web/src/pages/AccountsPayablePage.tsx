@@ -1,9 +1,9 @@
-import { Search, Wallet } from "lucide-react";
+import { ArrowRight, PlusCircle, Search, Wallet } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
-import { Button, Input } from "../components/ui";
+import { Button, Field, Input, Modal } from "../components/ui";
 import { formatDate, formatMoney } from "../lib/format";
 import { hasPermission, PERMISSION_KEYS } from "../lib/permissions";
 import type { Supplier } from "../types";
@@ -27,14 +27,17 @@ export function AccountsPayablePage() {
   const navigate = useNavigate();
   const sym = organization?.currencySymbol ?? "L";
   const [rows, setRows] = useState<Row[]>([]);
-  const [amounts, setAmounts] = useState<Record<string, string>>({});
-  const [surAmounts, setSurAmounts] = useState<Record<string, string>>({});
-  const [surNotes, setSurNotes] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [modalErr, setModalErr] = useState("");
   const [cashSessionChecked, setCashSessionChecked] = useState(false);
   const [cashSessionOpen, setCashSessionOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [payRow, setPayRow] = useState<Row | null>(null);
+  const [payAmount, setPayAmount] = useState("");
+  const [surRow, setSurRow] = useState<Row | null>(null);
+  const [surAmount, setSurAmount] = useState("");
+  const [surNote, setSurNote] = useState("");
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -60,7 +63,7 @@ export function AccountsPayablePage() {
   }, [token]);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   useEffect(() => {
@@ -79,61 +82,78 @@ export function AccountsPayablePage() {
         .some((v) => String(v).toLocaleLowerCase().includes(q))
     );
   });
-  const balanceTotal = rows.reduce((sum, r) => sum + r.balance, 0);
 
-  async function pay(purchaseId: string) {
-    if (!token) return;
+  const openCount = rows.filter((r) => r.balance > 0).length;
+  const balanceTotal = rows.reduce((sum, r) => sum + r.balance, 0);
+  const totalSurcharges = rows.reduce((sum, r) => sum + (r.surchargesTotal ?? 0), 0);
+
+  function openPayModal(row: Row) {
+    setModalErr("");
+    setPayAmount(row.balance > 0 ? row.balance.toFixed(2) : "");
+    setPayRow(row);
+  }
+
+  function openSurModal(row: Row) {
+    setModalErr("");
+    setSurAmount("");
+    setSurNote("");
+    setSurRow(row);
+  }
+
+  async function submitPay() {
+    if (!token || !payRow) return;
     if (cashRequiredLoading || cashRequiredBlocked) {
-      setErr("Abra una caja antes de registrar pagos a proveedores.");
+      setModalErr("Abra una caja antes de registrar pagos a proveedores.");
       return;
     }
-    const raw = amounts[purchaseId] ?? "";
-    const amount = Number(raw);
-    if (!amount || amount <= 0) {
-      setErr("Indique un monto válido");
+    const amount = Number(payAmount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setModalErr("Indique un monto válido mayor a cero.");
       return;
     }
+    setModalErr("");
     setErr("");
-    setBusy(`pay:${purchaseId}`);
+    setBusy(true);
     try {
-      await apiFetch(`/api/accounts/payable/${purchaseId}/pay`, {
+      await apiFetch(`/api/accounts/payable/${payRow.purchaseId}/pay`, {
         method: "POST",
         body: JSON.stringify({ amount }),
         token,
       });
-      setAmounts((a) => ({ ...a, [purchaseId]: "" }));
+      setPayRow(null);
+      setPayAmount("");
       await load();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Error");
+      setModalErr(e instanceof Error ? e.message : "No se pudo registrar el pago.");
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   }
 
-  async function surcharge(purchaseId: string) {
-    if (!token) return;
-    const raw = surAmounts[purchaseId] ?? "";
-    const amount = Number(raw);
-    if (!amount || amount <= 0) {
-      setErr("Indique un monto de recargo válido");
+  async function submitSurcharge() {
+    if (!token || !surRow) return;
+    const amount = Number(surAmount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setModalErr("Indique un monto de recargo válido.");
       return;
     }
+    setModalErr("");
     setErr("");
-    setBusy(`sur:${purchaseId}`);
+    setBusy(true);
     try {
-      const note = (surNotes[purchaseId] ?? "").trim() || undefined;
-      await apiFetch(`/api/accounts/payable/${purchaseId}/surcharge`, {
+      await apiFetch(`/api/accounts/payable/${surRow.purchaseId}/surcharge`, {
         method: "POST",
-        body: JSON.stringify({ amount, note }),
+        body: JSON.stringify({ amount, note: surNote.trim() || undefined }),
         token,
       });
-      setSurAmounts((a) => ({ ...a, [purchaseId]: "" }));
-      setSurNotes((a) => ({ ...a, [purchaseId]: "" }));
+      setSurRow(null);
+      setSurAmount("");
+      setSurNote("");
       await load();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Error");
+      setModalErr(e instanceof Error ? e.message : "No se pudo agregar el recargo.");
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   }
 
@@ -141,42 +161,68 @@ export function AccountsPayablePage() {
     <div className="pf-admin-page space-y-5 pf-safe-page">
       <div className="pf-admin-heading">
         <div>
-          <p className="text-[11px] font-semibold text-pf-muted">Debe a proveedores</p>
-          <p className="mt-1 text-3xl font-semibold tabular-nums tracking-tight text-pf-text">
-            {formatMoney(sym, balanceTotal)}
-          </p>
-          <p className="mt-0.5 text-xs text-pf-text-tertiary">
-            {(() => {
-              const n = rows.filter((r) => r.balance > 0).length;
-              return n === 1 ? "1 compra con saldo abierto" : `${n} compras con saldo abierto`;
-            })()}
-          </p>
+          <h1>Cuentas por pagar</h1>
+          <p>Saldos pendientes con proveedores, pagos desde caja y recargos.</p>
         </div>
         {hasPermission(user, PERMISSION_KEYS.ACCOUNTS_RECEIVABLE) ? (
           <Link
             to="/cxc"
-            className="inline-flex min-h-10 items-center text-sm font-semibold text-pf-primary-hover underline underline-offset-4"
+            className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-pf-border-strong bg-pf-surface-elevated px-3.5 text-sm font-semibold text-pf-text shadow-[var(--pf-shadow-xs)] transition hover:bg-pf-surface"
           >
-            Ir a cuentas por cobrar
+            <span>Cuentas por cobrar</span>
+            <ArrowRight className="h-4 w-4 text-pf-primary-hover" strokeWidth={2} aria-hidden />
           </Link>
         ) : null}
       </div>
 
+      {/* KPIs principales */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="rounded-2xl border border-pf-border bg-pf-surface-elevated p-4 shadow-[var(--pf-shadow-card)]">
+          <span className="text-xs font-bold uppercase tracking-wide text-pf-text-tertiary">
+            Debe a proveedores
+          </span>
+          <p className="mt-1.5 text-3xl font-bold tabular-nums tracking-tight text-pf-text">
+            {formatMoney(sym, balanceTotal)}
+          </p>
+          <p className="mt-1 text-xs text-pf-text-tertiary">
+            {openCount === 1 ? "1 compra con saldo abierto" : `${openCount} compras con saldo abierto`}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-pf-border bg-pf-surface-elevated p-4 shadow-[var(--pf-shadow-card)]">
+          <span className="text-xs font-bold uppercase tracking-wide text-pf-text-tertiary">
+            Documentos pendientes
+          </span>
+          <p className="mt-1.5 text-3xl font-bold tabular-nums tracking-tight text-pf-text">
+            {openCount}
+          </p>
+          <p className="mt-1 text-xs text-pf-text-tertiary">Compras a crédito registradas</p>
+        </div>
+        <div className="rounded-2xl border border-pf-border bg-pf-surface-elevated p-4 shadow-[var(--pf-shadow-card)]">
+          <span className="text-xs font-bold uppercase tracking-wide text-pf-text-tertiary">
+            Recargos acumulados
+          </span>
+          <p className="mt-1.5 text-3xl font-bold tabular-nums tracking-tight text-pf-text">
+            {formatMoney(sym, totalSurcharges)}
+          </p>
+          <p className="mt-1 text-xs text-pf-text-tertiary">Intereses o cargos adicionales</p>
+        </div>
+      </div>
+
       {err ? (
-        <p className="rounded-xl border border-pf-danger-soft bg-pf-danger-soft/40 px-3 py-2 text-sm font-medium text-pf-danger">
+        <p role="alert" className="rounded-xl border border-pf-danger/35 bg-pf-danger-soft px-4 py-2.5 text-sm font-semibold text-pf-danger">
           {err}
         </p>
       ) : null}
 
       {cashRequiredLoading || cashRequiredBlocked ? (
-        <section className="space-y-3 rounded-xl border border-pf-warning/40 bg-pf-warning-soft/40 p-4">
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-pf-warning/40 bg-pf-warning-soft/55 p-4">
           <div>
-            <p className="font-semibold text-pf-text">
+            <p className="font-bold text-pf-text">
               {cashRequiredLoading ? "Verificando caja abierta…" : "Caja requerida para pagar proveedores"}
             </p>
-            <p className="mt-1 text-sm text-pf-text-secondary">
+            <p className="mt-0.5 text-sm text-pf-text-secondary">
               {cashRequiredLoading
-                ? "Estamos revisando si hay una caja abierta antes de permitir pagos."
+                ? "Revisando si hay una caja abierta antes de permitir pagos."
                 : "Todo pago a proveedor sale de caja, por eso necesita una caja abierta."}
             </p>
           </div>
@@ -193,268 +239,156 @@ export function AccountsPayablePage() {
         </section>
       ) : null}
 
-      <section className="pf-admin-surface">
-        <div className="pf-admin-surface-head">
+      <section className="overflow-hidden rounded-2xl border border-pf-border bg-pf-surface-elevated shadow-[var(--pf-shadow-card)]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-pf-border px-4 py-3.5 sm:px-5">
           <div>
-            <h2>Compras por pagar</h2>
-            <p>
+            <h2 className="text-base font-bold text-pf-text">Compras por pagar</h2>
+            <p className="text-xs text-pf-text-tertiary">
               {filteredRows.length === rows.length
                 ? `${rows.length} ${rows.length === 1 ? "compra" : "compras"}`
                 : `${filteredRows.length} de ${rows.length} compras`}
             </p>
           </div>
-          <label className="pf-admin-search">
-            <Search size={17} aria-hidden />
+          <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-pf-text-tertiary"
+              strokeWidth={2}
+              aria-hidden
+            />
             <Input
               aria-label="Buscar cuentas por pagar"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Proveedor o referencia"
+              placeholder="Buscar proveedor o referencia…"
+              className="!min-h-10 pl-9 text-sm"
             />
-          </label>
+          </div>
         </div>
-        <div
-          className="divide-y divide-pf-border sm:hidden"
-          role="list"
-          aria-label="Compras por pagar"
-        >
+
+        {/* Vista móvil */}
+        <div className="divide-y divide-pf-border sm:hidden" role="list" aria-label="Compras por pagar">
           {filteredRows.map((r) => {
             const reference = r.reference ?? r.purchaseId.slice(0, 8);
             const supplier = r.supplier?.name ?? "Proveedor sin nombre";
             return (
-              <article
-                key={r.purchaseId}
-                className="space-y-3 px-3 py-4"
-                role="listitem"
-              >
+              <article key={r.purchaseId} className="space-y-3 p-4" role="listitem">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="break-words text-sm font-semibold text-pf-text">
-                      {supplier}
-                    </p>
-                    <p className="mt-1 font-mono text-xs text-pf-text-tertiary">
+                    <p className="font-bold text-pf-text">{supplier}</p>
+                    <p className="mt-0.5 font-mono text-xs text-pf-text-tertiary">
                       {reference} · {formatDate(r.purchaseDate)}
                     </p>
                   </div>
                   <div className="shrink-0 text-right">
-                    <p className="text-[10px] font-semibold text-pf-muted">
-                      Saldo
-                    </p>
-                    <p className="mt-0.5 text-base font-semibold tabular-nums text-pf-warning">
+                    <p className="text-xs font-semibold text-pf-text-tertiary">Saldo</p>
+                    <p className="text-base font-bold tabular-nums text-pf-warning">
                       {formatMoney(sym, r.balance)}
                     </p>
                   </div>
                 </div>
-
-                <dl className="grid grid-cols-2 gap-x-4 gap-y-2 border-y border-pf-border py-2.5 text-xs">
-                  <div className="min-w-0">
-                    <dt className="text-pf-muted">Total</dt>
-                    <dd className="mt-0.5 break-words font-medium tabular-nums text-pf-text">
-                      {formatMoney(sym, r.total)}
+                <dl className="grid grid-cols-3 gap-2 border-y border-pf-border-soft py-2 text-xs">
+                  <div>
+                    <dt className="text-pf-text-tertiary">Total</dt>
+                    <dd className="font-semibold tabular-nums text-pf-text">{formatMoney(sym, r.total)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-pf-text-tertiary">Pagado</dt>
+                    <dd className="font-semibold tabular-nums text-pf-text">{formatMoney(sym, r.paid)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-pf-text-tertiary">Recargos</dt>
+                    <dd className="font-semibold tabular-nums text-pf-text">
+                      {formatMoney(sym, r.surchargesTotal ?? 0)}
                     </dd>
                   </div>
-                  <div className="min-w-0">
-                    <dt className="text-pf-muted">Pagado</dt>
-                    <dd className="mt-0.5 break-words font-medium tabular-nums text-pf-text">
-                      {formatMoney(sym, r.paid)}
-                    </dd>
-                  </div>
-                  {r.surchargesTotal > 0 ? (
-                    <div className="min-w-0">
-                      <dt className="text-pf-muted">Recargos</dt>
-                      <dd className="mt-0.5 break-words font-medium tabular-nums text-pf-text">
-                        {formatMoney(sym, r.surchargesTotal)}
-                      </dd>
-                    </div>
-                  ) : null}
                 </dl>
-
-                <div className="space-y-2">
-                  <p className="text-xs font-semibold text-pf-text-secondary">
-                    Registrar pago
-                  </p>
-                  <div className="flex gap-2">
-                    <Input
-                      type="number"
-                      step="any"
-                      inputMode="decimal"
-                      className="min-w-0 flex-1"
-                      aria-label={`Monto del pago para ${supplier}`}
-                      placeholder="Monto"
-                      value={amounts[r.purchaseId] ?? ""}
-                      onChange={(e) =>
-                        setAmounts((a) => ({
-                          ...a,
-                          [r.purchaseId]: e.target.value,
-                        }))
-                      }
-                    />
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      className="min-h-12 shrink-0 px-4"
-                      disabled={busy === `pay:${r.purchaseId}` || cashRequiredLoading || cashRequiredBlocked}
-                      onClick={() => pay(r.purchaseId)}
-                    >
-                      <Wallet
-                        className="h-4 w-4 shrink-0"
-                        strokeWidth={2}
-                        aria-hidden
-                      />
-                      {busy === `pay:${r.purchaseId}` ? "…" : "Pagar"}
-                    </Button>
-                  </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    type="button"
+                    className="min-h-10 text-xs"
+                    disabled={cashRequiredLoading || cashRequiredBlocked}
+                    onClick={() => openPayModal(r)}
+                  >
+                    <Wallet className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                    Pagar
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="min-h-10 text-xs"
+                    onClick={() => openSurModal(r)}
+                  >
+                    <PlusCircle className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                    Recargo
+                  </Button>
                 </div>
-
-                <details className="rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-soft">
-                  <summary className="flex min-h-11 cursor-pointer items-center px-3 text-sm font-semibold text-pf-text-secondary">
-                    Agregar recargo
-                  </summary>
-                  <div className="space-y-2 border-t border-pf-border p-3">
-                    <Input
-                      type="number"
-                      step="any"
-                      inputMode="decimal"
-                      aria-label={`Monto del recargo para ${supplier}`}
-                      placeholder="Monto del recargo"
-                      value={surAmounts[r.purchaseId] ?? ""}
-                      onChange={(e) =>
-                        setSurAmounts((a) => ({
-                          ...a,
-                          [r.purchaseId]: e.target.value,
-                        }))
-                      }
-                    />
-                    <Input
-                      aria-label={`Nota del recargo para ${supplier}`}
-                      placeholder="Nota (opcional)"
-                      value={surNotes[r.purchaseId] ?? ""}
-                      onChange={(e) =>
-                        setSurNotes((a) => ({
-                          ...a,
-                          [r.purchaseId]: e.target.value,
-                        }))
-                      }
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="min-h-11 w-full"
-                      disabled={busy === `sur:${r.purchaseId}`}
-                      onClick={() => surcharge(r.purchaseId)}
-                    >
-                      {busy === `sur:${r.purchaseId}` ? "Guardando…" : "Guardar recargo"}
-                    </Button>
-                  </div>
-                </details>
               </article>
             );
           })}
         </div>
-        <div className="hidden sm:block pf-admin-table-wrap">
-          <table className="w-full min-w-[1020px] text-sm">
-            <thead className="sticky top-0 z-10">
-              <tr className="border-b border-pf-border/80 bg-pf-surface text-left text-xs font-semibold text-pf-text-secondary shadow-sm backdrop-blur-md">
-                <th className="p-2">Ref.</th>
-                <th className="p-2">Fecha</th>
-                <th className="p-2">Proveedor</th>
-                <th className="p-2 text-right">Total</th>
-                <th className="p-2 text-right">Recargos</th>
-                <th className="p-2 text-right">Pagado</th>
-                <th className="p-2 text-right">Saldo</th>
-                <th className="p-2 min-w-[220px]">Pago / recargo</th>
+
+        {/* Vista escritorio */}
+        <div className="hidden overflow-x-auto sm:block">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-pf-border bg-pf-surface-soft text-left text-xs font-bold uppercase tracking-wide text-pf-text-tertiary">
+                <th className="px-4 py-3">Ref.</th>
+                <th className="px-4 py-3">Proveedor</th>
+                <th className="px-4 py-3">Fecha</th>
+                <th className="px-4 py-3 text-right">Total</th>
+                <th className="px-4 py-3 text-right">Pagado</th>
+                <th className="px-4 py-3 text-right">Saldo</th>
+                <th className="px-4 py-3 text-right">Acciones</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="divide-y divide-pf-border-soft">
               {filteredRows.map((r) => (
-                <tr key={r.purchaseId}>
-                  <td className="p-2 font-mono text-xs">
+                <tr key={r.purchaseId} className="transition-colors hover:bg-pf-surface-soft">
+                  <td className="whitespace-nowrap px-4 py-3.5 font-mono text-xs font-medium text-pf-text-secondary">
                     {r.reference ?? r.purchaseId.slice(0, 8)}
                   </td>
-                  <td className="p-2 whitespace-nowrap">
+                  <td className="px-4 py-3.5">
+                    <span className="block font-semibold text-pf-text">
+                      {r.supplier?.name ?? "Proveedor sin nombre"}
+                    </span>
+                    {(r.surchargesTotal ?? 0) > 0 ? (
+                      <span className="mt-0.5 block text-xs text-pf-text-tertiary">
+                        Incluye recargos: {formatMoney(sym, r.surchargesTotal)}
+                      </span>
+                    ) : null}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3.5 text-pf-text-secondary">
                     {formatDate(r.purchaseDate)}
                   </td>
-                  <td className="max-w-[160px] truncate">
-                    <strong>{r.supplier?.name ?? "—"}</strong>
-                  </td>
-                  <td className="pf-admin-number">
+                  <td className="whitespace-nowrap px-4 py-3.5 text-right tabular-nums text-pf-text-secondary">
                     {formatMoney(sym, r.total)}
                   </td>
-                  <td className="pf-admin-number">
-                    {formatMoney(sym, r.surchargesTotal ?? 0)}
-                  </td>
-                  <td className="pf-admin-number">
+                  <td className="whitespace-nowrap px-4 py-3.5 text-right tabular-nums text-pf-text-secondary">
                     {formatMoney(sym, r.paid)}
                   </td>
-                  <td className="pf-admin-number font-semibold text-pf-warning">
+                  <td className="whitespace-nowrap px-4 py-3.5 text-right font-bold tabular-nums text-pf-warning">
                     {formatMoney(sym, r.balance)}
                   </td>
-                  <td className="p-2">
-                    <div className="flex flex-col gap-2">
-                      <div className="flex flex-wrap gap-2 items-center">
-                        <Input
-                          type="number"
-                          step="any"
-                          className="min-h-11 max-w-[120px] py-2 sm:min-h-9 sm:max-w-[100px] sm:py-1"
-                          placeholder="Pago"
-                          value={amounts[r.purchaseId] ?? ""}
-                          onChange={(e) =>
-                            setAmounts((a) => ({
-                              ...a,
-                              [r.purchaseId]: e.target.value,
-                            }))
-                          }
-                        />
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          className="min-h-11 px-3 py-2 text-xs sm:min-h-9 sm:px-2 sm:py-1"
-                          disabled={busy === `pay:${r.purchaseId}` || cashRequiredLoading || cashRequiredBlocked}
-                          onClick={() => pay(r.purchaseId)}
-                        >
-                          <Wallet
-                            className="h-3.5 w-3.5 shrink-0"
-                            strokeWidth={2}
-                            aria-hidden
-                          />
-                          {busy === `pay:${r.purchaseId}` ? "…" : "Pagar"}
-                        </Button>
-                      </div>
-                      <div className="flex flex-wrap gap-2 items-center">
-                        <Input
-                          type="number"
-                          step="any"
-                          className="min-h-11 max-w-[120px] py-2 sm:min-h-9 sm:max-w-[100px] sm:py-1"
-                          placeholder="Recargo"
-                          value={surAmounts[r.purchaseId] ?? ""}
-                          onChange={(e) =>
-                            setSurAmounts((a) => ({
-                              ...a,
-                              [r.purchaseId]: e.target.value,
-                            }))
-                          }
-                        />
-                        <Input
-                          className="min-h-11 min-w-[140px] flex-1 max-w-[220px] py-2 sm:min-h-9 sm:min-w-[120px] sm:max-w-[200px] sm:py-1"
-                          placeholder="Nota (opc.)"
-                          value={surNotes[r.purchaseId] ?? ""}
-                          onChange={(e) =>
-                            setSurNotes((a) => ({
-                              ...a,
-                              [r.purchaseId]: e.target.value,
-                            }))
-                          }
-                        />
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          className="min-h-11 px-3 py-2 text-xs sm:min-h-9 sm:px-2 sm:py-1"
-                          disabled={busy === `sur:${r.purchaseId}`}
-                          onClick={() => surcharge(r.purchaseId)}
-                        >
-                          {busy === `sur:${r.purchaseId}` ? "…" : "Recargo"}
-                        </Button>
-                      </div>
+                  <td className="whitespace-nowrap px-4 py-3.5 text-right">
+                    <div className="inline-flex items-center justify-end gap-2">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="!min-h-9 px-3 text-xs font-bold"
+                        disabled={cashRequiredLoading || cashRequiredBlocked}
+                        onClick={() => openPayModal(r)}
+                      >
+                        <Wallet className="h-3.5 w-3.5 shrink-0 text-pf-primary-hover" strokeWidth={2} aria-hidden />
+                        Pagar
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="!min-h-9 px-2.5 text-xs font-semibold"
+                        onClick={() => openSurModal(r)}
+                      >
+                        + Recargo
+                      </Button>
                     </div>
                   </td>
                 </tr>
@@ -462,12 +396,11 @@ export function AccountsPayablePage() {
             </tbody>
           </table>
         </div>
+
         {filteredRows.length === 0 ? (
           <div className="pf-admin-empty">
             <strong>
-              {rows.length === 0
-                ? "No hay saldos por pagar"
-                : "No encontramos esa compra"}
+              {rows.length === 0 ? "No hay saldos por pagar" : "No encontramos esa compra"}
             </strong>
             <span>
               {rows.length === 0
@@ -477,6 +410,163 @@ export function AccountsPayablePage() {
           </div>
         ) : null}
       </section>
+
+      {/* Modal: Registrar pago a proveedor */}
+      <Modal
+        open={payRow !== null}
+        title="Registrar pago a proveedor"
+        onClose={() => {
+          if (busy) return;
+          setPayRow(null);
+          setModalErr("");
+        }}
+        maxWidthClass="sm:max-w-md"
+      >
+        {payRow ? (
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submitPay();
+            }}
+          >
+            <div className="rounded-xl border border-pf-border bg-pf-surface-soft px-4 py-3 text-sm">
+              <p className="font-bold text-pf-text">{payRow.supplier?.name ?? "Proveedor"}</p>
+              <p className="mt-0.5 font-mono text-xs text-pf-text-tertiary">
+                Ref. {payRow.reference ?? payRow.purchaseId.slice(0, 8)} · {formatDate(payRow.purchaseDate)}
+              </p>
+              <div className="mt-2.5 flex items-baseline justify-between border-t border-pf-border-soft pt-2">
+                <span className="text-xs font-semibold text-pf-text-tertiary">Saldo pendiente</span>
+                <span className="text-xl font-bold tabular-nums text-pf-warning">
+                  {formatMoney(sym, payRow.balance)}
+                </span>
+              </div>
+            </div>
+
+            <Field label={`Monto a pagar (${sym})`}>
+              <Input
+                type="number"
+                step="any"
+                min={0}
+                inputMode="decimal"
+                value={payAmount}
+                onChange={(e) => {
+                  setPayAmount(e.target.value);
+                  setModalErr("");
+                }}
+                placeholder={payRow.balance.toFixed(2)}
+                className="text-right text-lg font-bold tabular-nums"
+              />
+            </Field>
+
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                className="!min-h-9 px-3 text-xs"
+                onClick={() => setPayAmount(payRow.balance.toFixed(2))}
+              >
+                Saldo completo ({formatMoney(sym, payRow.balance)})
+              </Button>
+              {payRow.balance >= 2 ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="!min-h-9 px-3 text-xs"
+                  onClick={() => setPayAmount((payRow.balance / 2).toFixed(2))}
+                >
+                  50% ({formatMoney(sym, payRow.balance / 2)})
+                </Button>
+              ) : null}
+            </div>
+
+            {modalErr ? (
+              <p role="alert" className="rounded-lg border border-pf-danger/30 bg-pf-danger-soft px-3 py-2 text-xs font-semibold text-pf-danger">
+                {modalErr}
+              </p>
+            ) : null}
+
+            <div className="flex justify-end gap-2 border-t border-pf-border pt-3">
+              <Button type="button" variant="secondary" onClick={() => setPayRow(null)} disabled={busy}>
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={busy}>
+                <Wallet className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                {busy ? "Registrando…" : "Registrar pago"}
+              </Button>
+            </div>
+          </form>
+        ) : null}
+      </Modal>
+
+      {/* Modal: Agregar recargo */}
+      <Modal
+        open={surRow !== null}
+        title="Agregar recargo"
+        onClose={() => {
+          if (busy) return;
+          setSurRow(null);
+          setModalErr("");
+        }}
+        maxWidthClass="sm:max-w-md"
+      >
+        {surRow ? (
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submitSurcharge();
+            }}
+          >
+            <div className="rounded-xl border border-pf-border bg-pf-surface-soft px-4 py-3 text-sm">
+              <p className="font-bold text-pf-text">{surRow.supplier?.name ?? "Proveedor"}</p>
+              <p className="mt-0.5 font-mono text-xs text-pf-text-tertiary">
+                Ref. {surRow.reference ?? surRow.purchaseId.slice(0, 8)} · Saldo actual{" "}
+                {formatMoney(sym, surRow.balance)}
+              </p>
+            </div>
+
+            <Field label={`Monto del recargo (${sym})`}>
+              <Input
+                type="number"
+                step="any"
+                min={0}
+                inputMode="decimal"
+                value={surAmount}
+                onChange={(e) => {
+                  setSurAmount(e.target.value);
+                  setModalErr("");
+                }}
+                placeholder="0.00"
+                className="text-right text-lg font-bold tabular-nums"
+              />
+            </Field>
+
+            <Field label="Motivo o nota (opcional)">
+              <Input
+                value={surNote}
+                onChange={(e) => setSurNote(e.target.value)}
+                placeholder="Ej. Mora por pago tardío"
+              />
+            </Field>
+
+            {modalErr ? (
+              <p role="alert" className="rounded-lg border border-pf-danger/30 bg-pf-danger-soft px-3 py-2 text-xs font-semibold text-pf-danger">
+                {modalErr}
+              </p>
+            ) : null}
+
+            <div className="flex justify-end gap-2 border-t border-pf-border pt-3">
+              <Button type="button" variant="secondary" onClick={() => setSurRow(null)} disabled={busy}>
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={busy}>
+                {busy ? "Guardando…" : "Guardar recargo"}
+              </Button>
+            </div>
+          </form>
+        ) : null}
+      </Modal>
     </div>
   );
 }

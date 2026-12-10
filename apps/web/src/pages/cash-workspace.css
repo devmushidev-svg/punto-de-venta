@@ -96,12 +96,12 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  border: 1px solid var(--pf-border);
+  border: 1px solid var(--pf-border-strong);
   border-radius: 999px;
   padding: 5px 10px;
   font-size: 12px;
-  font-weight: 600;
-  color: var(--pf-text-tertiary);
+  font-weight: 700;
+  color: var(--pf-text-secondary);
   background: var(--pf-surface-elevated);
 }
 .cash-status::before {
@@ -717,5 +717,10 @@
   }
   .cash-movement-fields > label:last-child {
     grid-column: auto;
+  }
+  .cash-workspace th,
+  .cash-workspace td {
+    padding: 10px 10px;
+    font-size: 13px;
   }
 }

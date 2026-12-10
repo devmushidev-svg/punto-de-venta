@@ -39,6 +39,8 @@ export function salePaymentRows(
     return { rows: [{ label: "Transferencia", amount: sale.paid }], reference: sale.paymentReference?.trim() || null };
   }
   if (sale.terms === "TARJETA") return { rows: [{ label: "Tarjeta", amount: sale.paid }], reference: null };
+  if (sale.terms === "DEPOSITO") return { rows: [{ label: "Depósito", amount: sale.paid }], reference: null };
+  if (sale.terms === "CHEQUE") return { rows: [{ label: "Cheque", amount: sale.paid }], reference: null };
   if (sale.amountTendered != null && sale.amountTendered > 0) {
     return {
       rows: [

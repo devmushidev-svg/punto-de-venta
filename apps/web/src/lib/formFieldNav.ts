@@ -17,14 +17,23 @@ export function handleEnterFieldNav(
   const i = order.indexOf(fieldId);
   if (i < 0) return;
 
+  const focusSoon = (el: HTMLElement | null) => {
+    if (!el) return;
+    const active = document.activeElement;
+    if (active instanceof HTMLSelectElement || active instanceof HTMLTextAreaElement) {
+      active.blur();
+    }
+    window.setTimeout(() => el.focus(), 0);
+  };
+
   if (options?.textarea) {
     if (e.shiftKey) return;
     e.preventDefault();
     if (i >= order.length - 1) {
-      document.querySelector<HTMLElement>(lastFocusSelector)?.focus();
+      focusSoon(document.querySelector<HTMLElement>(lastFocusSelector));
       return;
     }
-    document.getElementById(order[i + 1])?.focus();
+    focusSoon(document.getElementById(order[i + 1]));
     return;
   }
 
@@ -32,14 +41,14 @@ export function handleEnterFieldNav(
 
   if (e.shiftKey) {
     if (i <= 0) return;
-    document.getElementById(order[i - 1])?.focus();
+    focusSoon(document.getElementById(order[i - 1]));
     return;
   }
 
   if (i >= order.length - 1) {
-    document.querySelector<HTMLElement>(lastFocusSelector)?.focus();
+    focusSoon(document.querySelector<HTMLElement>(lastFocusSelector));
     return;
   }
 
-  document.getElementById(order[i + 1])?.focus();
+  focusSoon(document.getElementById(order[i + 1]));
 }

@@ -12,14 +12,51 @@ export function normalizeSaleTerms(raw: string): string {
     .replace(/\s+/g, " ");
 }
 
+export const IMMEDIATE_CASH_SALE_TERMS = ["CONTADO", "EFECTIVO"] as const;
+export const IMMEDIATE_NON_CASH_SALE_TERMS = ["TARJETA", "TRANSFERENCIA", "DEPOSITO", "CHEQUE"] as const;
+export const IMMEDIATE_SALE_TERMS = [...IMMEDIATE_CASH_SALE_TERMS, ...IMMEDIATE_NON_CASH_SALE_TERMS] as const;
+
 export const CREDIT_SALE_TERMS_EXACT = ["CREDITO", "15 DIAS", "30 DIAS", "45 DIAS", "60 DIAS"] as const;
 
-export const SALE_TERMS_VALUES = ["CONTADO", "TARJETA", "TRANSFERENCIA", "EFECTIVO", ...CREDIT_SALE_TERMS_EXACT] as const;
+export const SALE_TERMS_VALUES = [
+  "CONTADO",
+  "TARJETA",
+  "TRANSFERENCIA",
+  "EFECTIVO",
+  "DEPOSITO",
+  "CHEQUE",
+  ...CREDIT_SALE_TERMS_EXACT,
+] as const;
+
+const NEW_PAYMENT_METHODS_V2 = ["TRANSFERENCIA", "DEPOSITO", "CHEQUE"] as const;
+const EXTRA_NON_CASH_V2 = ["DEPOSITO", "CHEQUE"] as const;
+
+/**
+ * Resuelve los términos permitidos guardados en configuración.
+ * Organizaciones que guardaron `posBehavior` antes de agregar Transferencia/Depósito/Cheque
+ * los reciben habilitados automáticamente hasta que un administrador los edite explícitamente.
+ */
+export function resolveAllowedSaleTerms(posBehavior: Record<string, unknown> | undefined): string[] {
+  const raw = posBehavior?.allowedSaleTerms;
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return [...SALE_TERMS_VALUES];
+  }
+  const configured = raw
+    .map((term) => normalizeSaleTerms(String(term)))
+    .filter((term) => (SALE_TERMS_VALUES as readonly string[]).includes(term));
+  const merged =
+    posBehavior?.allowedSaleTermsV2 === true
+      ? configured
+      : posBehavior?.saleTermsVersion === 2
+        ? [...configured, ...EXTRA_NON_CASH_V2]
+        : [...configured, ...NEW_PAYMENT_METHODS_V2];
+  return [...new Set(["CONTADO", ...merged])];
+}
 
 /** Pagos que no entran a la caja como efectivo: no suman al efectivo esperado del cierre. */
 export function isNonCashSaleTerm(terms: string): boolean {
   const t = normalizeSaleTerms(terms);
-  return t === "TARJETA" || t === "TRANSFERENCIA";
+  return (IMMEDIATE_NON_CASH_SALE_TERMS as readonly string[]).includes(t);
 }
 
 export function isCreditSaleTerm(terms: string): boolean {
@@ -31,7 +68,11 @@ export function isCreditSaleTerm(terms: string): boolean {
 
 export function isImmediateSaleTerm(terms: string): boolean {
   const t = normalizeSaleTerms(terms);
-  return t === "CONTADO" || t === "TARJETA" || t === "TRANSFERENCIA" || t === "EFECTIVO";
+  return (IMMEDIATE_SALE_TERMS as readonly string[]).includes(t);
+}
+
+export function isNonCashImmediateSaleTerm(terms: string): boolean {
+  return isNonCashSaleTerm(terms);
 }
 
 /** Fecha de vencimiento de los plazos fijos, calculada desde la fecha de venta. */

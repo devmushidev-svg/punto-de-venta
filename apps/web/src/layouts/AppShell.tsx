@@ -1,12 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SaleDocumentToolbarSetterContext } from "./SaleDocumentToolbarContext";
 import type { LucideIcon } from "lucide-react";
 import {
   ArrowLeftRight,
   BarChart3,
   Building2,
-  ChevronsLeft,
-  ChevronsRight,
+  ChevronDown,
   CircleHelp,
   ClipboardList,
   Cloud,
@@ -21,9 +20,8 @@ import {
   LogOut,
   Menu,
   Package,
-  PanelLeftClose,
-  PanelLeftOpen,
   PackageSearch,
+  Plus,
   PlusCircle,
   Receipt,
   ScanSearch,
@@ -41,9 +39,9 @@ import {
 } from "lucide-react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth, type UserInfo } from "../auth/AuthContext";
-import { isSaleDocPath, isSaleDocumentPath, isSalesListPath } from "../lib/appUrl";
+import { isSaleDocPath, isSaleDocumentPath } from "../lib/appUrl";
 import { hasPermission, PERMISSION_KEYS, type PermissionKey } from "../lib/permissions";
-import { BrandLockup, BrandLogo } from "../components/BrandLogo";
+import { BrandLockup } from "../components/BrandLogo";
 import { Button } from "../components/ui";
 import { OfflineBadge } from "../components/OfflineBadge";
 import { AppAmbient } from "../components/AppAmbient";
@@ -87,12 +85,13 @@ function normalizeSalesWorkflow(v: unknown): SalesWorkflow {
 /** Acción global siempre disponible; se pinta como botón, no como enlace de lista. */
 const NEW_SALE: NavItem = { to: "/venta", label: "Nueva venta", icon: PlusCircle, end: true };
 
-/** Destinos de uso diario: sin etiqueta de grupo, siempre arriba. */
+/** Destinos de uso diario: siempre visibles en la barra superior. */
 const PRIMARY_ITEMS: NavItem[] = [
   { to: "/", label: "Inicio", icon: Home, end: true },
   { to: "/ventas", label: "Ventas", icon: ListOrdered, end: true },
   { to: "/productos", label: "Productos", icon: Package },
   { to: "/caja", label: "Caja", icon: Wallet },
+  { to: "/clientes", label: "Clientes", icon: Users },
 ];
 
 type NavSectionDef = { id: string; label: string; items: NavItem[] };
@@ -124,7 +123,6 @@ const SECTIONS: NavSectionDef[] = [
     id: "directorio",
     label: "Directorio",
     items: [
-      { to: "/clientes", label: "Clientes", icon: Users },
       { to: "/proveedores", label: "Proveedores", icon: Warehouse },
     ],
   },
@@ -190,18 +188,169 @@ function pageTitle(pathname: string): string {
   return prefix?.label ?? "MultiPOS";
 }
 
-const SIDEBAR_STORAGE_KEY = "pf-sidebar-expanded";
+type WorkspaceTab = {
+  /** Clave estable para deduplicar (ruta base en módulos; ruta completa en /venta?tab=... y /ventas/:id/editar). */
+  key: string;
+  /** Ruta completa para navegar (incluye ?tab=...). */
+  path: string;
+  label: string;
+};
 
-function readSidebarExpanded(): boolean {
+const MAX_WORKSPACE_TABS = 8;
+
+function workspaceTabsStorageKey(orgId?: string, userId?: string): string {
+  return `pf-workspace-tabs:${orgId ?? "local"}:${userId ?? "user"}`;
+}
+
+function tabIconForPath(pathname: string): LucideIcon {
+  if (/^\/ventas\/[^/]+\/editar$/.test(pathname)) return Receipt;
+  if (/^\/ventas\/[^/]+\/(ticket|comprobante)$/.test(pathname)) return Printer;
+  if (pathname === "/venta" || pathname === "/venta/buscar-producto") return Receipt;
+  const exact = ALL_ITEMS.find((i) => i.to === pathname);
+  if (exact) return exact.icon;
+  const prefix = ALL_ITEMS.filter((i) => i.to !== "/" && pathname.startsWith(`${i.to}/`)).sort(
+    (a, b) => b.to.length - a.to.length,
+  )[0];
+  return prefix?.icon ?? FileText;
+}
+
+function resolveTabDescriptor(
+  pathname: string,
+  search: string,
+  existingTabs: WorkspaceTab[],
+): WorkspaceTab | null {
+  if (pathname !== "/venta") return null;
+  const fullPath = `${pathname}${search}`;
+  const existing = existingTabs.find((t) => t.key === fullPath);
+  if (existing) return existing;
+  const saleCount = existingTabs.filter((t) => isNewSaleTabPath(t.path)).length;
+  return { key: fullPath, path: fullPath, label: `Venta ${saleCount + 1}` };
+}
+
+function readWorkspaceTabs(key: string): WorkspaceTab[] {
   try {
-    const raw = localStorage.getItem(SIDEBAR_STORAGE_KEY);
-    if (raw === "0") return false;
-    if (raw === "1") return true;
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (t): t is WorkspaceTab =>
+          Boolean(t) &&
+          typeof t === "object" &&
+          typeof (t as WorkspaceTab).key === "string" &&
+          typeof (t as WorkspaceTab).path === "string" &&
+          typeof (t as WorkspaceTab).label === "string" &&
+          isNewSaleTabPath((t as WorkspaceTab).path),
+      )
+      .slice(-MAX_WORKSPACE_TABS);
   } catch {
-    /* modo privado */
+    return [];
   }
-  // Sin preferencia guardada: en pantallas angostas empieza contraída para dejar espacio a la venta.
-  return typeof window === "undefined" || window.innerWidth >= 1400;
+}
+
+function MoreNavMenu({
+  salesWorkflow,
+  openTabKeys,
+}: {
+  salesWorkflow: SalesWorkflow;
+  openTabKeys: Set<string>;
+}) {
+  const { user } = useAuth();
+  const location = useLocation();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  const sections = sectionsFor(salesWorkflow)
+    .map((s) => ({ ...s, items: s.items.filter((i) => canSeeNavItem(user, i)) }))
+    .filter((s) => s.items.length > 0);
+
+  const anyActive = sections.some((s) =>
+    s.items.some((i) => location.pathname === i.to || (i.to !== "/" && location.pathname.startsWith(`${i.to}/`))),
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  if (sections.length === 0) return null;
+
+  return (
+    <div className="relative" ref={ref}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        className={`inline-flex min-h-9 items-center gap-1 rounded-lg px-2.5 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] ${
+          anyActive || open
+            ? "bg-pf-primary-soft text-[color:var(--pf-sidebar-active-ink)]"
+            : "text-pf-text-secondary hover:bg-pf-surface hover:text-pf-text"
+        }`}
+      >
+        <span>Más</span>
+        <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} strokeWidth={2} aria-hidden />
+      </button>
+
+      {open ? (
+        <div
+          role="menu"
+          className="pf-menu-panel absolute left-0 top-[calc(100%+0.4rem)] z-50 grid w-[min(92vw,34rem)] grid-cols-2 gap-4 p-4"
+        >
+          {sections.map((section) => (
+            <div key={section.id} className="min-w-0">
+              <p className="mb-1.5 px-2 text-xs font-bold uppercase tracking-wide text-pf-muted">
+                {section.label}
+              </p>
+              <div className="flex flex-col gap-0.5">
+                {section.items.map((item) => {
+                  const Icon = item.icon;
+                  const isOpen = openTabKeys.has(item.to);
+                  return (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      end={item.end ?? false}
+                      onClick={() => setOpen(false)}
+                      className={({ isActive }) =>
+                        `flex min-h-9 items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm font-medium transition-colors ${
+                          isActive
+                            ? "bg-pf-primary-soft font-semibold text-[color:var(--pf-sidebar-active-ink)]"
+                            : "text-pf-text-secondary hover:bg-pf-surface hover:text-pf-text"
+                        }`
+                      }
+                    >
+                      <Icon className="h-4 w-4 shrink-0" strokeWidth={1.9} aria-hidden />
+                      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                      {isOpen ? (
+                        <span
+                          className="h-2 w-2 shrink-0 rounded-full bg-pf-primary"
+                          title="Venta abierta"
+                          aria-label="Venta abierta"
+                        />
+                      ) : null}
+                    </NavLink>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 function SidebarLink({
@@ -386,47 +535,63 @@ function UserMenu({ onLock, onLogout, buildVersion }: { onLock: () => void; onLo
   );
 }
 
-/** Chip de documento abierto: conserva el acceso a una venta en curso sin ocupar una fila entera. */
-function OpenDocChip({
-  label,
+/** Pestaña unificada de módulo o documento abierto en la franja superior. */
+function WorkspaceTabPill({
+  tab,
   active,
+  canClose,
   onOpen,
   onClose,
 }: {
-  label: string;
+  tab: WorkspaceTab;
   active: boolean;
+  canClose: boolean;
   onOpen: () => void;
   onClose: () => void;
 }) {
+  const pathname = tab.path.split("?")[0];
+  const Icon = tabIconForPath(pathname);
   return (
     <div
-      className={`inline-flex shrink-0 items-stretch overflow-hidden rounded-lg border text-xs font-semibold ${
-        active ? "border-[color:var(--pf-primary-mid)] bg-pf-primary-soft text-[color:var(--pf-sale-tab-ink)]" : "border-pf-border text-pf-text-tertiary"
+      role="tab"
+      aria-selected={active}
+      className={`group relative inline-flex h-8 shrink-0 items-center rounded-t-lg border border-b-0 text-xs transition-colors ${
+        active
+          ? "border-pf-border bg-pf-surface-elevated font-bold text-pf-text shadow-[inset_0_2px_0_0_var(--pf-primary)]"
+          : "border-transparent bg-transparent font-medium text-pf-text-secondary hover:border-pf-border/70 hover:bg-white/65 hover:text-pf-text"
       }`}
     >
-      <button type="button" onClick={onOpen} className="min-h-11 max-w-[10rem] truncate px-2.5 py-1.5">
-        {label}
-      </button>
       <button
         type="button"
-        onClick={onClose}
-        aria-label={`Cerrar ${label}`}
-        className="flex min-h-11 min-w-11 items-center justify-center px-1.5 transition-colors hover:bg-[color:var(--pf-surface-muted)]"
+        onClick={onOpen}
+        title={tab.label}
+        className="inline-flex h-full max-w-[11rem] items-center gap-1.5 truncate px-2.5 leading-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[color:var(--pf-primary-mid)]"
       >
-        <X className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
+        <Icon
+          className={`h-3.5 w-3.5 shrink-0 ${active ? "text-pf-primary-hover" : "text-pf-text-tertiary"}`}
+          strokeWidth={2}
+          aria-hidden
+        />
+        <span className="truncate">{tab.label}</span>
       </button>
+      {canClose ? (
+        <button
+          type="button"
+          onClick={onClose}
+          title={`Cerrar ${tab.label}`}
+          aria-label={`Cerrar ${tab.label}`}
+          className={`mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded transition-colors ${
+            active
+              ? "text-pf-text-tertiary hover:bg-pf-surface-muted hover:text-pf-text"
+              : "text-pf-text-tertiary/70 hover:bg-black/10 hover:text-pf-text"
+          }`}
+        >
+          <X className="h-3 w-3 shrink-0" strokeWidth={2.2} aria-hidden />
+        </button>
+      ) : null}
     </div>
   );
 }
-
-function saleDocumentTabLabel(pathname: string): string {
-  if (/^\/ventas\/[^/]+\/editar$/.test(pathname)) return "Editar venta";
-  if (pathname === "/venta/buscar-producto") return "Buscar producto";
-  if (pathname === "/venta/tactil") return "Venta táctil";
-  return "Venta";
-}
-
-type SaleDocTab = { path: string; label: string };
 
 function isNewSaleTabPath(path: string): boolean {
   return path === "/venta" || path.startsWith("/venta?");
@@ -452,17 +617,16 @@ export function AppShell({ children }: { children?: ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [sidebarExpanded, setSidebarExpanded] = useState(readSidebarExpanded);
   const [screenLocked, setScreenLocked] = useState(false);
   const [lockPw, setLockPw] = useState("");
   const [lockErr, setLockErr] = useState("");
   const [lockBusy, setLockBusy] = useState(false);
   const buildVersion = import.meta.env.VITE_APP_BUILD?.trim() || "";
   const [saleToolbarSlot, setSaleToolbarSlot] = useState<ReactNode>(null);
-  const [salesListTabOpen, setSalesListTabOpen] = useState(false);
-  const [saleDocTabs, setSaleDocTabs] = useState<SaleDocTab[]>([]);
   const [newSaleConfirmOpen, setNewSaleConfirmOpen] = useState(false);
   const [salesWorkflow, setSalesWorkflow] = useState<SalesWorkflow>("mixed");
+  const tabsStorageKey = workspaceTabsStorageKey(organization?.id, user?.id);
+  const [workspaceTabs, setWorkspaceTabs] = useState<WorkspaceTab[]>(() => readWorkspaceTabs(tabsStorageKey));
   const [syncStatus, setSyncStatus] = useState<{
     pendingEvents: number;
     failedEvents: number;
@@ -470,17 +634,45 @@ export function AppShell({ children }: { children?: ReactNode }) {
     mode: string;
   } | null>(null);
 
-  /** Solo se guarda lo que el usuario eligió; si nunca tocó el botón, se decide por el ancho de pantalla. */
-  const toggleSidebar = useCallback(() => {
-    setSidebarExpanded((v) => {
-      try {
-        localStorage.setItem(SIDEBAR_STORAGE_KEY, v ? "0" : "1");
-      } catch {
-        /* modo privado */
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" as ScrollBehavior });
+  }, [location.pathname]);
+
+  useEffect(() => {
+    function onGlobalSpeedKey(e: KeyboardEvent) {
+      if (screenLocked) return;
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        const routes: Record<string, string> = {
+          "1": "/venta",
+          "2": "/",
+          "3": "/ventas",
+          "4": "/productos",
+          "5": "/caja",
+          "6": "/clientes",
+        };
+        const dest = routes[e.key];
+        if (dest) {
+          e.preventDefault();
+          navigate(dest);
+          return;
+        }
       }
-      return !v;
-    });
-  }, []);
+      if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const t = e.target as HTMLElement | null;
+        if (t && t.closest("input, textarea, select, [contenteditable=true]")) return;
+        const search = document.querySelector<HTMLInputElement>(
+          'main input[type="search"], main input[id*="search"], main input[placeholder*="Buscar"], main input[placeholder*="Código"], main input[placeholder*="Cliente"]',
+        );
+        if (search && !search.disabled) {
+          e.preventDefault();
+          search.focus();
+          search.select();
+        }
+      }
+    }
+    window.addEventListener("keydown", onGlobalSpeedKey);
+    return () => window.removeEventListener("keydown", onGlobalSpeedKey);
+  }, [navigate, screenLocked]);
 
   useEffect(() => {
     if (!token) {
@@ -516,17 +708,57 @@ export function AppShell({ children }: { children?: ReactNode }) {
   }, [token]);
 
   useEffect(() => {
-    if (isSalesListPath(location.pathname)) setSalesListTabOpen(true);
-    if (isSaleDocPath(location.pathname)) {
-      const path = `${location.pathname}${location.search}`;
-      setSaleDocTabs((prev) => {
-        if (prev.some((t) => t.path === path)) return prev;
-        const baseLabel = saleDocumentTabLabel(location.pathname);
-        const label = location.pathname === "/venta" ? `Venta ${prev.length + 1}` : baseLabel;
-        return [...prev, { path, label }];
-      });
+    setWorkspaceTabs(readWorkspaceTabs(tabsStorageKey));
+  }, [tabsStorageKey]);
+
+  const saveWorkspaceTabs = (next: WorkspaceTab[]) => {
+    try {
+      localStorage.setItem(tabsStorageKey, JSON.stringify(next));
+    } catch {
+      /* sin almacenamiento disponible */
     }
-  }, [location.pathname, location.search]);
+  };
+
+  useEffect(() => {
+    setWorkspaceTabs((prev) => {
+      const desc = resolveTabDescriptor(location.pathname, location.search, prev);
+      if (!desc) return prev;
+      const existingIdx = prev.findIndex((t) => t.key === desc.key);
+      if (existingIdx >= 0) {
+        const cur = prev[existingIdx];
+        if (cur.path === desc.path && cur.label === desc.label) return prev;
+        const updated = [...prev];
+        updated[existingIdx] = desc;
+        saveWorkspaceTabs(updated);
+        return updated;
+      }
+      const next = [...prev, desc];
+      const trimmed = next.length > MAX_WORKSPACE_TABS ? next.slice(next.length - MAX_WORKSPACE_TABS) : next;
+      saveWorkspaceTabs(trimmed);
+      return trimmed;
+    });
+  }, [location.pathname, location.search, tabsStorageKey]);
+
+  function closeWorkspaceTab(tab: WorkspaceTab, index: number) {
+    if (isNewSaleTabPath(tab.path)) {
+      const storageKey = saleDraftStorageKeyFor(tab.path);
+      if (storageKey) {
+        try {
+          sessionStorage.removeItem(storageKey);
+        } catch {
+          /* sin almacenamiento disponible */
+        }
+      }
+    }
+    const remaining = workspaceTabs.filter((t) => t.key !== tab.key);
+    setWorkspaceTabs(remaining);
+    saveWorkspaceTabs(remaining);
+    const activeKey = resolveTabDescriptor(location.pathname, location.search, workspaceTabs)?.key;
+    if (tab.key === activeKey) {
+      const fallback = remaining[index - 1] ?? remaining[index] ?? remaining[0];
+      navigate(fallback?.path ?? "/");
+    }
+  }
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -543,12 +775,13 @@ export function AppShell({ children }: { children?: ReactNode }) {
   }, [menuOpen]);
 
   const saleDoc = isSaleDocumentPath(location.pathname);
-  const onSalesList = isSalesListPath(location.pathname);
-  const onSaleDoc = isSaleDocPath(location.pathname);
+  const onSaleDoc = isSaleDocPath(location.pathname) && location.pathname !== "/venta/tactil";
   const currentPath = `${location.pathname}${location.search}`;
+  const activeTabKey = resolveTabDescriptor(location.pathname, location.search, workspaceTabs)?.key ?? "";
+  const openTabKeys = new Set(workspaceTabs.map((t) => t.key));
   const activeNewSalePath =
-    saleDocTabs.find((tab) => tab.path === currentPath && isNewSaleTabPath(tab.path))?.path ??
-    saleDocTabs.find((tab) => isNewSaleTabPath(tab.path))?.path ??
+    workspaceTabs.find((tab) => tab.path === currentPath && isNewSaleTabPath(tab.path))?.path ??
+    workspaceTabs.find((tab) => isNewSaleTabPath(tab.path))?.path ??
     null;
 
   useEffect(() => {
@@ -619,114 +852,22 @@ export function AppShell({ children }: { children?: ReactNode }) {
       ? "text-pf-warning"
       : "text-pf-success";
 
-  /**
-   * Franja de acciones del documento de venta (contrato con NewSalePage vía
-   * SaleDocumentToolbarSetterContext). Se pinta una sola vez para escritorio y móvil.
-   */
-  const saleToolbarStrip =
-    saleDoc && saleToolbarSlot && !hideChromeForPrint ? (
-      <div className="pf-ribbon-shell print:hidden">
-        <div className="pf-document-toolbar-actions flex min-h-11 flex-row flex-wrap items-center gap-1 px-1.5 py-1 lg:px-3" role="toolbar" aria-label="Acciones del documento de venta">
-          {saleToolbarSlot}
-        </div>
-      </div>
-    ) : null;
-
-  const openDocChips = (
-    <>
-      {salesListTabOpen ? (
-        <OpenDocChip
-          label="Lista de ventas"
-          active={onSalesList}
-          onOpen={() => navigate("/ventas")}
-          onClose={() => {
-            setSalesListTabOpen(false);
-            if (onSalesList) navigate(saleDocTabs[0]?.path ?? "/");
-          }}
-        />
-      ) : null}
-      {saleDocTabs.map((tab, index) => (
-        <OpenDocChip
-          key={tab.path}
-          label={tab.label}
-          active={tab.path === currentPath}
-          onOpen={() => navigate(tab.path)}
-          onClose={() => {
-            const storageKey = saleDraftStorageKeyFor(tab.path);
-            if (storageKey) {
-              try {
-                sessionStorage.removeItem(storageKey);
-              } catch {
-                /* sin almacenamiento disponible */
-              }
-            }
-            setSaleDocTabs((prev) => prev.filter((t) => t.path !== tab.path));
-            if (tab.path === currentPath) {
-              const remaining = saleDocTabs.filter((t) => t.path !== tab.path);
-              const fallback = remaining[index - 1]?.path ?? remaining[index]?.path;
-              navigate(fallback ?? (salesListTabOpen ? "/ventas" : "/"));
-            }
-          }}
-        />
-      ))}
-    </>
-  );
+  const hasSaleToolbar = Boolean(saleDoc && saleToolbarSlot && !hideChromeForPrint);
 
   return (
     <SaleDocumentToolbarSetterContext.Provider value={setSaleToolbarSlot}>
-      <div className={`relative isolate flex min-h-screen min-h-dvh${hideChromeForPrint ? " print:bg-white" : ""}`}>
+      <div className={`relative isolate flex min-h-screen min-h-dvh flex-col${hideChromeForPrint ? " print:bg-white" : ""}`}>
         {hideChromeForPrint ? null : <AppAmbient className="print:hidden" />}
-        {/* Barra lateral (escritorio) */}
-        <aside
-          className={`pf-sidebar-shell fixed inset-y-0 left-0 z-30 hidden h-dvh shrink-0 flex-col md:flex print:hidden ${
-            sidebarExpanded ? "w-60" : "w-16"
-          }`}
-        >
-          <div className={`flex h-12 shrink-0 items-center border-b border-[color:var(--pf-sidebar-border)] ${sidebarExpanded ? "px-3" : "justify-center px-2"}`}>
-            <NavLink
-              to="/"
-              className="flex min-w-0 items-center rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-pf-primary focus-visible:ring-offset-2"
-              aria-label="Ir al inicio"
-            >
-              {sidebarExpanded ? <BrandLockup size={28} /> : <BrandLogo size={26} />}
-            </NavLink>
-          </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-3 [scrollbar-width:thin]">
-            <SidebarNav expanded={sidebarExpanded} salesWorkflow={salesWorkflow} onSaleDoc={onSaleDoc} onNewSale={openNewSale} />
-          </div>
-
-          <div className="shrink-0 border-t border-[color:var(--pf-sidebar-border)] p-2">
-            <button
-              type="button"
-              onClick={toggleSidebar}
-              aria-label={sidebarExpanded ? "Contraer menú" : "Expandir menú"}
-              title={sidebarExpanded ? "Contraer menú" : "Expandir menú"}
-              className={`pf-sidebar-item-idle flex min-h-9 w-full items-center gap-2.5 rounded-lg text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] ${
-                sidebarExpanded ? "px-3" : "justify-center px-2"
-              }`}
-            >
-              {sidebarExpanded ? (
-                <>
-                  <ChevronsLeft className="h-[18px] w-[18px] shrink-0" strokeWidth={1.9} aria-hidden />
-                  <span>Contraer</span>
-                </>
-              ) : (
-                <ChevronsRight className="h-[18px] w-[18px] shrink-0" strokeWidth={1.9} aria-hidden />
-              )}
-            </button>
-          </div>
-        </aside>
-
-        <div className={`relative z-10 flex min-w-0 flex-1 flex-col ${sidebarExpanded ? "md:ml-60" : "md:ml-16"}`}>
-          {/* Cabecera compacta */}
+        <div className="relative z-10 flex min-w-0 flex-1 flex-col">
+          {/* Barra superior única de navegación */}
           <header
             className={`pf-app-shell-header sticky top-0 z-20 print:hidden${hideChromeForPrint ? " print:hidden" : ""}`}
           >
-            <div className="flex h-14 items-center gap-2 px-3 md:h-14 md:gap-4 md:px-5">
+            <div className="mx-auto flex h-14 max-w-[90rem] items-center gap-2 px-3 md:gap-3 md:px-5">
               <button
                 type="button"
-                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-pf-border text-pf-text-secondary transition-colors hover:bg-pf-surface md:hidden"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-pf-control-border text-pf-text transition-colors hover:bg-pf-surface md:hidden"
                 onClick={() => setMenuOpen(true)}
                 aria-expanded={menuOpen}
                 aria-controls="mobile-navigation"
@@ -734,69 +875,135 @@ export function AppShell({ children }: { children?: ReactNode }) {
               >
                 <Menu className="h-5 w-5 shrink-0" strokeWidth={1.9} aria-hidden />
               </button>
-              <button
-                type="button"
-                className="hidden min-h-9 min-w-9 shrink-0 items-center justify-center rounded-lg text-pf-text-secondary transition-colors hover:bg-pf-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] md:inline-flex"
-                onClick={toggleSidebar}
-                aria-label={sidebarExpanded ? "Ocultar menú lateral" : "Mostrar menú lateral"}
-                title={sidebarExpanded ? "Ocultar menú lateral" : "Mostrar menú lateral"}
+
+              <NavLink
+                to="/"
+                className="flex shrink-0 items-center rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-pf-primary focus-visible:ring-offset-2"
+                aria-label="Ir al inicio"
               >
-                {sidebarExpanded ? (
-                  <PanelLeftClose className="h-5 w-5 shrink-0" strokeWidth={1.9} aria-hidden />
-                ) : (
-                  <PanelLeftOpen className="h-5 w-5 shrink-0" strokeWidth={1.9} aria-hidden />
-                )}
-              </button>
+                <BrandLockup size={26} />
+              </NavLink>
 
-              <div className="flex min-w-0 flex-1 items-center gap-3">
-                <h1 className="min-w-0 shrink-0 truncate text-base font-semibold tracking-tight text-pf-text">{title}</h1>
-                <div className="hidden min-w-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] md:flex">
-                  {openDocChips}
-                </div>
-              </div>
+              <span className="truncate text-sm font-bold text-pf-text md:hidden">{title}</span>
 
-              <div className="flex shrink-0 items-center gap-2">
+              <nav className="hidden min-w-0 flex-1 items-center gap-1 md:flex" aria-label="Navegación principal">
+                <button
+                  type="button"
+                  onClick={openNewSale}
+                  title="Nueva venta (Alt+1)"
+                  aria-current={onSaleDoc ? "page" : undefined}
+                  className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] ${
+                    onSaleDoc
+                      ? "bg-pf-primary-soft text-[color:var(--pf-sidebar-active-ink)] shadow-[inset_0_0_0_1px_var(--pf-primary-mid)]"
+                      : "bg-pf-primary text-[color:var(--pf-primary-foreground)] hover:bg-pf-primary-hover"
+                  }`}
+                >
+                  <PlusCircle className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                  <span>Vender</span>
+                </button>
+
+                {PRIMARY_ITEMS.filter((item) => canSeeNavItem(user, item)).map((item, idx) => (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.end ?? false}
+                    title={`${item.label} (Alt+${idx + 2})`}
+                    className={({ isActive }) =>
+                      `inline-flex min-h-9 shrink-0 items-center rounded-lg px-2.5 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] ${
+                        isActive
+                          ? "bg-pf-primary-soft text-[color:var(--pf-sidebar-active-ink)]"
+                          : "text-pf-text-secondary hover:bg-pf-surface hover:text-pf-text"
+                      }`
+                    }
+                  >
+                    {item.label}
+                  </NavLink>
+                ))}
+
+                <MoreNavMenu salesWorkflow={salesWorkflow} openTabKeys={openTabKeys} />
+              </nav>
+
+              <div className="ml-auto flex min-w-0 shrink-0 items-center gap-2">
                 <div
-                  className="hidden items-center gap-1.5 text-xs font-medium text-pf-text-tertiary lg:flex"
+                  className="hidden min-w-0 items-center gap-1.5 text-xs font-medium text-pf-text-tertiary xl:flex"
                   title={`${organization?.name ?? ""} · ${branch?.name ?? "Sucursal local"} / ${device?.name ?? "Dispositivo local"}`}
                 >
                   <Building2 className="h-3.5 w-3.5 shrink-0 text-pf-muted" strokeWidth={1.9} aria-hidden />
-                  <span className="max-w-[150px] truncate">{organization?.name}</span>
-                  <span className="text-pf-border-strong" aria-hidden>
+                  <span className="hidden max-w-[140px] truncate 2xl:inline">{organization?.name}</span>
+                  <span className="hidden text-pf-border-strong 2xl:inline" aria-hidden>
                     ·
                   </span>
-                  <span className="max-w-[110px] truncate">
+                  <span className="max-w-[96px] truncate">
                     {branch?.code ?? "LOCAL"}/{device?.code ?? "CAJA"}
                   </span>
                 </div>
-                {syncLabel && (
+                {syncLabel ? (
                   <span
-                    className={`hidden items-center gap-1.5 text-xs font-semibold xl:inline-flex ${syncInk}`}
+                    className={`hidden items-center gap-1.5 text-xs font-semibold 2xl:inline-flex ${syncInk}`}
                     title={`Estado de sincronización: ${syncLabel}`}
                   >
                     <Cloud className="h-3.5 w-3.5 shrink-0" strokeWidth={1.9} aria-hidden />
                     {syncLabel}
                   </span>
-                )}
+                ) : null}
                 <OfflineBadge />
                 <UserMenu onLock={() => { setScreenLocked(true); setLockPw(""); setLockErr(""); }} onLogout={doLogout} buildVersion={buildVersion} />
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 overflow-x-auto border-t border-pf-border px-3 py-1.5 [scrollbar-width:none] md:hidden empty:hidden">
-              {openDocChips}
-            </div>
+            {/* Franja de pestañas: solo aparece cuando hay 2+ ventas abiertas en paralelo */}
+            {!hideChromeForPrint && location.pathname === "/venta" && workspaceTabs.length > 1 ? (
+              <div className="border-t border-pf-border bg-[#ece5db]/85 print:hidden">
+                <div
+                  role="tablist"
+                  aria-label="Ventas simultáneas"
+                  className="mx-auto flex max-w-[90rem] items-end gap-1 overflow-x-auto px-3 pt-1.5 [scrollbar-width:none] md:px-5"
+                >
+                  {workspaceTabs.map((tab, index) => (
+                    <WorkspaceTabPill
+                      key={tab.key}
+                      tab={tab}
+                      active={tab.key === activeTabKey}
+                      canClose={workspaceTabs.length > 1}
+                      onOpen={() => navigate(tab.path)}
+                      onClose={() => closeWorkspaceTab(tab, index)}
+                    />
+                  ))}
+                  <button
+                    type="button"
+                    onClick={createAnotherSale}
+                    title="Abrir otra venta simultánea"
+                    aria-label="Abrir otra venta simultánea"
+                    className="mb-1 ml-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-pf-text-tertiary transition-colors hover:bg-white/75 hover:text-pf-text"
+                  >
+                    <Plus className="h-3.5 w-3.5" strokeWidth={2.2} aria-hidden />
+                  </button>
+                </div>
+              </div>
+            ) : null}
 
-            {saleToolbarStrip}
+            {hasSaleToolbar ? (
+              <div className="border-t border-pf-border bg-pf-surface-elevated print:hidden">
+                <div className="mx-auto max-w-[90rem] overflow-x-auto overscroll-x-contain [scrollbar-width:none]">
+                  <div
+                    className="pf-document-toolbar-actions flex min-h-11 flex-row items-center gap-1.5 px-3 py-1 md:px-5"
+                    role="toolbar"
+                    aria-label="Acciones del documento"
+                  >
+                    {saleToolbarSlot}
+                  </div>
+                </div>
+              </div>
+            ) : null}
           </header>
 
           <main
-            className={`min-w-0 flex-1 py-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:py-6 md:pb-8 ${
+            className={`mx-auto w-full max-w-[90rem] min-w-0 flex-1 py-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:py-5 md:pb-8 ${
               hideChromeForPrint
                 ? "px-4 md:px-6 print:bg-white print:p-4 md:print:px-8"
                 : saleDocWideLayout
-                  ? "px-2 sm:px-3 md:px-4 lg:px-5"
-                  : "px-4 md:px-6"
+                  ? "px-2 sm:px-3 md:px-5"
+                  : "px-3 sm:px-4 md:px-5"
             }`}
           >
             {children ?? <Outlet />}
