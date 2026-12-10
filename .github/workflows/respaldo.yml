@@ -111,7 +111,7 @@ jobs:
           name="respaldo-$(date -u +%Y-%m-%d).dump.gpg"
           gpg --batch --yes --pinentry-mode loopback --passphrase "$PASS" \
             --symmetric --cipher-algo AES256 --output "$name" respaldo.dump
-          shred -u respaldo.dump
+          sudo shred -u respaldo.dump # lo creó el contenedor como root
           echo "ARCHIVO=$name" >> "$GITHUB_ENV"
 
       - name: Guardar 30 días
