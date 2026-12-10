@@ -18,7 +18,7 @@ import { createMiddleware } from "hono/factory";
 import { prisma } from "./lib/prisma.js";
 import { checkSchema } from "./lib/schemaCheck.js";
 import { reportError } from "./lib/errorReport.js";
-import { signToken, verifyToken, verifyPassword, hashPassword, normalizeUsername, passwordFingerprint, verifyPasswordResetToken } from "./lib/auth.js";
+import { signToken, verifyToken, verifyPassword, hashPassword, normalizeUsername, passwordFingerprint, verifyPasswordResetToken, signTrustedDevice, verifyTrustedDevice } from "./lib/auth.js";
 import { mailEnabled } from "./lib/mail.js";
 import { sendRecoveryEmail } from "./lib/accessRecovery.js";
 import {
@@ -581,24 +581,33 @@ function loginSubjectKey(ip: string, orgId: string, username: string): string {
   return `login:${ip}:${orgId}:${username}`;
 }
 
+/**
+ * Computadoras de la tienda (con la marca de signTrustedDevice) nunca quedan bloqueadas por
+ * intentos de otros: ni por la conexión compartida ni por alguien que pruebe contraseñas desde
+ * otro lugar. Solo tienen su propio tope, por equipo y usuario, que una persona no alcanza.
+ * Los equipos desconocidos siguen con los límites por conexión y por cuenta.
+ */
+const TRUSTED_DEVICE_MAX_FAILS = 30;
+const LOGIN_BLOCKED_BODY = { error: "Demasiados intentos fallidos. Intente de nuevo más tarde." };
+
 app.post("/auth/login", async (c) => {
   c.header("Cache-Control", "private, no-store");
   const loginIp = clientIpFromHeaders((name) => c.req.header(name));
-  if (await isLoginBlocked(loginIp)) {
-    return c.json({ error: "Demasiados intentos fallidos. Intente de nuevo más tarde." }, 429);
-  }
 
   let body: {
     organizationSlug?: string;
     organizationId?: string;
     username?: string;
     password?: string;
+    trustedDevice?: string;
   };
   try {
     body = await c.req.json();
   } catch {
     return c.json({ error: LOGIN_GENERIC_ERROR }, 400);
   }
+  const trustClaim = body && typeof body === "object" ? verifyTrustedDevice(body.trustedDevice) : null;
+  if (!trustClaim && (await isLoginBlocked(loginIp))) return c.json(LOGIN_BLOCKED_BODY, 429);
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     await registerLoginFailure(loginIp);
     return c.json({ error: LOGIN_GENERIC_ERROR }, 400);
@@ -633,10 +642,16 @@ app.post("/auth/login", async (c) => {
     orgId = first.id;
   }
 
+  const trusted = trustClaim !== null && trustClaim.orgId === orgId;
+  // Una marca de otra empresa no vale aquí: ese equipo pasa por los límites normales.
+  if (trustClaim && !trusted && (await isLoginBlocked(loginIp))) return c.json(LOGIN_BLOCKED_BODY, 429);
   const subjectKey = loginSubjectKey(loginIp, orgId, username);
   const accountKey = `account:${orgId}:${username}`;
-  if ((await isLoginKeyBlocked(subjectKey)) || (await isLoginKeyBlocked(accountKey, accountLoginLimit()))) {
-    return c.json({ error: "Demasiados intentos fallidos. Intente de nuevo más tarde." }, 429);
+  const deviceKey = trusted ? `device:${trustClaim.deviceId}:${username}` : "";
+  if (trusted) {
+    if (await isLoginKeyBlocked(deviceKey, TRUSTED_DEVICE_MAX_FAILS)) return c.json(LOGIN_BLOCKED_BODY, 429);
+  } else if ((await isLoginKeyBlocked(subjectKey)) || (await isLoginKeyBlocked(accountKey, accountLoginLimit()))) {
+    return c.json(LOGIN_BLOCKED_BODY, 429);
   }
 
   const user = await prisma.user.findFirst({
@@ -645,6 +660,11 @@ app.post("/auth/login", async (c) => {
   });
   const passwordOk = await verifyPassword(password, user?.passwordHash ?? LOGIN_DUMMY_HASH);
   if (!user || !passwordOk) {
+    if (trusted) {
+      // Los errores en las cajas de la tienda no suman al bloqueo de la conexión ni de la cuenta.
+      const deviceLocked = await registerLoginKeyFailure(deviceKey, TRUSTED_DEVICE_MAX_FAILS);
+      return deviceLocked ? c.json(LOGIN_BLOCKED_BODY, 429) : c.json({ error: LOGIN_GENERIC_ERROR }, 401);
+    }
     const ipLocked = await registerLoginFailure(loginIp);
     const subjectLocked = await registerLoginKeyFailure(subjectKey);
     const accountLocked = await registerLoginKeyFailure(accountKey, accountLoginLimit());
@@ -654,9 +674,13 @@ app.post("/auth/login", async (c) => {
     return c.json({ error: LOGIN_GENERIC_ERROR }, 401);
   }
 
-  await clearLoginFailures(loginIp);
-  await clearLoginKeyFailures(subjectKey);
-  await clearLoginKeyFailures(accountKey);
+  if (trusted) {
+    await clearLoginKeyFailures(deviceKey);
+  } else {
+    await clearLoginFailures(loginIp);
+    await clearLoginKeyFailures(subjectKey);
+    await clearLoginKeyFailures(accountKey);
+  }
   if (subscriptionExpired(user.organization.trial)) return c.json(SUBSCRIPTION_EXPIRED_BODY, 402);
 
   const localContext = await ensureDefaultBranchDevice(user.organizationId);
@@ -671,6 +695,8 @@ app.post("/auth/login", async (c) => {
   });
   return c.json({
     token,
+    // Se renueva en cada entrada correcta: el equipo queda marcado como de la tienda un año más.
+    trustedDevice: signTrustedDevice(user.organizationId, trustClaim && trusted ? trustClaim.deviceId : randomUUID()),
     user: {
       id: user.id,
       username: user.username,

@@ -117,3 +117,23 @@ export function verifyPasswordResetToken(token: string): { userId: string; finge
     return null;
   }
 }
+
+/**
+ * Marca de «computadora de la tienda». Se entrega al entrar bien y vale un año para esa empresa.
+ * Con ella, los intentos fallidos de otros lugares (o de otras cajas de la misma conexión) no
+ * bloquean a este equipo. No reemplaza la contraseña: solo evita que la tienda quede afuera.
+ */
+export function signTrustedDevice(orgId: string, deviceId: string): string {
+  return jwt.sign({ purpose: "device", org: orgId, dev: deviceId }, SECRET, { expiresIn: "365d", algorithm: TOKEN_ALGORITHM });
+}
+
+export function verifyTrustedDevice(token: unknown): { orgId: string; deviceId: string } | null {
+  if (typeof token !== "string" || !token || token.length > 2000) return null;
+  try {
+    const d = jwt.verify(token, SECRET, { algorithms: [TOKEN_ALGORITHM] });
+    if (typeof d !== "object" || d.purpose !== "device" || typeof d.org !== "string" || typeof d.dev !== "string") return null;
+    return { orgId: d.org, deviceId: d.dev };
+  } catch {
+    return null;
+  }
+}

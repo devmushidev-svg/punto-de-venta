@@ -51,3 +51,28 @@ export function companyLogoSrc(url: string | null | undefined): string {
 
 /** Página de descargas de la app de Windows (siempre la última versión publicada). */
 export const WINDOWS_APP_URL = "https://github.com/devmushidev-svg/punto-de-venta/releases/latest";
+
+/**
+ * Marca de «computadora de la tienda» que da la API al entrar bien (una por empresa).
+ * Con ella este equipo no queda bloqueado por intentos fallidos hechos desde otros lugares.
+ * Se conserva al cerrar sesión: es del equipo, no del usuario.
+ */
+const TRUSTED_DEVICE_KEY = "pf_trusted_devices";
+
+function readTrustedDevices(): Record<string, string> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(TRUSTED_DEVICE_KEY) ?? "{}") as unknown;
+    return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function trustedDeviceFor(slug: string | undefined): string | undefined {
+  return slug ? readTrustedDevices()[slug.toLowerCase()] : undefined;
+}
+
+export function saveTrustedDevice(slug: string, token: string | undefined): void {
+  if (!token) return;
+  localStorage.setItem(TRUSTED_DEVICE_KEY, JSON.stringify({ ...readTrustedDevices(), [slug.toLowerCase()]: token }));
+}
