@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { apiFetch, clearSessionToken, getApiBase, getSessionToken, saveSessionToken, SESSION_KEY } from "../api/client";
+import { saveRecentOperator } from "../lib/recentOperators";
 
 export type UserInfo = {
   id: string;
@@ -67,6 +68,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setOrganization(me.organization);
       setBranch(me.branch ?? null);
       setDevice(me.device ?? null);
+      saveRecentOperator({
+        orgId: me.organization.id,
+        orgSlug: me.organization.slug,
+        orgName: me.organization.name,
+        username: me.user.username,
+        displayName: me.user.displayName,
+        role: me.user.role,
+      });
     } catch {
       if (t !== getSessionToken()) return;
       clearSessionToken();
@@ -128,6 +137,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setOrganization(res.organization);
       setBranch(res.branch ?? null);
       setDevice(res.device ?? null);
+      saveRecentOperator({
+        orgId: res.organization.id,
+        orgSlug: res.organization.slug,
+        orgName: res.organization.name,
+        username: res.user.username,
+        displayName: res.user.displayName,
+        role: res.user.role,
+      });
     },
     []
   );
