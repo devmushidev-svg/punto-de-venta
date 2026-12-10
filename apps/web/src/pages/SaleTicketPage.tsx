@@ -330,12 +330,12 @@ export function SaleTicketPage() {
           <TotalRow label="SUBTOTAL" value={formatMoney(sym, sale.subtotal)} />
           {ticket.showTaxBreakdown ? (
             <>
-              <TotalRow label="IMPORTE EXENTO" value={formatMoney(sym, rateGroup("0").base)} />
-              <TotalRow label="IMPORTE EXONERADO" value={formatMoney(sym, 0)} />
-              <TotalRow label="IMPORTE GRAVADO 15%" value={formatMoney(sym, rateGroup("15").base)} />
-              <TotalRow label="IMPORTE GRAVADO 18%" value={formatMoney(sym, rateGroup("18").base)} />
-              <TotalRow label="ISV 15%" value={formatMoney(sym, rateGroup("15").tax)} />
-              <TotalRow label="ISV 18%" value={formatMoney(sym, rateGroup("18").tax)} />
+              <TotalRow label="IMPORTE EXENTO" value={formatMoney(sym, sale.taxExempt ? 0 : rateGroup("0").base)} />
+              <TotalRow label="IMPORTE EXONERADO" value={formatMoney(sym, sale.taxExempt ? sale.subtotal : 0)} />
+              <TotalRow label="IMPORTE GRAVADO 15%" value={formatMoney(sym, sale.taxExempt ? 0 : rateGroup("15").base)} />
+              <TotalRow label="IMPORTE GRAVADO 18%" value={formatMoney(sym, sale.taxExempt ? 0 : rateGroup("18").base)} />
+              <TotalRow label="ISV 15%" value={formatMoney(sym, sale.taxExempt ? 0 : rateGroup("15").tax)} />
+              <TotalRow label="ISV 18%" value={formatMoney(sym, sale.taxExempt ? 0 : rateGroup("18").tax)} />
             </>
           ) : (
             <TotalRow label="ISV" value={formatMoney(sym, sale.tax)} />
@@ -383,11 +383,18 @@ export function SaleTicketPage() {
 
         {ticket.showSarFormat ? (
           <>
-            {exemptLabels.length ? (
+            {exemptLabels.length || sale.taxExempt ? (
               <div className="mt-3 text-center">
                 <p>DATOS DEL ADQUIRIENTE EXONERADO</p>
-                {exemptLabels.map((label) => (
-                  <p key={label}>{label}</p>
+                {[
+                  { label: exemptLabels[0] ?? "N. ORDEN DE COMPRA EXENTA:", value: sale.exemptOrderNumber },
+                  { label: exemptLabels[1] ?? "N. CONST. REGISTRO EXONERADO:", value: sale.exemptConstancyNumber },
+                  { label: exemptLabels[2] ?? "N. REGISTRO SAG:", value: sale.exemptSagNumber },
+                ].map((row) => (
+                  <p key={row.label}>
+                    {row.label}
+                    {row.value ? ` ${row.value}` : ""}
+                  </p>
                 ))}
               </div>
             ) : null}

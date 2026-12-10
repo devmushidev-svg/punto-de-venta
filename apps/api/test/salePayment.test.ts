@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveSalePayment, SalePaymentError } from "../src/lib/salePayment.js";
+import { normalizePaymentMethod, resolveSalePayment, SalePaymentError } from "../src/lib/salePayment.js";
 import { isImmediateSaleTerm, isNonCashSaleTerm, resolveSalePaid } from "../src/lib/saleTerms.js";
 
 describe("transferencia", () => {
@@ -35,5 +35,17 @@ describe("efectivo entregado", () => {
       paymentReference: null,
       amountTendered: null,
     });
+  });
+});
+
+describe("formas de pago en abonos, pagos CxP y gastos", () => {
+  it("normaliza acentos y valores permitidos con respaldo seguro en EFECTIVO", () => {
+    expect(normalizePaymentMethod("depósito")).toBe("DEPOSITO");
+    expect(normalizePaymentMethod("Transferencia")).toBe("TRANSFERENCIA");
+    expect(normalizePaymentMethod("cheque")).toBe("CHEQUE");
+    expect(normalizePaymentMethod("tarjeta")).toBe("TARJETA");
+    expect(normalizePaymentMethod("CONTADO")).toBe("EFECTIVO");
+    expect(normalizePaymentMethod(undefined)).toBe("EFECTIVO");
+    expect(normalizePaymentMethod("desconocido")).toBe("EFECTIVO");
   });
 });

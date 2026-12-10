@@ -183,7 +183,13 @@ export function assertValidUnitPrice(unitPrice: number): void {
 export async function allocateDocumentNumber(
   tx: Tx,
   orgId: string,
-  documentType: "QUOTE" | "SUPPLIER_ORDER" | "STOCK_TRANSFER" | "STOCK_ADJUSTMENT",
+  documentType:
+    | "QUOTE"
+    | "SUPPLIER_ORDER"
+    | "STOCK_TRANSFER"
+    | "STOCK_ADJUSTMENT"
+    | "RECEIVABLE_RECEIPT"
+    | "PAYABLE_RECEIPT",
   prefix: string,
   padding: number,
   existingCount: () => Promise<number>,

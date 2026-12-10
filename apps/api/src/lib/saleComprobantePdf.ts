@@ -312,12 +312,14 @@ export async function buildSaleComprobantePdf(
       doc.text(money(sym, sale.subtotal), boxLeft + labelW, ty, { width: valW, align: "right" });
       ty += 14;
       if (sale.lines.length > 0) {
+        const isExonerada = Boolean(sale.taxExempt);
         const sarTaxRows: [string, number][] = [
-          ["Importe exento", taxGroups["0"].base],
-          ["Importe gravado 15%", taxGroups["15"].base],
-          ["Importe gravado 18%", taxGroups["18"].base],
-          ["ISV 15%", taxGroups["15"].tax],
-          ["ISV 18%", taxGroups["18"].tax],
+          ["Importe exento", isExonerada ? 0 : taxGroups["0"].base],
+          ["Importe exonerado", isExonerada ? sale.subtotal : 0],
+          ["Importe gravado 15%", isExonerada ? 0 : taxGroups["15"].base],
+          ["Importe gravado 18%", isExonerada ? 0 : taxGroups["18"].base],
+          ["ISV 15%", isExonerada ? 0 : taxGroups["15"].tax],
+          ["ISV 18%", isExonerada ? 0 : taxGroups["18"].tax],
         ];
         doc.fontSize(8.5).fillColor("#444444");
         for (const [label, amount] of sarTaxRows) {
@@ -356,6 +358,32 @@ export async function buildSaleComprobantePdf(
     }
 
     doc.y = Math.max(leftSummaryEndY, ty) + 16;
+
+    if (sale.taxExempt) {
+      ensureSpace(58);
+      doc.font("Helvetica-Bold").fontSize(8.5).fillColor("#1C1917");
+      doc.text("DATOS DEL ADQUIRIENTE EXONERADO (SAR)", 48, doc.y, { width: doc.page.width - 96 });
+      doc.font("Helvetica").fontSize(8).fillColor("#444444");
+      doc.text(
+        `N° Orden de Compra Exenta: ${safeLine(sale.exemptOrderNumber?.trim() || "—", 80)}`,
+        48,
+        doc.y + 2,
+        { width: doc.page.width - 96 },
+      );
+      doc.text(
+        `N° Constancia de Registro Exonerado: ${safeLine(sale.exemptConstancyNumber?.trim() || "—", 80)}`,
+        48,
+        doc.y + 1,
+        { width: doc.page.width - 96 },
+      );
+      doc.text(
+        `N° Registro de la SAG: ${safeLine(sale.exemptSagNumber?.trim() || "—", 80)}`,
+        48,
+        doc.y + 1,
+        { width: doc.page.width - 96 },
+      );
+      doc.moveDown(0.8);
+    }
 
     if (hasSarBlock) {
       ensureSpace(64);

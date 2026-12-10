@@ -588,3 +588,311 @@ export async function buildPurchasesExcelBuffer(
     })),
   );
 }
+
+// ── 5. Payment Receipt PDFs (CxC / CxP) ─────────────────────────────────────
+
+function paymentMethodLabel(method: string): string {
+  switch ((method ?? "").toUpperCase()) {
+    case "TRANSFERENCIA":
+      return "Transferencia";
+    case "TARJETA":
+      return "Tarjeta";
+    case "DEPOSITO":
+      return "Depósito";
+    case "CHEQUE":
+      return "Cheque";
+    default:
+      return "Efectivo";
+  }
+}
+
+export async function buildReceivableReceiptPdfBuffer(
+  org: ReportOrgHeader,
+  data: {
+    receiptNumber: string;
+    paymentDate: Date;
+    paymentMethod: string;
+    amount: number;
+    reference?: string | null;
+    bankName?: string | null;
+    checkNumber?: string | null;
+    notes?: string | null;
+    userDisplay?: string | null;
+    invoiceNumber: string;
+    saleTotal: number;
+    saleSurcharges: number;
+    salePaidAfter: number;
+    saleBalanceAfter: number;
+    customer: { name: string; taxId?: string | null; phone?: string | null; address?: string | null } | null;
+  },
+): Promise<Buffer> {
+  const sym = org.currencySymbol?.trim() || "L";
+  const partyLines = data.customer
+    ? [
+        data.customer.name,
+        data.customer.taxId ? `RTN: ${data.customer.taxId}` : "",
+        [data.customer.address, data.customer.phone].filter(Boolean).join(" · "),
+      ].filter(Boolean)
+    : ["Cliente"];
+
+  const detailParts = [
+    `Abono a factura ${data.invoiceNumber}`,
+    data.bankName ? `Banco: ${data.bankName}` : "",
+    data.checkNumber ? `Cheque N°: ${data.checkNumber}` : "",
+    data.reference ? `Ref.: ${data.reference}` : "",
+  ].filter(Boolean);
+
+  return renderStandardDocumentPdf({
+    org,
+    docTitle: "Recibo de Abono (CxC)",
+    docNumber: data.receiptNumber,
+    metaRight: [
+      { label: "Fecha", value: fmtDate(data.paymentDate) },
+      { label: "Forma de pago", value: paymentMethodLabel(data.paymentMethod) },
+      ...(data.userDisplay ? [{ label: "Recibió", value: data.userDisplay }] : []),
+    ],
+    partyTitle: "Recibimos de",
+    partyLines,
+    columns: [
+      { label: "Factura", width: 1.5 },
+      { label: "Concepto / Detalle", width: 3.7 },
+      { label: "Forma de pago", width: 1.4 },
+      { label: "Monto abonado", width: 1.5, align: "right" },
+    ],
+    rows: [[data.invoiceNumber, detailParts.join(" · "), paymentMethodLabel(data.paymentMethod), fmtMoney(sym, data.amount)]],
+    summaryRows: [
+      { label: "Total factura", value: fmtMoney(sym, data.saleTotal + data.saleSurcharges) },
+      { label: "Total abonado acumulado", value: fmtMoney(sym, data.salePaidAfter) },
+      { label: "MONTO DE ESTE RECIBO", value: fmtMoney(sym, data.amount), bold: true },
+      { label: "Saldo pendiente", value: fmtMoney(sym, Math.max(0, data.saleBalanceAfter)), bold: true },
+    ],
+    notes: data.notes,
+    footerNote: "Comprobante de abono a cuenta por cobrar · MultiPOS",
+  });
+}
+
+export async function buildPayableReceiptPdfBuffer(
+  org: ReportOrgHeader,
+  data: {
+    receiptNumber: string;
+    paymentDate: Date;
+    paymentMethod: string;
+    amount: number;
+    reference?: string | null;
+    bankName?: string | null;
+    checkNumber?: string | null;
+    notes?: string | null;
+    userDisplay?: string | null;
+    purchaseRef: string;
+    purchaseTotal: number;
+    purchaseSurcharges: number;
+    purchasePaidAfter: number;
+    purchaseBalanceAfter: number;
+    supplier: { name: string; taxId?: string | null; phone?: string | null; address?: string | null } | null;
+  },
+): Promise<Buffer> {
+  const sym = org.currencySymbol?.trim() || "L";
+  const partyLines = data.supplier
+    ? [
+        data.supplier.name,
+        data.supplier.taxId ? `RTN: ${data.supplier.taxId}` : "",
+        [data.supplier.address, data.supplier.phone].filter(Boolean).join(" · "),
+      ].filter(Boolean)
+    : ["Sin proveedor asignado"];
+
+  const detailParts = [
+    `Pago a compra ${data.purchaseRef}`,
+    data.bankName ? `Banco: ${data.bankName}` : "",
+    data.checkNumber ? `Cheque N°: ${data.checkNumber}` : "",
+    data.reference ? `Ref.: ${data.reference}` : "",
+  ].filter(Boolean);
+
+  return renderStandardDocumentPdf({
+    org,
+    docTitle: "Comprobante de Pago (CxP)",
+    docNumber: data.receiptNumber,
+    metaRight: [
+      { label: "Fecha", value: fmtDate(data.paymentDate) },
+      { label: "Forma de pago", value: paymentMethodLabel(data.paymentMethod) },
+      ...(data.userDisplay ? [{ label: "Registró", value: data.userDisplay }] : []),
+    ],
+    partyTitle: "Pagado a proveedor",
+    partyLines,
+    columns: [
+      { label: "Compra / Ref.", width: 1.5 },
+      { label: "Concepto / Detalle", width: 3.7 },
+      { label: "Forma de pago", width: 1.4 },
+      { label: "Monto pagado", width: 1.5, align: "right" },
+    ],
+    rows: [[data.purchaseRef, detailParts.join(" · "), paymentMethodLabel(data.paymentMethod), fmtMoney(sym, data.amount)]],
+    summaryRows: [
+      { label: "Total compra", value: fmtMoney(sym, data.purchaseTotal + data.purchaseSurcharges) },
+      { label: "Total pagado acumulado", value: fmtMoney(sym, data.purchasePaidAfter) },
+      { label: "MONTO DE ESTE PAGO", value: fmtMoney(sym, data.amount), bold: true },
+      { label: "Saldo por pagar", value: fmtMoney(sym, Math.max(0, data.purchaseBalanceAfter)), bold: true },
+    ],
+    notes: data.notes,
+    footerNote: "Comprobante de pago a proveedor · MultiPOS",
+  });
+}
+
+// ── 6. Excel Exporters for CxC, CxP, Customers & Suppliers ──────────────────
+
+export async function buildReceivablesExcelBuffer(
+  org: ReportOrgHeader,
+  rows: {
+    invoiceNumber: string | null;
+    saleDate: Date;
+    dueDate: Date | null;
+    customerName: string;
+    total: number;
+    surchargesTotal: number;
+    paid: number;
+    balance: number;
+  }[],
+): Promise<Buffer> {
+  return buildSimpleExcel(
+    "Cuentas por Cobrar",
+    org,
+    [
+      { label: "Factura", key: "factura", width: 18 },
+      { label: "Fecha", key: "fecha", width: 13 },
+      { label: "Vence", key: "vence", width: 13 },
+      { label: "Cliente", key: "cliente", width: 30 },
+      { label: "Total", key: "total", width: 14, money: true },
+      { label: "Recargos", key: "recargos", width: 13, money: true },
+      { label: "Abonado", key: "abonado", width: 14, money: true },
+      { label: "Saldo", key: "saldo", width: 15, money: true },
+    ],
+    rows.map((r) => ({
+      factura: r.invoiceNumber ?? "—",
+      fecha: fmtDate(r.saleDate),
+      vence: r.dueDate ? fmtDate(r.dueDate) : "Sin vencimiento",
+      cliente: r.customerName,
+      total: r.total,
+      recargos: r.surchargesTotal,
+      abonado: r.paid,
+      saldo: r.balance,
+    })),
+  );
+}
+
+export async function buildPayablesExcelBuffer(
+  org: ReportOrgHeader,
+  rows: {
+    reference: string | null;
+    purchaseDate: Date;
+    supplierName: string;
+    total: number;
+    surchargesTotal: number;
+    paid: number;
+    balance: number;
+  }[],
+): Promise<Buffer> {
+  return buildSimpleExcel(
+    "Cuentas por Pagar",
+    org,
+    [
+      { label: "Referencia", key: "ref", width: 18 },
+      { label: "Fecha", key: "fecha", width: 13 },
+      { label: "Proveedor", key: "proveedor", width: 30 },
+      { label: "Total", key: "total", width: 14, money: true },
+      { label: "Recargos", key: "recargos", width: 13, money: true },
+      { label: "Pagado", key: "pagado", width: 14, money: true },
+      { label: "Saldo", key: "saldo", width: 15, money: true },
+    ],
+    rows.map((r) => ({
+      ref: r.reference ?? "—",
+      fecha: fmtDate(r.purchaseDate),
+      proveedor: r.supplierName,
+      total: r.total,
+      recargos: r.surchargesTotal,
+      pagado: r.paid,
+      saldo: r.balance,
+    })),
+  );
+}
+
+export async function buildCustomersExcelBuffer(
+  org: ReportOrgHeader,
+  customers: {
+    code: string;
+    name: string;
+    taxId: string | null;
+    phone: string | null;
+    address: string | null;
+    defaultPriceTier: number | null;
+    creditLimit: number;
+    defaultTerms: string;
+    taxExempt: boolean;
+    active: boolean;
+  }[],
+): Promise<Buffer> {
+  return buildSimpleExcel(
+    "Clientes",
+    org,
+    [
+      { label: "Código", key: "code", width: 12 },
+      { label: "Nombre", key: "name", width: 30 },
+      { label: "RTN / ID", key: "taxId", width: 18 },
+      { label: "Teléfono", key: "phone", width: 16 },
+      { label: "Dirección", key: "address", width: 28 },
+      { label: "Tarifa", key: "tier", width: 10 },
+      { label: "Límite crédito", key: "creditLimit", width: 15, money: true },
+      { label: "Término", key: "defaultTerms", width: 13 },
+      { label: "Exonerado", key: "taxExempt", width: 11 },
+      { label: "Estado", key: "active", width: 11 },
+    ],
+    customers.map((c) => ({
+      code: c.code,
+      name: c.name,
+      taxId: c.taxId ?? "",
+      phone: c.phone ?? "",
+      address: c.address ?? "",
+      tier: c.defaultPriceTier ? `Precio ${c.defaultPriceTier}` : "Precio 1",
+      creditLimit: c.creditLimit,
+      defaultTerms: c.defaultTerms,
+      taxExempt: c.taxExempt ? "Sí" : "No",
+      active: c.active ? "Activo" : "Inactivo",
+    })),
+  );
+}
+
+export async function buildSuppliersExcelBuffer(
+  org: ReportOrgHeader,
+  suppliers: {
+    name: string;
+    taxId: string | null;
+    phone: string | null;
+    email: string | null;
+    address: string | null;
+    creditLimit: number;
+    defaultTerms: string;
+    active: boolean;
+  }[],
+): Promise<Buffer> {
+  return buildSimpleExcel(
+    "Proveedores",
+    org,
+    [
+      { label: "Proveedor", key: "name", width: 30 },
+      { label: "RTN / ID", key: "taxId", width: 18 },
+      { label: "Teléfono", key: "phone", width: 16 },
+      { label: "Correo", key: "email", width: 24 },
+      { label: "Dirección", key: "address", width: 28 },
+      { label: "Límite crédito", key: "creditLimit", width: 15, money: true },
+      { label: "Término", key: "defaultTerms", width: 13 },
+      { label: "Estado", key: "active", width: 11 },
+    ],
+    suppliers.map((s) => ({
+      name: s.name,
+      taxId: s.taxId ?? "",
+      phone: s.phone ?? "",
+      email: s.email ?? "",
+      address: s.address ?? "",
+      creditLimit: s.creditLimit,
+      defaultTerms: s.defaultTerms,
+      active: s.active ? "Activo" : "Inactivo",
+    })),
+  );
+}

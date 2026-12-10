@@ -52,8 +52,10 @@ model Organization {
   branches         Branch[]
   devices          Device[]
   documentSeries   DocumentSeries[]
-  syncBatches      SyncBatch[]
-  syncEvents       SyncEvent[]
+  syncBatches        SyncBatch[]
+  syncEvents         SyncEvent[]
+  receivablePayments ReceivablePayment[]
+  payablePayments    PayablePayment[]
 }
 
 model OrganizationTrial {
@@ -233,6 +235,8 @@ model User {
   payrollPeriods       PayrollPeriod[]
   receivableSurcharges ReceivableSurcharge[]
   payableSurcharges    PayableSurcharge[]
+  receivablePayments   ReceivablePayment[]
+  payablePayments      PayablePayment[]
   cashMovements        CashMovement[]
 
   @@unique([organizationId, username])
@@ -301,6 +305,9 @@ model Expense {
   expenseCategory ExpenseCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   category        String
   amount          Float
+  /// Forma de pago del gasto: EFECTIVO (descuenta de caja), TRANSFERENCIA, TARJETA, DEPOSITO, CHEQUE.
+  paymentMethod   String           @default("EFECTIVO")
+  paymentReference String?
   expenseDate     DateTime         @default(now())
   notes           String?
   createdAt       DateTime         @default(now())
@@ -556,6 +563,13 @@ model Customer {
   notes            String?
   /// Lista de precio por defecto (1–4) al facturar a este cliente.
   defaultPriceTier Int?
+  /// Límite de crédito permitido (0 = sin límite explícito).
+  creditLimit      Float        @default(0)
+  /// Condición de pago sugerida por defecto al seleccionar este cliente.
+  defaultTerms     String       @default("CONTADO")
+  /// Cliente exonerado de ISV por defecto (SAR Honduras).
+  taxExempt        Boolean      @default(false)
+  active           Boolean      @default(true)
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
   syncStatus       String       @default("SYNCED")
@@ -582,6 +596,9 @@ model Supplier {
   email          String?
   taxId          String?
   address        String?
+  creditLimit    Float           @default(0)
+  defaultTerms   String          @default("CONTADO")
+  active         Boolean         @default(true)
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
   syncStatus     String          @default("SYNCED")
@@ -619,8 +636,13 @@ model Sale {
   /// Número de la transferencia cuando se paga así (TRANSFERENCIA). La API crea la columna si falta.
   paymentReference     String?
   /// Efectivo que entregó el cliente (para imprimir EFECTIVO y CAMBIO). La API crea la columna si falta.
-  amountTendered       Float?
-  terms                String                @default("CONTADO")
+  amountTendered        Float?
+  /// Venta exonerada de ISV (SAR Honduras): exime ISV y registra orden/constancia/SAG.
+  taxExempt             Boolean               @default(false)
+  exemptOrderNumber     String?
+  exemptConstancyNumber String?
+  exemptSagNumber       String?
+  terms                 String                @default("CONTADO")
   status               String                @default("COMPLETADA")
   notes                String?
   priceTier            Int                   @default(1)
@@ -646,6 +668,7 @@ model Sale {
   cashSession          CashSession?          @relation(fields: [cashSessionId], references: [id], onDelete: SetNull)
   lines                SaleLine[]
   receivableSurcharges ReceivableSurcharge[]
+  receivablePayments   ReceivablePayment[]
 
   @@index([organizationId])
   @@index([branchId])
@@ -672,6 +695,32 @@ model ReceivableSurcharge {
   createdAt DateTime @default(now())
 
   @@index([saleId])
+}
+
+/// Abono individual a una venta a crédito (CxC), con forma de pago, cheque/referencia y recibo.
+model ReceivablePayment {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  saleId         String
+  sale           Sale         @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id])
+  cashSessionId  String?
+  cashMovementId String?
+  receiptNumber  String?
+  amount         Float
+  paymentMethod  String       @default("EFECTIVO")
+  reference      String?
+  bankName       String?
+  checkNumber    String?
+  notes          String?
+  paymentDate    DateTime     @default(now())
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId])
+  @@index([saleId])
+  @@index([paymentDate])
 }
 
 model SaleLine {
@@ -720,6 +769,7 @@ model Purchase {
   deletedAt         DateTime?
   lines             PurchaseLine[]
   payableSurcharges PayableSurcharge[]
+  payablePayments   PayablePayment[]
 
   @@index([organizationId])
   @@index([branchId])
@@ -742,6 +792,32 @@ model PayableSurcharge {
   createdAt  DateTime @default(now())
 
   @@index([purchaseId])
+}
+
+/// Pago individual a una compra a crédito (CxP), con forma de pago, cheque/referencia y comprobante.
+model PayablePayment {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  purchaseId     String
+  purchase       Purchase     @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id])
+  cashSessionId  String?
+  cashMovementId String?
+  receiptNumber  String?
+  amount         Float
+  paymentMethod  String       @default("EFECTIVO")
+  reference      String?
+  bankName       String?
+  checkNumber    String?
+  notes          String?
+  paymentDate    DateTime     @default(now())
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId])
+  @@index([purchaseId])
+  @@index([paymentDate])
 }
 
 model PurchaseLine {

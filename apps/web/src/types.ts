@@ -60,6 +60,10 @@ export type Customer = {
   taxId: string | null;
   notes: string | null;
   defaultPriceTier?: number | null;
+  creditLimit?: number;
+  defaultTerms?: string;
+  taxExempt?: boolean;
+  active?: boolean;
 };
 
 export type ProductMovement = {
@@ -111,6 +115,9 @@ export type Supplier = {
   email: string | null;
   taxId: string | null;
   address: string | null;
+  creditLimit?: number;
+  defaultTerms?: string;
+  active?: boolean;
 };
 
 export type SaleUser = {
@@ -143,6 +150,11 @@ export type Sale = {
   paymentReference?: string | null;
   /** Efectivo que entregó el cliente (EFECTIVO y CAMBIO en la factura). */
   amountTendered?: number | null;
+  /** Venta exonerada de ISV (SAR Honduras). */
+  taxExempt?: boolean;
+  exemptOrderNumber?: string | null;
+  exemptConstancyNumber?: string | null;
+  exemptSagNumber?: string | null;
   saleDate: string;
   dueDate?: string | null;
    notes?: string | null;
@@ -171,6 +183,8 @@ export type ExpenseRow = {
   id: string;
   category: string;
   amount: number;
+  paymentMethod?: string;
+  paymentReference?: string | null;
   expenseDate: string;
   notes: string | null;
   createdAt: string;

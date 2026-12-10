@@ -1,12 +1,18 @@
 import ExcelJS from "exceljs";
 import { describe, expect, it } from "vitest";
 import {
+  buildCustomersExcelBuffer,
   buildOrdersExcelBuffer,
+  buildPayableReceiptPdfBuffer,
+  buildPayablesExcelBuffer,
   buildPurchasePdfBuffer,
   buildPurchasesExcelBuffer,
   buildQuotePdfBuffer,
   buildQuotesExcelBuffer,
+  buildReceivableReceiptPdfBuffer,
+  buildReceivablesExcelBuffer,
   buildSupplierOrderPdfBuffer,
+  buildSuppliersExcelBuffer,
 } from "../src/lib/businessDocuments.js";
 
 const SAMPLE_ORG = {
@@ -140,5 +146,106 @@ describe("documentos comerciales PDF y Excel (Cotizaciones, Pedidos y Compras)",
     expect(ws).toBeDefined();
     expect(ws?.getRow(4).getCell(4).value).toBe("SIN RECIBIR");
     expect(ws?.getRow(4).getCell(10).value).toBe(575);
+  });
+
+  it("genera recibos PDF de abono CxC y pago CxP con datos de cheque/banco", async () => {
+    const recPdf = await buildReceivableReceiptPdfBuffer(SAMPLE_ORG, {
+      receiptNumber: "REC-00014",
+      paymentDate: new Date("2026-10-08T16:00:00Z"),
+      paymentMethod: "CHEQUE",
+      amount: 500,
+      bankName: "BAC Credomatic",
+      checkNumber: "004512",
+      reference: "DEP-99",
+      notes: "Abono parcial acordado",
+      userDisplay: "María",
+      invoiceNumber: "000-001-01-00000120",
+      saleTotal: 1500,
+      saleSurcharges: 50,
+      salePaidAfter: 500,
+      saleBalanceAfter: 1050,
+      customer: { name: "Ferretería Central", taxId: "08011988001122" },
+    });
+    const payPdf = await buildPayableReceiptPdfBuffer(SAMPLE_ORG, {
+      receiptNumber: "PAG-00007",
+      paymentDate: new Date("2026-10-08T16:00:00Z"),
+      paymentMethod: "TRANSFERENCIA",
+      amount: 1200,
+      reference: "TRF-88291",
+      notes: "Pago factura vencida",
+      userDisplay: "Admin",
+      purchaseRef: "FAC-5501",
+      purchaseTotal: 2400,
+      purchaseSurcharges: 0,
+      purchasePaidAfter: 1200,
+      purchaseBalanceAfter: 1200,
+      supplier: { name: "Importadora Norte", taxId: "05019000112233" },
+    });
+    expect(recPdf.subarray(0, 5).toString("ascii")).toBe("%PDF-");
+    expect(payPdf.subarray(0, 5).toString("ascii")).toBe("%PDF-");
+    expect(recPdf.length).toBeGreaterThan(1500);
+    expect(payPdf.length).toBeGreaterThan(1500);
+  });
+
+  it("exporta CxC, CxP, Clientes y Proveedores a Excel (.xlsx)", async () => {
+    const cxcBuf = await buildReceivablesExcelBuffer(SAMPLE_ORG, [
+      {
+        invoiceNumber: "F-100",
+        saleDate: new Date("2026-10-01T12:00:00Z"),
+        dueDate: new Date("2026-10-15T12:00:00Z"),
+        customerName: "Cliente Crédito",
+        total: 1000,
+        surchargesTotal: 25,
+        paid: 400,
+        balance: 625,
+      },
+    ]);
+    const cxpBuf = await buildPayablesExcelBuffer(SAMPLE_ORG, [
+      {
+        reference: "FAC-900",
+        purchaseDate: new Date("2026-10-02T12:00:00Z"),
+        supplierName: "Proveedor Crédito",
+        total: 3000,
+        surchargesTotal: 0,
+        paid: 1000,
+        balance: 2000,
+      },
+    ]);
+    const custBuf = await buildCustomersExcelBuffer(SAMPLE_ORG, [
+      {
+        code: "C-01",
+        name: "ONG Exonerada",
+        taxId: "08019000123456",
+        phone: "2233-4455",
+        address: "Tegucigalpa",
+        defaultPriceTier: 2,
+        creditLimit: 15000,
+        defaultTerms: "30 DIAS",
+        taxExempt: true,
+        active: true,
+      },
+    ]);
+    const supBuf = await buildSuppliersExcelBuffer(SAMPLE_ORG, [
+      {
+        name: "Distribuidora Sur",
+        taxId: "05019000998877",
+        phone: "2555-0000",
+        email: "ventas@sur.hn",
+        address: "SPS",
+        creditLimit: 50000,
+        defaultTerms: "CREDITO",
+        active: true,
+      },
+    ]);
+
+    for (const b of [cxcBuf, cxpBuf, custBuf, supBuf]) {
+      expect(b.subarray(0, 2).toString("ascii")).toBe("PK");
+    }
+
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(custBuf as unknown as ArrayBuffer);
+    const ws = wb.getWorksheet("Clientes");
+    expect(ws?.getRow(4).getCell(7).value).toBe(15000);
+    expect(ws?.getRow(4).getCell(9).value).toBe("Sí");
   });
 });

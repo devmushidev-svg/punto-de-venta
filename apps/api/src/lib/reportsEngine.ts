@@ -843,22 +843,26 @@ export async function runReport(
     const sales = await fetchSales();
     const entries = sales.map((s) => {
       let exento = 0;
-      const exonerado = 0;
+      let exonerado = 0;
       let grav15 = 0;
       let isv15 = 0;
       let grav18 = 0;
       let isv18 = 0;
-      for (const l of s.lines) {
-        const rate = Math.round(Number(l.taxPercent) || 0);
-        const sp = splitTax(l.lineTotal, l.taxPercent);
-        if (rate <= 0) {
-          exento += sp.net;
-        } else if (rate === 18) {
-          grav18 += sp.net;
-          isv18 += sp.tax;
-        } else {
-          grav15 += sp.net;
-          isv15 += sp.tax;
+      if (s.taxExempt) {
+        exonerado = round2(s.subtotal);
+      } else {
+        for (const l of s.lines) {
+          const rate = Math.round(Number(l.taxPercent) || 0);
+          const sp = splitTax(l.lineTotal, l.taxPercent);
+          if (rate <= 0) {
+            exento += sp.net;
+          } else if (rate === 18) {
+            grav18 += sp.net;
+            isv18 += sp.tax;
+          } else {
+            grav15 += sp.net;
+            isv15 += sp.tax;
+          }
         }
       }
       const subtotal = round2(exento + exonerado + grav15 + grav18);

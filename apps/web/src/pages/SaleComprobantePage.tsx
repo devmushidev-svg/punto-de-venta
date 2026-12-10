@@ -385,11 +385,12 @@ export function SaleComprobantePage() {
                   <span className="tabular-nums">{formatMoney(sym, sale.subtotal)}</span>
                 </div>
                 {[
-                  { label: "Importe exento", value: taxGroups["0"].base },
-                  { label: "Importe gravado 15%", value: taxGroups["15"].base },
-                  { label: "Importe gravado 18%", value: taxGroups["18"].base },
-                  { label: "ISV 15%", value: taxGroups["15"].tax },
-                  { label: "ISV 18%", value: taxGroups["18"].tax },
+                  { label: "Importe exento", value: sale.taxExempt ? 0 : taxGroups["0"].base },
+                  { label: "Importe exonerado", value: sale.taxExempt ? sale.subtotal : 0 },
+                  { label: "Importe gravado 15%", value: sale.taxExempt ? 0 : taxGroups["15"].base },
+                  { label: "Importe gravado 18%", value: sale.taxExempt ? 0 : taxGroups["18"].base },
+                  { label: "ISV 15%", value: sale.taxExempt ? 0 : taxGroups["15"].tax },
+                  { label: "ISV 18%", value: sale.taxExempt ? 0 : taxGroups["18"].tax },
                 ].map((row) => (
                   <div key={row.label} className="flex justify-between">
                     <span className="text-pf-muted">{row.label}</span>
@@ -419,6 +420,26 @@ export function SaleComprobantePage() {
             ) : null}
           </div>
         </footer>
+
+        {sale.taxExempt ? (
+          <div className="mt-6 rounded-lg border border-pf-border bg-pf-surface px-4 py-3 text-xs text-pf-text-secondary">
+            <p className="font-semibold uppercase text-pf-text">Datos del adquiriente exonerado (SAR)</p>
+            <div className="mt-1.5 grid gap-1 sm:grid-cols-3">
+              <p>
+                <span className="text-pf-muted">Orden de Compra Exenta: </span>
+                <strong className="text-pf-text">{sale.exemptOrderNumber?.trim() || "—"}</strong>
+              </p>
+              <p>
+                <span className="text-pf-muted">Constancia Exonerada: </span>
+                <strong className="text-pf-text">{sale.exemptConstancyNumber?.trim() || "—"}</strong>
+              </p>
+              <p>
+                <span className="text-pf-muted">Registro SAG: </span>
+                <strong className="text-pf-text">{sale.exemptSagNumber?.trim() || "—"}</strong>
+              </p>
+            </div>
+          </div>
+        ) : null}
 
         {hasSarBlock ? (
           <div className="mt-6 space-y-0.5 text-center text-xs text-pf-text-secondary whitespace-pre-line">

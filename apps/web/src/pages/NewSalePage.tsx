@@ -101,6 +101,10 @@ type SaleDraft = {
   terms: string;
   paid: string;
   notes: string;
+  taxExempt?: boolean;
+  exemptOrderNumber?: string;
+  exemptConstancyNumber?: string;
+  exemptSagNumber?: string;
   sellerName: string;
   documentSaleDate: string;
   lines: Line[];
@@ -324,6 +328,10 @@ export function NewSalePage() {
   const [terms, setTerms] = useState("CONTADO");
   const [paid, setPaid] = useState("");
   const [notes, setNotes] = useState("");
+  const [taxExempt, setTaxExempt] = useState(false);
+  const [exemptOrderNumber, setExemptOrderNumber] = useState("");
+  const [exemptConstancyNumber, setExemptConstancyNumber] = useState("");
+  const [exemptSagNumber, setExemptSagNumber] = useState("");
   const [sellerName, setSellerName] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
   const [busy, setBusy] = useState(false);
@@ -574,6 +582,10 @@ export function NewSalePage() {
             setTerms(draft.terms);
             setPaid(draft.paid);
             setNotes(draft.notes);
+            setTaxExempt(Boolean(draft.taxExempt));
+            setExemptOrderNumber(draft.exemptOrderNumber ?? "");
+            setExemptConstancyNumber(draft.exemptConstancyNumber ?? "");
+            setExemptSagNumber(draft.exemptSagNumber ?? "");
             setSellerName(draft.sellerName);
             setDocumentSaleDate(new Date(draft.documentSaleDate));
             setLines(draft.lines);
@@ -608,6 +620,10 @@ export function NewSalePage() {
         }
         setPriceTier(sale.priceTier ?? 1);
         setTerms(sale.terms || "CONTADO");
+        setTaxExempt(Boolean(sale.taxExempt));
+        setExemptOrderNumber(sale.exemptOrderNumber ?? "");
+        setExemptConstancyNumber(sale.exemptConstancyNumber ?? "");
+        setExemptSagNumber(sale.exemptSagNumber ?? "");
         setCheckoutReference(sale.paymentReference ?? "");
         setPaid(String(sale.paid ?? 0));
         setNotes(sale.notes ?? "");
@@ -648,6 +664,10 @@ export function NewSalePage() {
       terms,
       paid,
       notes,
+      taxExempt,
+      exemptOrderNumber,
+      exemptConstancyNumber,
+      exemptSagNumber,
       sellerName,
       documentSaleDate: documentSaleDate.toISOString(),
       lines,
@@ -833,7 +853,18 @@ export function NewSalePage() {
     if (dt != null && dt >= 1 && dt <= 4) {
       changePriceTier(Math.trunc(dt));
     }
-  }, [changePriceTier]);
+    if (c.defaultTerms && posBehavior.allowedSaleTerms.includes(c.defaultTerms)) {
+      setTerms(c.defaultTerms);
+    }
+    if (c.taxExempt) {
+      setTaxExempt(true);
+    } else {
+      setTaxExempt(false);
+      setExemptOrderNumber("");
+      setExemptConstancyNumber("");
+      setExemptSagNumber("");
+    }
+  }, [changePriceTier, posBehavior.allowedSaleTerms]);
 
   useEffect(() => {
     if (!customerSearchOpen || !token) return;
@@ -1433,27 +1464,34 @@ export function NewSalePage() {
 
   const totals = useMemo(() => {
     let exento = 0;
+    let exonerado = 0;
     let gravado = 0;
     let tax = 0;
     for (const l of lines) {
       const gross = computeLineTotal(l);
       const split = splitTaxIncluded(gross, l.product.taxPercent);
-      if (l.product.taxPercent > 0) gravado += split.net;
-      else exento += gross;
-      tax += split.tax;
+      if (taxExempt) {
+        exonerado += roundMoney2(split.net);
+      } else if (l.product.taxPercent > 0) {
+        gravado += split.net;
+        tax += split.tax;
+      } else {
+        exento += gross;
+      }
     }
-    const subtotal = exento + gravado;
+    const subtotal = exento + exonerado + gravado;
     const rawTotal = subtotal + tax;
     if (!posBehavior.roundTotals)
-      return { exento, gravado, subtotal, tax, total: rawTotal };
+      return { exento, exonerado, gravado, subtotal, tax, total: rawTotal };
     return {
       exento: roundMoney2(exento),
+      exonerado: roundMoney2(exonerado),
       gravado: roundMoney2(gravado),
       subtotal: roundMoney2(subtotal),
       tax: roundMoney2(tax),
       total: roundMoney2(rawTotal),
     };
-  }, [lines, posBehavior.roundTotals]);
+  }, [lines, posBehavior.roundTotals, taxExempt]);
 
   const canSubmitSaleLines = useMemo(
     () => lines.length > 0 && lines.every((l) => saleLineQtyError(l, posBehavior) === null),
@@ -1516,6 +1554,10 @@ export function NewSalePage() {
         setErr("Escriba el número de la transferencia.");
         return;
       }
+      if (taxExempt && !exemptOrderNumber.trim() && !exemptConstancyNumber.trim()) {
+        setErr("En una venta exonerada indique al menos el N° de Orden de Compra Exenta o Constancia de Registro Exonerado.");
+        return;
+      }
       const initialPayment = isCreditSaleTerm(saleTerms)
         ? opts?.paidOverride ?? validateInitialPayment()
         : 0;
@@ -1573,6 +1615,10 @@ export function NewSalePage() {
           paid: isCreditSaleTerm(saleTerms) ? initialPayment : undefined,
           paymentReference: saleTerms === "TRANSFERENCIA" ? opts?.paymentReference?.trim() || undefined : undefined,
           amountTendered: opts?.amountTendered,
+          taxExempt,
+          exemptOrderNumber: taxExempt ? exemptOrderNumber.trim() || null : null,
+          exemptConstancyNumber: taxExempt ? exemptConstancyNumber.trim() || null : null,
+          exemptSagNumber: taxExempt ? exemptSagNumber.trim() || null : null,
           saleDate: documentSaleDate.toISOString(),
           lines: lines
             .map((l) => ({
@@ -1679,6 +1725,10 @@ export function NewSalePage() {
           setLines([]);
           setSelectedLineIndex(null);
           setNotes("");
+          setTaxExempt(false);
+          setExemptOrderNumber("");
+          setExemptConstancyNumber("");
+          setExemptSagNumber("");
           // Vacío: el selector propone el último vendedor de esta PC (o lo pide, si es obligatorio).
           setSellerName("");
           setPriceAuth(null);
@@ -1726,6 +1776,10 @@ export function NewSalePage() {
       priceTier,
       paid,
       notes,
+      taxExempt,
+      exemptOrderNumber,
+      exemptConstancyNumber,
+      exemptSagNumber,
       sellerName,
       documentSaleDate,
       isEditMode,
@@ -1766,6 +1820,10 @@ export function NewSalePage() {
         setCustomerSearchOpen(true);
         return;
       }
+      if (taxExempt && !exemptOrderNumber.trim() && !exemptConstancyNumber.trim()) {
+        setErr("En una venta exonerada indique al menos el N° de Orden de Compra Exenta o Constancia de Registro Exonerado.");
+        return;
+      }
       if (posBehavior.requireSeller && !sellerName.trim()) {
         setErr("Elija el vendedor que atendió la venta.");
         return;
@@ -1801,6 +1859,9 @@ export function NewSalePage() {
       sellerName,
       paid,
       isEditMode,
+      taxExempt,
+      exemptOrderNumber,
+      exemptConstancyNumber,
       saveSale,
       totals.total,
     ],
@@ -2788,6 +2849,56 @@ export function NewSalePage() {
                   Requiere cliente registrado. El abono inicial se pide al cobrar.
                 </p>
               ) : null}
+
+              {/* Venta Exonerada SAR (Honduras) */}
+              <div className="rounded-xl border border-pf-border bg-pf-surface/60 px-3 py-2.5">
+                <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-semibold text-pf-text-secondary">
+                  <span>Venta exonerada de ISV (SAR)</span>
+                  <input
+                    type="checkbox"
+                    checked={taxExempt}
+                    onChange={(e) => {
+                      setTaxExempt(e.target.checked);
+                      setErr("");
+                    }}
+                    className="h-4 w-4 rounded border-pf-border accent-[color:var(--pf-primary)]"
+                  />
+                </label>
+                {taxExempt ? (
+                  <div className="mt-2.5 space-y-2 border-t border-pf-border-soft pt-2.5">
+                    <Field label="N° Orden de Compra Exenta *" compact>
+                      <Input
+                        value={exemptOrderNumber}
+                        onChange={(e) => {
+                          setExemptOrderNumber(e.target.value);
+                          setErr("");
+                        }}
+                        placeholder="Ej. OCE-2026-0014"
+                        className="!min-h-9 text-xs"
+                      />
+                    </Field>
+                    <Field label="N° Constancia Registro Exonerado" compact>
+                      <Input
+                        value={exemptConstancyNumber}
+                        onChange={(e) => {
+                          setExemptConstancyNumber(e.target.value);
+                          setErr("");
+                        }}
+                        placeholder="Ej. CRE-99812"
+                        className="!min-h-9 text-xs"
+                      />
+                    </Field>
+                    <Field label="N° Registro SAG (opcional)" compact>
+                      <Input
+                        value={exemptSagNumber}
+                        onChange={(e) => setExemptSagNumber(e.target.value)}
+                        placeholder="Si aplica"
+                        className="!min-h-9 text-xs"
+                      />
+                    </Field>
+                  </div>
+                ) : null}
+              </div>
             </div>
 
             {/* Selector de caja (solo admin con sesiones abiertas) */}
@@ -3059,6 +3170,12 @@ export function NewSalePage() {
             {/* Desglose monetario tipo recibo limpio */}
             <div className="border-t border-pf-border pt-4">
               <dl className="space-y-1.5 text-sm">
+                {totals.exonerado > 0 ? (
+                  <div className="flex items-center justify-between gap-2 text-pf-info">
+                    <dt className="font-semibold">Importe exonerado (SAR)</dt>
+                    <dd className="font-semibold tabular-nums">{formatMoney(sym, totals.exonerado)}</dd>
+                  </div>
+                ) : null}
                 {totals.exento > 0 ? (
                   <div className="flex items-center justify-between gap-2 text-pf-text-tertiary">
                     <dt>Importe exento</dt>

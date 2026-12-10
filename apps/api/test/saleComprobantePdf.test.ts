@@ -84,4 +84,32 @@ describe("PDF de comprobante / factura carta", () => {
     expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
     expect(pdf.length).toBeGreaterThan(2000);
   });
+
+  it("genera factura exonerada SAR con datos de orden, constancia y registro SAG", async () => {
+    const exemptSale = {
+      ...sale,
+      subtotal: 200,
+      tax: 0,
+      total: 200,
+      paid: 200,
+      taxExempt: true,
+      exemptOrderNumber: "OCE-2026-01",
+      exemptConstancyNumber: "CRE-2026-55",
+      exemptSagNumber: "SAG-778",
+      lines: [
+        {
+          id: "l1",
+          qty: 2,
+          unitPrice: 100,
+          discountPercent: 0,
+          taxPercent: 0,
+          lineTotal: 200,
+          product: { sku: "SKU-EX", name: "Insumo agrícola" },
+        },
+      ],
+    } as unknown as SaleComprobanteModel;
+    const pdf = await buildSaleComprobantePdf(company, exemptSale, {});
+    expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
+    expect(pdf.length).toBeGreaterThan(1800);
+  });
 });
