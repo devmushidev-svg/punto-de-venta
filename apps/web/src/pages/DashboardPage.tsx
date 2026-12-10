@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
+import { OnboardingReminder } from "../components/OnboardingWizard";
 import type { DailySale } from "../components/SalesTrend";
 import { formatMoney } from "../lib/format";
 import { hasPermission, PERMISSION_KEYS } from "../lib/permissions";
@@ -174,6 +175,8 @@ export function DashboardPage() {
           Iniciar venta
         </Link>
       </div>
+
+      <OnboardingReminder className="mt-5" />
 
       <div className="mt-6 grid gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div className="min-w-0">

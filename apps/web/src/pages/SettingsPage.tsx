@@ -21,6 +21,7 @@ import {
   parsePosBehavior,
   type PosBehavior,
 } from "../lib/posBehavior";
+import { openOnboarding } from "../lib/onboarding";
 import { SALE_TERMS_OPTIONS } from "../lib/saleTerms";
 import { DEFAULT_TICKET_SETTINGS, parseTicketSettings, type TicketSettings } from "../lib/ticketSettings";
 
@@ -421,6 +422,15 @@ export function SettingsPage() {
           <p className="mt-1 text-sm text-pf-text-tertiary">Ajustes generales de la empresa, facturación y apariencia de este navegador.</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {admin ? (
+            <button
+              type="button"
+              onClick={openOnboarding}
+              className="inline-flex min-h-9 items-center rounded-xl border border-pf-primary/50 bg-pf-primary-soft px-3 text-xs font-semibold text-pf-text transition hover:border-pf-primary"
+            >
+              Asistente de inicio
+            </button>
+          ) : null}
           <Link
             to="/empresa"
             className="inline-flex min-h-9 items-center rounded-xl border border-pf-border bg-pf-surface-elevated px-3 text-xs font-semibold text-pf-text-secondary transition hover:border-pf-border-strong hover:text-pf-text"
