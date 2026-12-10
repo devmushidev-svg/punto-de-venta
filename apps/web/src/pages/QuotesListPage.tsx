@@ -9,6 +9,7 @@ import { Button, Card, Field, Input, Modal, Select } from "../components/ui";
 import { formatDate, formatMoney } from "../lib/format";
 import { isCreditSaleTerm, isNonCashImmediateSaleTerm, SALE_TERMS_OPTIONS } from "../lib/saleTerms";
 import { printSaleTicketInHiddenFrame } from "../lib/ticketPrint";
+import { SaleTermsOptions } from "../components/SaleTermsOptions";
 import type { Customer, Product } from "../types";
 
 type QuoteLine = {
@@ -557,11 +558,7 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
 
           <Field label="¿Cómo paga?">
             <Select value={convTerms} onChange={(e) => setConvTerms(e.target.value)}>
-              {SALE_TERMS_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
+              <SaleTermsOptions options={SALE_TERMS_OPTIONS} value={convTerms} />
             </Select>
           </Field>
 

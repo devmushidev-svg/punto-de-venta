@@ -56,6 +56,8 @@ export function ExpensesPage() {
   const [expenseBooks, setExpenseBooks] = useState<ExpenseBookRow[]>([]);
   const [bookId, setBookId] = useState("");
   const [expenseCategoryId, setExpenseCategoryId] = useState("");
+  /** Libro elegido en el modal "Libros y categorías" (independiente del formulario de gasto). */
+  const [structureBookId, setStructureBookId] = useState("");
   const [newBookName, setNewBookName] = useState("");
   const [newCategoryName, setNewCategoryName] = useState("");
   const [structureBusy, setStructureBusy] = useState(false);
@@ -149,6 +151,8 @@ export function ExpensesPage() {
         method: "POST",
         body: JSON.stringify({
           category,
+          bookId: bookId || undefined,
+          categoryId: bookId ? expenseCategoryId : undefined,
           amount: a,
           expenseDate: expenseDate ? new Date(expenseDate + "T12:00:00").toISOString() : undefined,
           notes: notes.trim() || undefined,
@@ -190,7 +194,7 @@ export function ExpensesPage() {
   }
 
   async function addCategoryToBook() {
-    if (!token || !isAdmin || !bookId) return;
+    if (!token || !isAdmin || !structureBookId) return;
     const n = newCategoryName.trim();
     if (!n) {
       setErr("Indique el nombre de la categoría.");
@@ -199,7 +203,7 @@ export function ExpensesPage() {
     setStructureBusy(true);
     setErr("");
     try {
-      await apiFetch(`/api/expense-books/${bookId}/categories`, {
+      await apiFetch(`/api/expense-books/${structureBookId}/categories`, {
         method: "POST",
         body: JSON.stringify({ name: n }),
         token,
@@ -588,11 +592,8 @@ export function ExpensesPage() {
             </p>
             <Field label="Libro" compact>
               <Select
-                value={bookId}
-                onChange={(e) => {
-                  setBookId(e.target.value);
-                  setExpenseCategoryId("");
-                }}
+                value={structureBookId}
+                onChange={(e) => setStructureBookId(e.target.value)}
                 className="!min-h-10 text-sm"
               >
                 <option value="">Elija un libro…</option>
@@ -614,7 +615,7 @@ export function ExpensesPage() {
                 type="button"
                 variant="secondary"
                 className="!min-h-10 shrink-0"
-                disabled={structureBusy || !bookId}
+                disabled={structureBusy || !structureBookId}
                 onClick={() => void addCategoryToBook()}
               >
                 Agregar

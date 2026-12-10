@@ -1,5 +1,5 @@
 import { Eraser, Plus, Save, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { handleEnterFieldNav } from "../lib/formFieldNav";
@@ -150,6 +150,9 @@ export function NewProductModal({ open, onClose, existingProductId = null, onSav
     [kitRows.length]
   );
 
+  /** Existencia al cargar el producto (edición), para enviar `stock` solo si cambió. */
+  const loadedStockRef = useRef<number | null>(null);
+
   useEffect(() => {
     if (!token) return;
     apiFetch<Supplier[]>("/api/suppliers", { token }).then(setSuppliers).catch(() => setSuppliers([]));
@@ -176,6 +179,7 @@ export function NewProductModal({ open, onClose, existingProductId = null, onSav
     apiFetch<Product>(`/api/products/${existingProductId}`, { token })
       .then((full) => {
         if (cancelled) return;
+        loadedStockRef.current = full.stock;
         setForm({ ...emptyForm, ...productFromApiToForm(full) });
         setKitRows(kitRowsFromProduct(full));
       })
@@ -244,6 +248,7 @@ export function NewProductModal({ open, onClose, existingProductId = null, onSav
     setLoadingProduct(true);
     apiFetch<Product>(`/api/products/${existingProductId}`, { token })
       .then((full) => {
+        loadedStockRef.current = full.stock;
         setForm({ ...emptyForm, ...productFromApiToForm(full) });
         setKitRows(kitRowsFromProduct(full));
         setKitPickSearch("");
@@ -281,7 +286,10 @@ export function NewProductModal({ open, onClose, existingProductId = null, onSav
       price4: form.price4 === "" ? null : Number(form.price4),
       cost: Number(form.cost),
       taxPercent: Number(form.taxPercent),
-      stock: Number(form.stock),
+      // Al editar, la existencia solo se envía si el usuario la cambió: así no se pisan
+      // las ventas hechas mientras el formulario estaba abierto.
+      stock:
+        !existingProductId || Number(form.stock) !== loadedStockRef.current ? Number(form.stock) : undefined,
       minStock: Number(form.minStock),
       category: form.category || undefined,
       barcode: form.barcode || undefined,

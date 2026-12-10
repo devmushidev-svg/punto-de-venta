@@ -64,6 +64,9 @@ import {
   type PosBehavior,
 } from "../lib/posBehavior";
 import { resolveProductUnitPrice } from "../lib/volumePrice";
+import { planSaleCustomer } from "../lib/saleCustomer";
+import { SaleTermsOptions } from "../components/SaleTermsOptions";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import type { Customer, Product, Sale, Supplier } from "../types";
 
 function roundMoney2(n: number): number {
@@ -1421,6 +1424,12 @@ export function NewSalePage() {
     setQuickAddCode("");
     setQuickAddErr("");
   }, []);
+  /** Vaciar (botón o F11) pide confirmación si hay productos: evita perder la venta por un toque. */
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const requestClearLines = useCallback(() => {
+    if (lines.length === 0) return;
+    setConfirmClearOpen(true);
+  }, [lines.length]);
 
   const totals = useMemo(() => {
     let exento = 0;
@@ -1517,25 +1526,43 @@ export function NewSalePage() {
       }
       setBusy(true);
       try {
-        if (customerId.trim()) {
-          const name = customerName.trim() || "Cliente";
-          try {
-            await apiFetch(`/api/customers/${customerId}`, {
+        // Nunca se pisa "Consumidor final": si el comprador escribió sus datos se crea su propio cliente.
+        let saleCustomerId: string | null = customerId.trim() || null;
+        const customerPlan = planSaleCustomer(
+          {
+            customerId: customerId.trim(),
+            name: customerName,
+            taxId: customerTaxId,
+            phone: customerPhone,
+            address: customerAddress,
+          },
+          customerPickList,
+        );
+        try {
+          if (customerPlan.kind === "use") {
+            saleCustomerId = customerPlan.customerId;
+          } else if (customerPlan.kind === "patch") {
+            await apiFetch(`/api/customers/${customerPlan.customerId}`, {
               method: "PATCH",
-              body: JSON.stringify({
-                name,
-                address: customerAddress.trim() || null,
-                phone: customerPhone.trim() || null,
-                taxId: customerTaxId.trim() || null,
-              }),
+              body: JSON.stringify(customerPlan.data),
               token,
             });
-          } catch (e) {
-            if (!isOfflineError(e)) throw e; // sin red: la venta sigue; el cambio de cliente se omite
+            saleCustomerId = customerPlan.customerId;
+          } else {
+            const created = await apiFetch<Customer>("/api/customers", {
+              method: "POST",
+              body: JSON.stringify(customerPlan.data),
+              token,
+            });
+            saleCustomerId = created.id;
+            setCustomerPickList((prev) => [...prev, created]);
+            setCustomerId(created.id);
           }
+        } catch (e) {
+          if (!isOfflineError(e)) throw e; // sin red: la venta sigue; el cambio de cliente se omite
         }
         const body = {
-          customerId: customerId || null,
+          customerId: saleCustomerId,
           terms: saleTerms,
           priceTier,
           notes: notes.trim() || undefined,
@@ -1890,6 +1917,9 @@ export function NewSalePage() {
       // acción nativa del navegador cuando el evento todavía es cancelable.
       if (isSaleCommand) e.preventDefault();
       if ((cashRequiredBlocked || cashRequiredLoading) && isSaleCommand) return;
+      // Con una ventana abierta (cobro, clientes, confirmaciones…) los atajos de la venta no actúan:
+      // F11 no puede vaciar la venta mientras se está cobrando.
+      if (isSaleCommand && (checkoutOpen || document.querySelector('[role="dialog"][aria-modal]'))) return;
 
       // Atajos alternativos para Chrome/Edge, que pueden reservar F4/F5.
       if (commandKey && e.key.toLowerCase() === "k") {
@@ -1899,7 +1929,7 @@ export function NewSalePage() {
       }
       if (commandKey && e.key === "Enter") {
         if (busy || loadingSale || lines.length === 0) return;
-        if (isCreditSaleTerm(terms) && !customerId.trim()) return;
+        // Crédito sin cliente: openCheckout explica el problema y abre el buscador de clientes.
         openCheckout({ destination: "ticket", autoPrintTicket: !e.shiftKey });
         return;
       }
@@ -1936,12 +1966,12 @@ export function NewSalePage() {
         return;
       }
       if (e.key === "F11") {
-        clearLines();
+        requestClearLines();
         return;
       }
       if (e.key !== "F5" && e.key !== "F8") return;
       if (busy || loadingSale || lines.length === 0) return;
-      if (isCreditSaleTerm(terms) && !customerId.trim()) return;
+      // Crédito sin cliente: openCheckout explica el problema y abre el buscador de clientes.
       if (e.key === "F8")
         openCheckout({ destination: "ticket", autoPrintTicket: true });
       else openCheckout({ destination: "ticket" });
@@ -1955,8 +1985,8 @@ export function NewSalePage() {
     cashRequiredLoading,
     loadingSale,
     lines.length,
-    terms,
-    customerId,
+    checkoutOpen,
+    requestClearLines,
     openCheckout,
     openProductSearchModal,
     insertRowAfterSelection,
@@ -2663,7 +2693,7 @@ export function NewSalePage() {
                   </span>
                   <button
                     type="button"
-                    onClick={clearLines}
+                    onClick={requestClearLines}
                     className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-pf-text-secondary transition hover:bg-pf-danger-soft hover:text-pf-danger"
                     title="Vaciar líneas (F11)"
                   >
@@ -2749,11 +2779,7 @@ export function NewSalePage() {
                   }}
                   className="!min-h-11 text-sm font-semibold"
                 >
-                  {allowedSaleTermOptions.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
+                  <SaleTermsOptions options={allowedSaleTermOptions} value={terms} />
                 </Select>
               </label>
 
@@ -3575,6 +3601,16 @@ export function NewSalePage() {
             setPriceAuthOpen(false);
           }}
         />
+
+        <ConfirmDialog
+          open={confirmClearOpen}
+          title="¿Vaciar la venta?"
+          confirmLabel="Vaciar venta"
+          onConfirm={clearLines}
+          onClose={() => setConfirmClearOpen(false)}
+        >
+          Se quitarán {lines.length} {lines.length === 1 ? "producto" : "productos"} de esta venta. No se puede deshacer.
+        </ConfirmDialog>
 
         <NewProductModal
           open={catalogModal.kind !== "closed"}

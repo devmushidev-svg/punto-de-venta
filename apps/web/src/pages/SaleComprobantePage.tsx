@@ -10,11 +10,16 @@ import type { OrganizationFull } from "./CompanyInfoPage";
 import type { Sale } from "../types";
 import { desktopPrintUrl, getDesktop, markPrintReady } from "../lib/desktop";
 import { DEFAULT_TICKET_SETTINGS, parseTicketSettings, type TicketSettings } from "../lib/ticketSettings";
+import { formatCalendarDate } from "../lib/dateOnly";
+import { saleTermsLabel } from "../lib/saleTerms";
 
 type ComprobanteCfg = {
   title?: string;
   showSku?: boolean;
 };
+
+/** Datos de facturación SAR configurados en Configuración → Facturación (los mismos que usa el ticket). */
+type SarCfg = { footerSar?: string; cai?: string; rangeStartLabel?: string; rangeEndLabel?: string; rangeValidUntil?: string };
 
 function parseComprobante(inv: Record<string, unknown> | undefined): ComprobanteCfg {
   const c = inv?.comprobante;
@@ -37,13 +42,21 @@ export function SaleComprobantePage() {
   const [org, setOrg] = useState<OrganizationFull | null>(null);
   const [ticket, setTicket] = useState<TicketSettings>(DEFAULT_TICKET_SETTINGS);
   const [comp, setComp] = useState<ComprobanteCfg>({});
+  const [sar, setSar] = useState<SarCfg>({});
   const [pdfBusy, setPdfBusy] = useState(false);
   const [metaLoaded, setMetaLoaded] = useState(0);
+  const [loadError, setLoadError] = useState("");
   const ready = Boolean(sale) && metaLoaded >= 2;
 
   useEffect(() => {
     if (!token || !id) return;
-    apiFetch<Sale>(`/api/sales/${id}`, { token }).then(setSale).catch(() => setSale(null));
+    setLoadError("");
+    apiFetch<Sale>(`/api/sales/${id}`, { token })
+      .then(setSale)
+      .catch((e) => {
+        setSale(null);
+        setLoadError(e instanceof Error ? e.message : "No se pudo cargar la venta.");
+      });
   }, [token, id]);
 
   useEffect(() => {
@@ -57,10 +70,12 @@ export function SaleComprobantePage() {
         const inv = s.invoice ?? {};
         setTicket(parseTicketSettings(inv.ticket));
         setComp(parseComprobante(inv));
+        setSar(inv.sar && typeof inv.sar === "object" ? (inv.sar as SarCfg) : {});
       })
       .catch(() => {
         setTicket(DEFAULT_TICKET_SETTINGS);
         setComp({});
+        setSar({});
       })
       .finally(() => setMetaLoaded((n) => n + 1));
   }, [token]);
@@ -123,15 +138,24 @@ export function SaleComprobantePage() {
     }
   }
 
-  const title = comp.title?.trim() || "Comprobante de venta";
+  const cai = sar.cai?.trim();
+  const rangeStart = sar.rangeStartLabel?.trim();
+  const rangeEnd = sar.rangeEndLabel?.trim();
+  const rangeValidUntilLabel = formatCalendarDate(sar.rangeValidUntil ?? "");
+  const hasSarBlock = Boolean(cai || (rangeStart && rangeEnd) || rangeValidUntilLabel || sar.footerSar?.trim());
+  const title = comp.title?.trim() || (cai ? "Factura" : "Comprobante de venta");
   const showSku = comp.showSku !== false;
   const showTax = ticket.showTaxBreakdown;
 
   if (!sale) {
     return (
       <div className="space-y-4 pf-safe-page">
-        <p className="rounded-2xl border border-white/50 bg-white/70 px-4 py-6 text-center font-medium text-pf-muted">
-          Cargando comprobante…
+        <p
+          className={`rounded-2xl border border-white/50 bg-white/70 px-4 py-6 text-center font-medium ${
+            loadError ? "text-pf-danger" : "text-pf-muted"
+          }`}
+        >
+          {loadError ? `No se pudo cargar la venta: ${loadError}` : "Cargando comprobante…"}
         </p>
         <Link
           to="/ventas"
@@ -165,6 +189,18 @@ export function SaleComprobantePage() {
                 ]
               : [{ label: "Pagado", amount: sale.paid }];
   const copies = Array.from({ length: ticket.copies }, (_, i) => i);
+  // Desglose fiscal SAR (igual que el ticket): base e ISV por tasa; el total de cada línea incluye ISV.
+  const taxGroups = sale.lines.reduce(
+    (acc, line) => {
+      const rate = Number(line.taxPercent) || 0;
+      const gross = Number(line.lineTotal) || 0;
+      const tax = rate > 0 ? (gross * rate) / (100 + rate) : 0;
+      const key = rate === 0 ? "0" : rate === 18 ? "18" : "15";
+      acc[key] = { base: acc[key].base + gross - tax, tax: acc[key].tax + tax };
+      return acc;
+    },
+    { "0": { base: 0, tax: 0 }, "15": { base: 0, tax: 0 }, "18": { base: 0, tax: 0 } } as Record<string, { base: number; tax: number }>,
+  );
 
   return (
     <div className="mx-auto max-w-3xl space-y-4 pf-safe-page print:max-w-none print:pb-0">
@@ -172,7 +208,7 @@ export function SaleComprobantePage() {
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
           <Button type="button" className="min-h-[48px] w-full shadow-md sm:min-h-11 sm:w-auto" onClick={printDoc}>
             <Printer className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-            Imprimir / PDF (navegador)
+            Imprimir
           </Button>
           <Button
             type="button"
@@ -181,7 +217,7 @@ export function SaleComprobantePage() {
             onClick={() => void downloadServerPdf()}
             disabled={pdfBusy || !sale}
           >
-            {pdfBusy ? "Generando…" : "Descargar PDF (servidor)"}
+            {pdfBusy ? "Generando…" : "Descargar PDF"}
           </Button>
           <Link to={`/ventas/${sale.id}/ticket`} className="block w-full sm:w-auto">
             <Button variant="secondary" type="button" className="min-h-[48px] w-full sm:min-h-11 sm:w-auto">
@@ -197,11 +233,10 @@ export function SaleComprobantePage() {
         <Card className="border-pf-info-soft bg-pf-info-soft p-4 text-sm text-pf-text shadow-md">
           <p className="font-medium text-pf-text">Impresión y PDF</p>
           <p className="mt-1 text-pf-text-tertiary">
-            <strong className="font-semibold text-pf-text">Descargar PDF (servidor)</strong> genera el archivo en la API
-            (misma información que esta vista; respeta título/SKU del comprobante en configuración).{" "}
-            <strong className="font-semibold text-pf-text">Imprimir / PDF (navegador)</strong> abre el diálogo del
-            sistema; elija <strong className="font-semibold text-pf-text">Guardar como PDF</strong> si prefiere desde el
-            navegador. Térmica 80&nbsp;mm:{" "}
+            <strong className="font-semibold text-pf-text">Imprimir</strong> abre el diálogo de impresión (ahí también
+            puede elegir <strong className="font-semibold text-pf-text">Guardar como PDF</strong>).{" "}
+            <strong className="font-semibold text-pf-text">Descargar PDF</strong> baja el archivo listo para enviar por
+            correo o WhatsApp. Para impresora térmica de 80&nbsp;mm use el{" "}
             <Link to={`/ventas/${sale.id}/ticket`} className="font-medium text-pf-primary-hover underline-offset-2 hover:underline">
               Ticket térmico
             </Link>
@@ -251,7 +286,13 @@ export function SaleComprobantePage() {
             {sale.terms ? (
               <p className="text-sm">
                 <span className="text-pf-muted">Términos: </span>
-                {sale.terms}
+                {saleTermsLabel(sale.terms)}
+              </p>
+            ) : null}
+            {cai ? (
+              <p className="text-xs text-pf-text-secondary [overflow-wrap:anywhere]">
+                <span className="text-pf-muted">CAI: </span>
+                {cai}
               </p>
             ) : null}
             {sale.dueDate ? (
@@ -343,10 +384,18 @@ export function SaleComprobantePage() {
                   <span className="text-pf-muted">Subtotal</span>
                   <span className="tabular-nums">{formatMoney(sym, sale.subtotal)}</span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-pf-muted">Impuesto</span>
-                  <span className="tabular-nums">{formatMoney(sym, sale.tax)}</span>
-                </div>
+                {[
+                  { label: "Importe exento", value: taxGroups["0"].base },
+                  { label: "Importe gravado 15%", value: taxGroups["15"].base },
+                  { label: "Importe gravado 18%", value: taxGroups["18"].base },
+                  { label: "ISV 15%", value: taxGroups["15"].tax },
+                  { label: "ISV 18%", value: taxGroups["18"].tax },
+                ].map((row) => (
+                  <div key={row.label} className="flex justify-between">
+                    <span className="text-pf-muted">{row.label}</span>
+                    <span className="tabular-nums">{formatMoney(sym, row.value)}</span>
+                  </div>
+                ))}
               </>
             ) : null}
             <div className="flex justify-between text-base font-semibold text-pf-text pt-1">
@@ -370,6 +419,19 @@ export function SaleComprobantePage() {
             ) : null}
           </div>
         </footer>
+
+        {hasSarBlock ? (
+          <div className="mt-6 space-y-0.5 text-center text-xs text-pf-text-secondary whitespace-pre-line">
+            {cai ? <p className="[overflow-wrap:anywhere]">CAI: {cai}</p> : null}
+            {rangeStart && rangeEnd ? (
+              <p>
+                Rango autorizado: {rangeStart} al {rangeEnd}
+              </p>
+            ) : null}
+            {rangeValidUntilLabel ? <p>Fecha límite de emisión: {rangeValidUntilLabel}</p> : null}
+            {sar.footerSar?.trim() ? <p>{sar.footerSar.trim()}</p> : null}
+          </div>
+        ) : null}
 
         <p className="text-center text-xs text-pf-muted mt-8 pt-6 border-t border-pf-border whitespace-pre-line">
           {ticket.footerLine.trim() || "Documento generado electrónicamente — válido como comprobante de operación."}

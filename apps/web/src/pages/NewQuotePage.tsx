@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { apiDownload, apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { Button, Field, Input, Select } from "../components/ui";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { formatMoney } from "../lib/format";
 import { resolveProductUnitPrice } from "../lib/volumePrice";
 import type { Customer, Product } from "../types";
@@ -95,6 +96,7 @@ export function NewQuotePage({
   const [hits, setHits] = useState<Product[]>([]);
   const [hitIdx, setHitIdx] = useState(0);
   const [lines, setLines] = useState<Line[]>([]);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [priceTier, setPriceTier] = useState(1);
   const [notes, setNotes] = useState("");
   const [serviceLabel, setServiceLabel] = useState("");
@@ -532,12 +534,21 @@ export function NewQuotePage({
                 </span>
                 <button
                   type="button"
-                  onClick={() => setLines([])}
+                  onClick={() => setConfirmClearOpen(true)}
                   className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-pf-text-secondary transition hover:bg-pf-danger-soft hover:text-pf-danger"
                 >
                   <Eraser className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
                   Vaciar
                 </button>
+                <ConfirmDialog
+                  open={confirmClearOpen}
+                  title="¿Vaciar la cotización?"
+                  confirmLabel="Vaciar"
+                  onConfirm={() => setLines([])}
+                  onClose={() => setConfirmClearOpen(false)}
+                >
+                  Se quitarán {lines.length} {lines.length === 1 ? "producto" : "productos"}. No se puede deshacer.
+                </ConfirmDialog>
               </div>
             </>
           )}

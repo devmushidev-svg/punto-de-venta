@@ -75,6 +75,25 @@ export function isNonCashImmediateSaleTerm(terms: string): boolean {
   return isNonCashSaleTerm(terms);
 }
 
+const SALE_TERMS_LABELS: Record<string, string> = {
+  CONTADO: "Contado",
+  TARJETA: "Tarjeta",
+  TRANSFERENCIA: "Transferencia",
+  EFECTIVO: "Efectivo",
+  DEPOSITO: "Depósito",
+  CHEQUE: "Cheque",
+  CREDITO: "Crédito",
+  "15 DIAS": "15 días",
+  "30 DIAS": "30 días",
+  "45 DIAS": "45 días",
+  "60 DIAS": "60 días",
+};
+
+export function saleTermsLabel(terms: string): string {
+  const norm = normalizeSaleTerms(terms);
+  return SALE_TERMS_LABELS[norm] ?? (terms || "—");
+}
+
 /** Fecha de vencimiento de los plazos fijos, calculada desde la fecha de venta. */
 export function saleDueDate(terms: string, saleDate: Date): Date | null {
   const match = /^(15|30|45|60) DIAS$/.exec(normalizeSaleTerms(terms));
