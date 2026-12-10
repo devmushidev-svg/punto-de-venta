@@ -3391,10 +3391,12 @@ export function NewSalePage() {
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing) return;
               const n = filteredPickCustomers.length;
+              // Con resultados y texto escrito, la última fila es «Crear cliente «texto»» (índice n).
+              const total = n + (n > 0 && customerSearchQ.trim() ? 1 : 0);
               if (e.key === "ArrowDown") {
                 e.preventDefault();
-                if (n === 0) return;
-                setCustomerPickHighlight((h) => Math.min(h + 1, n - 1));
+                if (total === 0) return;
+                setCustomerPickHighlight((h) => Math.min(h + 1, total - 1));
                 return;
               }
               if (e.key === "ArrowUp") {
@@ -3405,6 +3407,10 @@ export function NewSalePage() {
               }
               if (e.key === "Enter" && n > 0) {
                 e.preventDefault();
+                if (customerPickHighlight >= n) {
+                  openNewCustomerFromSearch();
+                  return;
+                }
                 applyCustomer(filteredPickCustomers[customerPickHighlight]!);
                 setCustomerSearchOpen(false);
                 window.setTimeout(() => getQuickAddInput()?.focus({ preventScroll: true }), 40);
@@ -3474,6 +3480,26 @@ export function NewSalePage() {
                   </button>
                 </li>
               ))}
+              {customerSearchQ.trim() ? (
+                <li>
+                  <button
+                    type="button"
+                    data-customer-pick-index={filteredPickCustomers.length}
+                    className={`flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold text-pf-primary transition hover:bg-pf-primary-soft/50 ${
+                      customerPickHighlight === filteredPickCustomers.length
+                        ? "bg-pf-primary-soft shadow-[inset_4px_0_0_0_var(--pf-primary)] ring-2 ring-inset ring-pf-primary"
+                        : ""
+                    }`}
+                    onClick={openNewCustomerFromSearch}
+                  >
+                    <UserPlus className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                    Crear cliente «{customerSearchQ.trim()}»
+                    <kbd className="ml-auto rounded border border-pf-border bg-pf-surface px-1.5 py-0.5 font-sans text-[11px] font-semibold text-pf-text-tertiary">
+                      F6
+                    </kbd>
+                  </button>
+                </li>
+              ) : null}
             </ul>
             {filteredPickCustomers.length === 0 ? (
               <div className="mt-3 flex flex-col items-center gap-2 rounded-lg border border-dashed border-pf-border px-4 py-5 text-center">
@@ -3587,9 +3613,11 @@ export function NewSalePage() {
               if (productSearchLoading || productSearchRows.length === 0) return;
               if ((e.target as HTMLElement)?.tagName === "SELECT") return;
               const n = productSearchRows.length;
+              // Con permiso y texto escrito, la última fila es «Crear producto «texto»» (índice n).
+              const total = n + (canEditProducts && productSearchQ.trim() ? 1 : 0);
               if (e.key === "ArrowDown") {
                 e.preventDefault();
-                setProductSearchHighlight((h) => Math.min(h + 1, n - 1));
+                setProductSearchHighlight((h) => Math.min(h + 1, total - 1));
                 return;
               }
               if (e.key === "ArrowUp") {
@@ -3599,6 +3627,10 @@ export function NewSalePage() {
               }
               if (e.key === "Enter") {
                 e.preventDefault();
+                if (productSearchHighlight >= n) {
+                  openNewProductFromSearch();
+                  return;
+                }
                 const p = productSearchRows[productSearchHighlight];
                 if (!p) return;
                 addProductToSale(p, { focusAfterAdd: posBehavior.barcodeFocusAfterAdd });
@@ -3794,6 +3826,27 @@ export function NewSalePage() {
                     );
                   })
                 )}
+                {!productSearchLoading && productSearchRows.length > 0 && canEditProducts && productSearchQ.trim() ? (
+                  <tr
+                    data-product-search-row={productSearchRows.length}
+                    className={`cursor-pointer ${
+                      productSearchHighlight === productSearchRows.length
+                        ? "bg-pf-primary-soft shadow-[inset_4px_0_0_0_var(--pf-primary)]"
+                        : "hover:bg-pf-primary-soft/50"
+                    }`}
+                    onClick={openNewProductFromSearch}
+                  >
+                    <td colSpan={posBehavior.showStockWhileSelling ? 9 : 8} className="px-3 py-2.5">
+                      <span className="flex items-center gap-2 text-sm font-semibold text-pf-primary">
+                        <Plus className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                        Crear producto «{productSearchQ.trim()}»
+                        <kbd className="rounded border border-pf-border bg-pf-surface px-1.5 py-0.5 font-sans text-[11px] font-semibold text-pf-text-tertiary">
+                          F3
+                        </kbd>
+                      </span>
+                    </td>
+                  </tr>
+                ) : null}
               </tbody>
             </table>
           </div>
