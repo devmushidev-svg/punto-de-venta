@@ -52,6 +52,7 @@ Vercel (web, gratis)  ──►  Railway (API Node, ~$5/mes)  ──►  Supabas
    | Variable | Valor |
    |---|---|
    | `VITE_API_BASE` | la URL de la API en Railway (paso 2.5) |
+   | `VITE_SENTRY_DSN` | opcional: errores de la web en Sentry (se lee al compilar: vuelva a publicar después de cambiarla) |
 5. Deploy. Te da `https://tu-app.vercel.app`.
 6. Vuelve a Railway y confirma que `CORS_ORIGINS` tiene ese dominio exacto.
 
