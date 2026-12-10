@@ -1,0 +1,39 @@
+name: Revisión después de publicar
+
+# Vercel avisa a GitHub cuando termina un despliegue. Si es el de producción de la API,
+# se consulta /health: si la base no tiene alguna columna que el código nuevo espera
+# (falta correr un SQL de docs/sql/), esta revisión queda en rojo y GitHub avisa por correo.
+on:
+  deployment_status:
+
+jobs:
+  salud:
+    if: >-
+      github.event.deployment_status.state == 'success' &&
+      startsWith(github.event.deployment.environment, 'Production') &&
+      contains(github.event.deployment.environment, 'api')
+    runs-on: ubuntu-latest
+    steps:
+      - name: La API publicada responde y su base está al día
+        env:
+          API_URL: ${{ github.event.deployment_status.environment_url }}
+        run: |
+          set -euo pipefail
+          for intento in 1 2 3 4 5; do
+            body="$(curl -fsS --max-time 20 "$API_URL/health" || true)"
+            if [ -n "$body" ]; then break; fi
+            sleep 10
+          done
+          echo "Respuesta de $API_URL/health: $body"
+          if [ -z "$body" ]; then
+            echo "::error::La API publicada no respondió en /health."
+            exit 1
+          fi
+          if ! echo "$body" | grep -q '"db":"ok"'; then
+            echo "::error::La API publicada no llega a la base de datos."
+            exit 1
+          fi
+          if echo "$body" | grep -q '"schema":"desactualizado"'; then
+            echo "::error::La base de producción no tiene columnas que el código nuevo espera. Ejecute el SQL pendiente de docs/sql/ en Supabase."
+            exit 1
+          fi

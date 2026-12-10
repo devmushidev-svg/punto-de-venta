@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { saveTrustedDevice, trustedDeviceFor } from "../lib/companyAccess";
 import { apiFetch, clearSessionToken, getApiBase, getSessionToken, saveSessionToken, SESSION_KEY } from "../api/client";
+import { saveRecentOperator } from "../lib/recentOperators";
 
 export type UserInfo = {
   id: string;
@@ -67,6 +69,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setOrganization(me.organization);
       setBranch(me.branch ?? null);
       setDevice(me.device ?? null);
+      saveRecentOperator({
+        orgId: me.organization.id,
+        orgSlug: me.organization.slug,
+        orgName: me.organization.name,
+        username: me.user.username,
+        displayName: me.user.displayName,
+        role: me.user.role,
+      });
     } catch {
       if (t !== getSessionToken()) return;
       clearSessionToken();
@@ -111,7 +121,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(
     async (p: { organizationSlug?: string; organizationId?: string; username: string; password: string }) => {
       const apiBase = getApiBase();
-      const res = await apiFetch<{ token: string; user: UserInfo; organization: OrgInfo; branch?: BranchInfo; device?: DeviceInfo }>("/auth/login", {
+      const res = await apiFetch<{ token: string; trustedDevice?: string; user: UserInfo; organization: OrgInfo; branch?: BranchInfo; device?: DeviceInfo }>("/auth/login", {
         method: "POST",
         token: null,
         body: JSON.stringify({
@@ -119,15 +129,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           organizationId: p.organizationId,
           username: p.username,
           password: p.password,
+          trustedDevice: trustedDeviceFor(p.organizationSlug),
         }),
       });
       if (getApiBase() !== apiBase) throw new Error("La conexión cambió. Intenta iniciar sesión de nuevo.");
       saveSessionToken(res.token, apiBase);
+      saveTrustedDevice(res.organization.slug, res.trustedDevice);
       setToken(res.token);
       setUser(res.user);
       setOrganization(res.organization);
       setBranch(res.branch ?? null);
       setDevice(res.device ?? null);
+      saveRecentOperator({
+        orgId: res.organization.id,
+        orgSlug: res.organization.slug,
+        orgName: res.organization.name,
+        username: res.user.username,
+        displayName: res.user.displayName,
+        role: res.user.role,
+      });
     },
     []
   );

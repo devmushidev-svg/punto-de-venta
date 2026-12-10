@@ -7,7 +7,10 @@ import { AppUpdater } from "./components/AppUpdater";
 import "./index.css";
 import { applyStoredTheme } from "./theme/pfTheme";
 import { ThemeProvider } from "./theme/ThemeProvider";
+import { startErrorMonitoring } from "./lib/errorMonitoring";
+import "./lib/installPrompt";
 
+startErrorMonitoring();
 applyStoredTheme();
 
 createRoot(document.getElementById("root")!).render(

@@ -16,7 +16,11 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { createMiddleware } from "hono/factory";
 import { prisma } from "./lib/prisma.js";
-import { signToken, verifyToken, verifyPassword, hashPassword, normalizeUsername } from "./lib/auth.js";
+import { checkSchema } from "./lib/schemaCheck.js";
+import { reportError } from "./lib/errorReport.js";
+import { signToken, verifyToken, verifyPassword, hashPassword, normalizeUsername, passwordFingerprint, verifyPasswordResetToken, signTrustedDevice, verifyTrustedDevice } from "./lib/auth.js";
+import { mailEnabled } from "./lib/mail.js";
+import { sendRecoveryEmail } from "./lib/accessRecovery.js";
 import {
   clearLoginFailures,
   clearLoginKeyFailures,
@@ -282,7 +286,7 @@ app.use("*", async (c, next) => {
 });
 
 /** Errores conocidos → respuesta clara; el resto se registra y responde 500. */
-app.onError((err, c) => {
+app.onError(async (err, c) => {
   if (err instanceof HttpInputError) return c.json({ error: err.message }, 400);
   if (err instanceof SyntaxError) return c.json({ error: "El cuerpo de la solicitud no es JSON válido" }, 400);
   const code = (err as { code?: string }).code;
@@ -294,17 +298,30 @@ app.onError((err, c) => {
     return (err as unknown as { getResponse: () => Response }).getResponse();
   }
   console.error("[api] error no controlado", c.req.method, c.req.path, err);
+  await reportError(err, { method: c.req.method, path: c.req.path });
   return c.json({ error: "Error interno del servidor" }, 500);
 });
 
 // Railway y Docker usan esta ruta para decidir si el servicio esta sano. Antes
 // respondia ok aunque la base estuviera caida y todo el sistema daba 500.
+// "schema" dice si la base tiene todas las columnas que este código espera (ver lib/schemaCheck.ts).
+// Se informa sin cambiar el código HTTP: una columna faltante rompe pantallas puntuales, no todo el servicio.
+// Solo se publica cuántas faltan; los nombres quedan en el log del servidor.
 app.get("/health", async (c) => {
   try {
     await prisma.$queryRaw`SELECT 1`;
-    return c.json({ ok: true, db: "ok" });
   } catch {
     return c.json({ ok: false, db: "unreachable" }, 503);
+  }
+  try {
+    const schema = await checkSchema();
+    return c.json(
+      schema.ok
+        ? { ok: true, db: "ok", schema: "ok" }
+        : { ok: true, db: "ok", schema: "desactualizado", missingColumns: schema.missing.length },
+    );
+  } catch {
+    return c.json({ ok: true, db: "ok", schema: "sin-verificar" });
   }
 });
 
@@ -417,12 +434,12 @@ app.post("/admin/bootstrap-org", async (c) => {
 app.post("/auth/trials", async (c) => {
   c.header("Cache-Control", "private, no-store");
   const trialKey = `trial:${clientIpFromHeaders((name) => c.req.header(name))}`;
-  if (isLoginKeyBlocked(trialKey, 3)) {
+  if (await isLoginKeyBlocked(trialKey, 3)) {
     return c.json({ error: "Demasiadas pruebas creadas desde esta conexión. Intente más tarde." }, 429);
   }
   try {
     const trial = await createOrganizationTrial(prisma, await c.req.json().catch(() => null));
-    registerLoginKeyFailure(trialKey, 3); // cuenta altas exitosas: máximo 3 por IP en la ventana
+    await registerLoginKeyFailure(trialKey, 3); // cuenta altas exitosas: máximo 3 por IP en la ventana
     return c.json(trial, 201);
   } catch (err) {
     if (err instanceof TrialInputError) return c.json({ error: err.message }, 400);
@@ -431,6 +448,72 @@ app.post("/auth/trials", async (c) => {
     }
     throw err;
   }
+});
+
+/**
+ * Datos públicos de una empresa a partir de su enlace (/e/:codigo): solo nombre y logo,
+ * para que la pantalla de entrada muestre de qué empresa se trata. No hay forma de listar
+ * empresas: hay que conocer el código, que viene en el enlace que comparte el administrador.
+ */
+app.get("/auth/empresas/:slug", async (c) => {
+  c.header("Cache-Control", "private, no-store");
+  const ip = clientIpFromHeaders((name) => c.req.header(name));
+  if (await isLoginBlocked(ip)) return c.json({ error: "Demasiados intentos. Intente más tarde." }, 429);
+  const slug = normalizeLoginText(c.req.param("slug"), 80).toLowerCase();
+  const org = slug
+    ? await prisma.organization.findUnique({ where: { slug }, select: { slug: true, name: true, logoUrl: true } })
+    : null;
+  if (!org) {
+    await registerLoginFailure(ip);
+    return c.json({ error: "No hay ninguna empresa con ese enlace." }, 404);
+  }
+  return c.json(org);
+});
+
+/** Dirección de la app web para los enlaces de los correos: APP_PUBLIC_URL o el origen permitido que hizo la petición. */
+function publicAppUrl(origin: string | undefined): string {
+  const fromEnv = process.env.APP_PUBLIC_URL?.trim();
+  if (fromEnv) return fromEnv;
+  const allowed = parseCorsOrigins();
+  return origin && allowed.includes(origin) ? origin : allowed[0]!;
+}
+
+/** «No sé el enlace de mi empresa» / «Olvidé mi contraseña»: se responde igual exista o no el correo. */
+app.post("/auth/recuperar", async (c) => {
+  c.header("Cache-Control", "private, no-store");
+  if (!mailEnabled()) return c.json({ ok: false, emailEnabled: false });
+  const key = `recover:${clientIpFromHeaders((name) => c.req.header(name))}`;
+  if (await isLoginKeyBlocked(key, 5)) return c.json({ error: "Demasiadas solicitudes. Intente más tarde." }, 429);
+  const body = (await c.req.json().catch(() => null)) as { email?: unknown; kind?: unknown } | null;
+  const email = typeof body?.email === "string" ? body.email.trim().slice(0, 200) : "";
+  const kind = body?.kind === "clave" ? "clave" : "enlace";
+  if (!email.includes("@")) return c.json({ error: "Escriba un correo válido." }, 400);
+  await registerLoginKeyFailure(key, 5); // cuenta solicitudes: máximo 5 por conexión en la ventana
+  await sendRecoveryEmail(prisma, kind, email, publicAppUrl(c.req.header("Origin")));
+  return c.json({ ok: true, emailEnabled: true });
+});
+
+/** Pone la contraseña nueva con el enlace del correo. Cierra las sesiones abiertas de ese usuario. */
+app.post("/auth/restablecer", async (c) => {
+  c.header("Cache-Control", "private, no-store");
+  const body = (await c.req.json().catch(() => null)) as { token?: unknown; password?: unknown } | null;
+  const parsed = typeof body?.token === "string" ? verifyPasswordResetToken(body.token) : null;
+  const password = typeof body?.password === "string" ? body.password : "";
+  const expired = { error: "El enlace venció o ya se usó. Pida uno nuevo desde la pantalla de entrada." };
+  if (!parsed) return c.json(expired, 400);
+  if (password.length < 6 || Buffer.byteLength(password) > 72) {
+    return c.json({ error: "La contraseña debe tener al menos 6 caracteres." }, 400);
+  }
+  const user = await prisma.user.findUnique({
+    where: { id: parsed.userId },
+    select: { id: true, username: true, passwordHash: true, active: true, organization: { select: { slug: true } } },
+  });
+  if (!user || !user.active || passwordFingerprint(user.passwordHash) !== parsed.fingerprint) return c.json(expired, 400);
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { passwordHash: await hashPassword(password), permissionsRev: { increment: 1 } },
+  });
+  return c.json({ ok: true, username: user.username, organizationSlug: user.organization.slug });
 });
 
 const SUBSCRIPTION_EXPIRED_BODY = {
@@ -498,26 +581,35 @@ function loginSubjectKey(ip: string, orgId: string, username: string): string {
   return `login:${ip}:${orgId}:${username}`;
 }
 
+/**
+ * Computadoras de la tienda (con la marca de signTrustedDevice) nunca quedan bloqueadas por
+ * intentos de otros: ni por la conexión compartida ni por alguien que pruebe contraseñas desde
+ * otro lugar. Solo tienen su propio tope, por equipo y usuario, que una persona no alcanza.
+ * Los equipos desconocidos siguen con los límites por conexión y por cuenta.
+ */
+const TRUSTED_DEVICE_MAX_FAILS = 30;
+const LOGIN_BLOCKED_BODY = { error: "Demasiados intentos fallidos. Intente de nuevo más tarde." };
+
 app.post("/auth/login", async (c) => {
   c.header("Cache-Control", "private, no-store");
   const loginIp = clientIpFromHeaders((name) => c.req.header(name));
-  if (isLoginBlocked(loginIp)) {
-    return c.json({ error: "Demasiados intentos fallidos. Intente de nuevo más tarde." }, 429);
-  }
 
   let body: {
     organizationSlug?: string;
     organizationId?: string;
     username?: string;
     password?: string;
+    trustedDevice?: string;
   };
   try {
     body = await c.req.json();
   } catch {
     return c.json({ error: LOGIN_GENERIC_ERROR }, 400);
   }
+  const trustClaim = body && typeof body === "object" ? verifyTrustedDevice(body.trustedDevice) : null;
+  if (!trustClaim && (await isLoginBlocked(loginIp))) return c.json(LOGIN_BLOCKED_BODY, 429);
   if (!body || typeof body !== "object" || Array.isArray(body)) {
-    registerLoginFailure(loginIp);
+    await registerLoginFailure(loginIp);
     return c.json({ error: LOGIN_GENERIC_ERROR }, 400);
   }
   const username = normalizeUsername(body.username);
@@ -525,7 +617,7 @@ app.post("/auth/login", async (c) => {
   const organizationIdInput = normalizeLoginText(body.organizationId, 80);
   const organizationSlugInput = normalizeLoginText(body.organizationSlug, 80).toLowerCase();
   if (!username || !password) {
-    registerLoginFailure(loginIp);
+    await registerLoginFailure(loginIp);
     return c.json({ error: LOGIN_GENERIC_ERROR }, 401);
   }
 
@@ -536,7 +628,7 @@ app.post("/auth/login", async (c) => {
     });
     if (!org) {
       await verifyPassword(password, LOGIN_DUMMY_HASH);
-      const blocked = registerLoginFailure(loginIp);
+      const blocked = await registerLoginFailure(loginIp);
       return blocked
         ? c.json({ error: "Demasiados intentos fallidos. Intente de nuevo más tarde." }, 429)
         : c.json({ error: LOGIN_GENERIC_ERROR }, 401);
@@ -550,10 +642,16 @@ app.post("/auth/login", async (c) => {
     orgId = first.id;
   }
 
+  const trusted = trustClaim !== null && trustClaim.orgId === orgId;
+  // Una marca de otra empresa no vale aquí: ese equipo pasa por los límites normales.
+  if (trustClaim && !trusted && (await isLoginBlocked(loginIp))) return c.json(LOGIN_BLOCKED_BODY, 429);
   const subjectKey = loginSubjectKey(loginIp, orgId, username);
   const accountKey = `account:${orgId}:${username}`;
-  if (isLoginKeyBlocked(subjectKey) || isLoginKeyBlocked(accountKey, accountLoginLimit())) {
-    return c.json({ error: "Demasiados intentos fallidos. Intente de nuevo más tarde." }, 429);
+  const deviceKey = trusted ? `device:${trustClaim.deviceId}:${username}` : "";
+  if (trusted) {
+    if (await isLoginKeyBlocked(deviceKey, TRUSTED_DEVICE_MAX_FAILS)) return c.json(LOGIN_BLOCKED_BODY, 429);
+  } else if ((await isLoginKeyBlocked(subjectKey)) || (await isLoginKeyBlocked(accountKey, accountLoginLimit()))) {
+    return c.json(LOGIN_BLOCKED_BODY, 429);
   }
 
   const user = await prisma.user.findFirst({
@@ -562,18 +660,27 @@ app.post("/auth/login", async (c) => {
   });
   const passwordOk = await verifyPassword(password, user?.passwordHash ?? LOGIN_DUMMY_HASH);
   if (!user || !passwordOk) {
-    const ipLocked = registerLoginFailure(loginIp);
-    const subjectLocked = registerLoginKeyFailure(subjectKey);
-    const accountLocked = registerLoginKeyFailure(accountKey, accountLoginLimit());
+    if (trusted) {
+      // Los errores en las cajas de la tienda no suman al bloqueo de la conexión ni de la cuenta.
+      const deviceLocked = await registerLoginKeyFailure(deviceKey, TRUSTED_DEVICE_MAX_FAILS);
+      return deviceLocked ? c.json(LOGIN_BLOCKED_BODY, 429) : c.json({ error: LOGIN_GENERIC_ERROR }, 401);
+    }
+    const ipLocked = await registerLoginFailure(loginIp);
+    const subjectLocked = await registerLoginKeyFailure(subjectKey);
+    const accountLocked = await registerLoginKeyFailure(accountKey, accountLoginLimit());
     if (ipLocked || subjectLocked || accountLocked) {
       return c.json({ error: "Demasiados intentos fallidos. Intente de nuevo más tarde." }, 429);
     }
     return c.json({ error: LOGIN_GENERIC_ERROR }, 401);
   }
 
-  clearLoginFailures(loginIp);
-  clearLoginKeyFailures(subjectKey);
-  clearLoginKeyFailures(accountKey);
+  if (trusted) {
+    await clearLoginKeyFailures(deviceKey);
+  } else {
+    await clearLoginFailures(loginIp);
+    await clearLoginKeyFailures(subjectKey);
+    await clearLoginKeyFailures(accountKey);
+  }
   if (subscriptionExpired(user.organization.trial)) return c.json(SUBSCRIPTION_EXPIRED_BODY, 402);
 
   const localContext = await ensureDefaultBranchDevice(user.organizationId);
@@ -588,6 +695,8 @@ app.post("/auth/login", async (c) => {
   });
   return c.json({
     token,
+    // Se renueva en cada entrada correcta: el equipo queda marcado como de la tienda un año más.
+    trustedDevice: signTrustedDevice(user.organizationId, trustClaim && trusted ? trustClaim.deviceId : randomUUID()),
     user: {
       id: user.id,
       username: user.username,

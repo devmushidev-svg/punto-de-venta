@@ -1,81 +1,128 @@
-import { Eraser, Plus, Save, Trash2 } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronRight,
+  Eraser,
+  ImageIcon,
+  Plus,
+  Save,
+  SaveAll,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { handleEnterFieldNav } from "../lib/formFieldNav";
+import { formatMoney } from "../lib/format";
+import { parsePosBehavior } from "../lib/posBehavior";
+import {
+  formatCompactDecimal,
+  marginPercentFromCostAndPrice,
+  parseNumericInput,
+  priceFromCostAndMargin,
+  profitFromCostAndPrice,
+  taxBreakdownFromGrossPrice,
+} from "../lib/productPricing";
 import { parseVolumePricesJson } from "../lib/volumePrice";
 import { Button, Field, Input, Modal, Select, Textarea } from "./ui";
 import type { Product, Supplier } from "../types";
 
 const NP_SAVE_SELECTOR = "#new-product-modal-save";
-
-/** Orden al pulsar Enter en la pestaña «Producto». */
-const NP_PRODUCT_TAB_ORDER = [
-  "np-f-sku",
-  "np-f-barcode",
-  "np-f-quickCode",
-  "np-f-productType",
-  "np-f-name",
-  "np-f-cost",
-  "np-f-margin",
-  "np-f-tax",
-  "np-f-price",
-  "np-f-stock",
-  "np-f-minStock",
-  "np-f-esGranel",
-  "np-f-imageUrl",
-  "np-f-unit",
-  "np-f-category",
-  "np-f-location",
-  "np-f-brand",
-  "np-f-supplier",
-] as const;
+/** Control compacto en escritorio para que toda la pestaña Producto quepa sin scroll. */
+const COMPACT_CTRL = "md:!min-h-[36px] md:!py-1.5 md:text-sm";
+const COMPACT_TABLE_CTRL = "!min-h-[34px] !py-1 text-right text-sm tabular-nums";
 
 const PRODUCT_TYPES = ["PRODUCTO", "SERVICIO", "INSUMO", "KIT"] as const;
 
-type FormTab = "product" | "prices" | "notes" | "kit";
+const COMMON_UNITS = [
+  "UNIDAD",
+  "LIBRA",
+  "CAJA",
+  "PAQUETE",
+  "BOTELLA",
+  "BOLSA",
+  "LITRO",
+  "METRO",
+  "KG",
+  "DOCENA",
+  "SERVICIO",
+] as const;
 
+const PRICE_LIST_ROWS = [
+  { key: "price" as const, label: "Lista 1", hint: "Principal", required: true },
+  { key: "price2" as const, label: "Lista 2", hint: "Opcional", required: false },
+  { key: "price3" as const, label: "Lista 3", hint: "Opcional", required: false },
+  { key: "price4" as const, label: "Lista 4", hint: "Opcional", required: false },
+] as const;
+
+type PriceFieldKey = (typeof PRICE_LIST_ROWS)[number]["key"];
+type FormTab = "product" | "volume" | "kit" | "config";
 type KitRow = { componentId: string; sku: string; name: string; qty: string };
-
 type VolumeTierRow = { minQty: string; price: string };
+type StockLocRow = { id: string; qty: number; location: { code: string; name: string } };
 
-const emptyForm = {
-  sku: "",
-  name: "",
-  description: "",
-  unit: "UNIDAD",
-  price: "",
-  price2: "",
-  price3: "",
-  price4: "",
-  cost: "",
-  taxPercent: "15",
-  stock: "0",
-  minStock: "0",
-  category: "",
-  barcode: "",
-  quickCode: "",
-  location: "GENERAL",
-  brand: "",
-  imageUrl: "",
-  productType: "PRODUCTO",
-  supplierId: "",
-  esGranel: false,
-  volumeTiers: [] as VolumeTierRow[],
+type ProductFormState = {
+  sku: string;
+  name: string;
+  description: string;
+  unit: string;
+  price: string;
+  price2: string;
+  price3: string;
+  price4: string;
+  cost: string;
+  taxPercent: string;
+  stock: string;
+  minStock: string;
+  category: string;
+  barcode: string;
+  quickCode: string;
+  location: string;
+  brand: string;
+  imageUrl: string;
+  productType: string;
+  supplierId: string;
+  esGranel: boolean;
+  printOnKitchenOrder: boolean;
+  lotCode: string;
+  expiresAt: string;
+  active: boolean;
+  volumeTiers: VolumeTierRow[];
 };
 
-type Props = {
-  open: boolean;
-  onClose: () => void;
-  /** Si está definido, el modal carga y actualiza ese producto (PATCH). */
-  existingProductId?: string | null;
-  /** Se llama con el producto creado (respuesta del POST). */
-  onSaved?: (product: Product) => void;
-  /** Se llama tras PATCH exitoso (p. ej. refrescar líneas de venta). */
-  onUpdated?: (product: Product) => void;
-};
+function createEmptyForm(defaultTaxPercent = 15): ProductFormState {
+  return {
+    sku: "",
+    name: "",
+    description: "",
+    unit: "UNIDAD",
+    price: "",
+    price2: "",
+    price3: "",
+    price4: "",
+    cost: "",
+    taxPercent: String(defaultTaxPercent),
+    stock: "0",
+    minStock: "0",
+    category: "",
+    barcode: "",
+    quickCode: "",
+    location: "GENERAL",
+    brand: "",
+    imageUrl: "",
+    productType: "PRODUCTO",
+    supplierId: "",
+    esGranel: false,
+    printOnKitchenOrder: true,
+    lotCode: "",
+    expiresAt: "",
+    active: true,
+    volumeTiers: [],
+  };
+}
 
-function productFromApiToForm(p: Product) {
+function productFromApiToForm(p: Product): ProductFormState {
   return {
     sku: p.sku,
     name: p.name,
@@ -98,6 +145,10 @@ function productFromApiToForm(p: Product) {
     productType: (p.productType || "PRODUCTO") as (typeof PRODUCT_TYPES)[number],
     supplierId: p.supplierId ?? "",
     esGranel: Boolean(p.esGranel),
+    printOnKitchenOrder: p.printOnKitchenOrder !== false,
+    lotCode: p.lotCode ?? "",
+    expiresAt: p.expiresAt ? String(p.expiresAt).slice(0, 10) : "",
+    active: p.active !== false,
     volumeTiers: parseVolumePricesJson(p.volumePricesJson).map((t) => ({
       minQty: String(t.minQty),
       price: String(t.price),
@@ -115,56 +166,106 @@ function kitRowsFromProduct(p: Product): KitRow[] {
   }));
 }
 
-function fieldsetClass(title: string) {
-  return (
-    <legend className="px-1 text-[11px] font-semibold text-pf-text-tertiary">{title}</legend>
-  );
+function productTypeHint(type: string): string | null {
+  switch (type) {
+    case "SERVICIO":
+      return "Servicio: no descuenta existencia al vender.";
+    case "INSUMO":
+      return "Insumo interno: no aparece en el punto de venta.";
+    case "KIT":
+      return "Combo: descuenta existencia de cada componente en «Combo / Kit».";
+    default:
+      return null;
+  }
 }
 
-export function NewProductModal({ open, onClose, existingProductId = null, onSaved, onUpdated }: Props) {
-  const { token } = useAuth();
+export type NewProductModalProps = {
+  open: boolean;
+  onClose: () => void;
+  /** Si está definido, el modal carga y actualiza ese producto (PATCH). */
+  existingProductId?: string | null;
+  /** Se llama con el producto creado (respuesta del POST). */
+  onSaved?: (product: Product) => void;
+  /** Se llama tras PATCH exitoso (p. ej. refrescar líneas de venta o catálogo). */
+  onUpdated?: (product: Product) => void;
+  /** Al crear: datos ya escritos (p. ej. lo buscado en "Buscar producto"). */
+  initialValues?: { sku?: string; name?: string };
+  /** Muestra botón «Guardar y nuevo» en modo creación para carga rápida del catálogo. */
+  allowSaveAndNew?: boolean;
+  /** Sugerencias de autocompletado (datalist) para categoría, ubicación y marca. */
+  suggestions?: {
+    categories?: string[];
+    locations?: string[];
+    brands?: string[];
+  };
+};
+
+export function NewProductModal({
+  open,
+  onClose,
+  existingProductId = null,
+  onSaved,
+  onUpdated,
+  initialValues,
+  allowSaveAndNew = false,
+  suggestions,
+}: NewProductModalProps) {
+  const { token, user, organization } = useAuth();
+  const sym = organization?.currencySymbol ?? "L";
+  const isAdmin = user?.role === "admin";
+
+  const [defaultTaxPercent, setDefaultTaxPercent] = useState(15);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [formTab, setFormTab] = useState<FormTab>("product");
-  const [form, setForm] = useState(emptyForm);
+  const [form, setForm] = useState<ProductFormState>(() => createEmptyForm(15));
+  const [marginDrafts, setMarginDrafts] = useState<Partial<Record<PriceFieldKey, string>>>({});
+  const [imageBroken, setImageBroken] = useState(false);
+
   const [kitRows, setKitRows] = useState<KitRow[]>([]);
   const [kitPickSearch, setKitPickSearch] = useState("");
   const [kitPickHits, setKitPickHits] = useState<Product[]>([]);
+
+  const [stockByLoc, setStockByLoc] = useState<StockLocRow[]>([]);
+  const [stockByLocLoading, setStockByLocLoading] = useState(false);
+
   const [err, setErr] = useState("");
+  const [savedNotice, setSavedNotice] = useState("");
   const [saving, setSaving] = useState(false);
   const [loadingProduct, setLoadingProduct] = useState(false);
 
-  const pricesTabEnterOrder = useMemo(() => {
-    const keys = ["price", "price2", "price3", "price4"] as const;
-    const row: string[] = [];
-    for (const k of keys) {
-      row.push(`np-pr-${k}`, `np-pr-${k}-margin`);
-    }
-    for (let i = 0; i < form.volumeTiers.length; i++) {
-      row.push(`np-vol-${i}-min`, `np-vol-${i}-price`);
-    }
-    return row;
-  }, [form.volumeTiers.length]);
-
-  const kitTabEnterOrder = useMemo(
-    () => ["np-kit-search", ...kitRows.map((_, i) => `np-kit-qty-${i}`)],
-    [kitRows.length]
-  );
-
   /** Existencia al cargar el producto (edición), para enviar `stock` solo si cambió. */
   const loadedStockRef = useRef<number | null>(null);
+  const defaultTaxRef = useRef(15);
 
   useEffect(() => {
     if (!token) return;
-    apiFetch<Supplier[]>("/api/suppliers", { token }).then(setSuppliers).catch(() => setSuppliers([]));
+    apiFetch<Supplier[]>("/api/suppliers", { token })
+      .then(setSuppliers)
+      .catch(() => setSuppliers([]));
+    apiFetch<{ general?: { posBehavior?: unknown } }>("/api/settings", { token })
+      .then((s) => {
+        const tax = parsePosBehavior(s?.general?.posBehavior).defaultTaxPercent;
+        defaultTaxRef.current = tax;
+        setDefaultTaxPercent(tax);
+      })
+      .catch(() => {});
   }, [token]);
 
   useEffect(() => {
+    setImageBroken(false);
+  }, [form.imageUrl]);
+
+  useEffect(() => {
     if (!open || !token) return;
+    setSavedNotice("");
+    setMarginDrafts({});
     if (!existingProductId) {
-      setForm(emptyForm);
+      loadedStockRef.current = null;
+      setForm({ ...createEmptyForm(defaultTaxRef.current), ...initialValues });
       setKitRows([]);
       setKitPickSearch("");
       setKitPickHits([]);
+      setStockByLoc([]);
       setFormTab("product");
       setErr("");
       setLoadingProduct(false);
@@ -180,7 +281,7 @@ export function NewProductModal({ open, onClose, existingProductId = null, onSav
       .then((full) => {
         if (cancelled) return;
         loadedStockRef.current = full.stock;
-        setForm({ ...emptyForm, ...productFromApiToForm(full) });
+        setForm(productFromApiToForm(full));
         setKitRows(kitRowsFromProduct(full));
       })
       .catch((e) => {
@@ -192,7 +293,45 @@ export function NewProductModal({ open, onClose, existingProductId = null, onSav
     return () => {
       cancelled = true;
     };
+    // initialValues queda fuera a propósito: solo se aplica al abrir el modal.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, existingProductId, token]);
+
+  // Si defaultTaxPercent carga después de abrir en modo nuevo y el usuario aún no tocó nada
+  useEffect(() => {
+    if (!open || existingProductId) return;
+    setForm((prev) => {
+      if (prev.sku || prev.name || prev.price || prev.cost) return prev;
+      if (prev.taxPercent === String(defaultTaxPercent)) return prev;
+      return { ...prev, taxPercent: String(defaultTaxPercent) };
+    });
+  }, [defaultTaxPercent, open, existingProductId]);
+
+  // Desglose por bodega (solo admin en modo edición)
+  useEffect(() => {
+    if (!open || !token || !isAdmin || !existingProductId || form.productType === "KIT") {
+      setStockByLoc([]);
+      return;
+    }
+    let cancelled = false;
+    setStockByLocLoading(true);
+    apiFetch<StockLocRow[]>(
+      `/api/products/stock-by-location?productId=${encodeURIComponent(existingProductId)}`,
+      { token }
+    )
+      .then((rows) => {
+        if (!cancelled) setStockByLoc(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setStockByLoc([]);
+      })
+      .finally(() => {
+        if (!cancelled) setStockByLocLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, token, isAdmin, existingProductId, form.productType]);
 
   useEffect(() => {
     if (formTab === "kit" && form.productType !== "KIT") setFormTab("product");
@@ -204,7 +343,10 @@ export function NewProductModal({ open, onClose, existingProductId = null, onSav
       return;
     }
     try {
-      const data = await apiFetch<Product[]>(`/api/products?q=${encodeURIComponent(kitPickSearch.trim())}`, { token });
+      const data = await apiFetch<Product[]>(
+        `/api/products?q=${encodeURIComponent(kitPickSearch.trim())}`,
+        { token }
+      );
       setKitPickHits(
         data
           .filter(
@@ -230,18 +372,126 @@ export function NewProductModal({ open, onClose, existingProductId = null, onSav
     if (!open || loadingProduct || formTab !== "product") return;
     const t = window.setTimeout(() => {
       document.getElementById("np-f-sku")?.focus();
-    }, 35);
+    }, 40);
     return () => window.clearTimeout(t);
   }, [open, loadingProduct, formTab]);
 
+  const costNum = parseNumericInput(form.cost);
+  const taxNum = parseNumericInput(form.taxPercent);
+  const price1Num = parseNumericInput(form.price);
+  const hasPositiveCost = costNum !== null && costNum > 0;
+  const isKit = form.productType === "KIT";
+
+  /** Camino rápido al pulsar Enter en la pestaña Producto (salta Listas 2–4 vacías y campos deshabilitados). */
+  const productFastOrder = useMemo(() => {
+    const ids = [
+      "np-f-sku",
+      "np-f-barcode",
+      "np-f-quickCode",
+      "np-f-productType",
+      "np-f-name",
+      "np-f-cost",
+      "np-f-tax",
+    ];
+    if (hasPositiveCost) ids.push("np-pr-price-margin");
+    ids.push("np-pr-price");
+    if (!isKit) ids.push("np-f-stock");
+    ids.push(
+      "np-f-minStock",
+      "np-f-unit",
+      "np-f-location",
+      "np-f-category",
+      "np-f-brand",
+      "np-f-supplier"
+    );
+    return ids;
+  }, [hasPositiveCost, isKit]);
+
+  /** Orden Enter al editar las listas secundarias (2, 3 y 4). */
+  const secondaryPricesOrder = useMemo(() => {
+    const ids: string[] = [];
+    for (const key of ["price2", "price3", "price4"] as const) {
+      if (hasPositiveCost) ids.push(`np-pr-${key}-margin`);
+      ids.push(`np-pr-${key}`);
+    }
+    ids.push(isKit ? "np-f-minStock" : "np-f-stock");
+    return ids;
+  }, [hasPositiveCost, isKit]);
+
+  const volumeTabEnterOrder = useMemo(() => {
+    const ids: string[] = [];
+    for (let i = 0; i < form.volumeTiers.length; i++) {
+      ids.push(`np-vol-${i}-min`, `np-vol-${i}-price`);
+    }
+    return ids;
+  }, [form.volumeTiers.length]);
+
+  const kitTabEnterOrder = useMemo(
+    () => ["np-kit-search", ...kitRows.map((_, i) => `np-kit-qty-${i}`)],
+    [kitRows.length]
+  );
+
+  const configTabEnterOrder = ["np-cfg-lotCode", "np-cfg-expiresAt", "np-cfg-desc"] as const;
+
+  const extraConfigIndicators = useMemo(() => {
+    const tags: string[] = [];
+    if (form.esGranel && !isKit) tags.push("Granel");
+    if (!form.printOnKitchenOrder) tags.push("Sin orden cocina");
+    if (form.lotCode.trim()) tags.push(`Lote ${form.lotCode.trim()}`);
+    if (form.expiresAt.trim()) tags.push(`Vence ${form.expiresAt.trim()}`);
+    if (existingProductId && !form.active) tags.push("Inactivo");
+    return tags;
+  }, [
+    form.esGranel,
+    isKit,
+    form.printOnKitchenOrder,
+    form.lotCode,
+    form.expiresAt,
+    existingProductId,
+    form.active,
+  ]);
+
+  const stockDelta = useMemo(() => {
+    if (!existingProductId || isKit || loadedStockRef.current === null) return 0;
+    const current = parseNumericInput(form.stock);
+    if (current === null) return 0;
+    const diff = current - loadedStockRef.current;
+    return Math.abs(diff) > 1e-9 ? diff : 0;
+  }, [existingProductId, isKit, form.stock]);
+
+  const price1Breakdown = useMemo(
+    () => taxBreakdownFromGrossPrice(price1Num, taxNum),
+    [price1Num, taxNum]
+  );
+
+  const price1BelowCost =
+    costNum !== null && costNum > 0 && price1Num !== null && price1Num < costNum;
+
+  const categoryOptions = useMemo(
+    () => [...new Set((suggestions?.categories ?? []).map((s) => s.trim()).filter(Boolean))].sort(),
+    [suggestions?.categories]
+  );
+  const locationOptions = useMemo(
+    () =>
+      [...new Set(["GENERAL", ...(suggestions?.locations ?? []).map((s) => s.trim()).filter(Boolean)])].sort(),
+    [suggestions?.locations]
+  );
+  const brandOptions = useMemo(
+    () => [...new Set((suggestions?.brands ?? []).map((s) => s.trim()).filter(Boolean))].sort(),
+    [suggestions?.brands]
+  );
+
   function clearForm() {
     setErr("");
+    setSavedNotice("");
+    setMarginDrafts({});
     if (!existingProductId) {
-      setForm(emptyForm);
+      setForm(createEmptyForm(defaultTaxRef.current));
       setKitRows([]);
       setKitPickSearch("");
       setKitPickHits([]);
       setFormTab("product");
+      window.setTimeout(() => document.getElementById("np-f-sku")?.focus(), 20);
       return;
     }
     if (!token) return;
@@ -249,7 +499,7 @@ export function NewProductModal({ open, onClose, existingProductId = null, onSav
     apiFetch<Product>(`/api/products/${existingProductId}`, { token })
       .then((full) => {
         loadedStockRef.current = full.stock;
-        setForm({ ...emptyForm, ...productFromApiToForm(full) });
+        setForm(productFromApiToForm(full));
         setKitRows(kitRowsFromProduct(full));
         setKitPickSearch("");
         setKitPickHits([]);
@@ -259,56 +509,160 @@ export function NewProductModal({ open, onClose, existingProductId = null, onSav
       .finally(() => setLoadingProduct(false));
   }
 
-  async function save() {
+  function handlePriceChange(key: PriceFieldKey, nextVal: string) {
+    setMarginDrafts((d) => {
+      if (!(key in d)) return d;
+      const copy = { ...d };
+      delete copy[key];
+      return copy;
+    });
+    setForm((f) => ({ ...f, [key]: nextVal }));
+  }
+
+  function handleMarginChange(key: PriceFieldKey, rawMargin: string) {
+    setMarginDrafts((d) => ({ ...d, [key]: rawMargin }));
+    const parsedMargin = parseNumericInput(rawMargin);
+    if (parsedMargin === null) {
+      if (rawMargin.trim() === "" && key !== "price") {
+        setForm((f) => ({ ...f, [key]: "" }));
+      }
+      return;
+    }
+    const computedPrice = priceFromCostAndMargin(costNum, parsedMargin);
+    if (computedPrice !== null) {
+      setForm((f) => ({ ...f, [key]: formatCompactDecimal(computedPrice, 2) }));
+    }
+  }
+
+  async function save(mode: "close" | "new" = "close") {
     if (!token) return;
     setErr("");
+    setSavedNotice("");
+
+    const sku = form.sku.trim();
+    const name = form.name.trim();
+    if (!sku) {
+      setErr("Ingrese el código (SKU) del producto.");
+      setFormTab("product");
+      window.setTimeout(() => document.getElementById("np-f-sku")?.focus(), 20);
+      return;
+    }
+    if (!name) {
+      setErr("Ingrese el nombre del producto o servicio.");
+      setFormTab("product");
+      window.setTimeout(() => document.getElementById("np-f-name")?.focus(), 20);
+      return;
+    }
+
+    const parsedCost = form.cost.trim() === "" ? 0 : parseNumericInput(form.cost);
+    const parsedTax = form.taxPercent.trim() === "" ? 0 : parseNumericInput(form.taxPercent);
+    const parsedPrice = form.price.trim() === "" ? 0 : parseNumericInput(form.price);
+    const parsedPrice2 = form.price2.trim() === "" ? null : parseNumericInput(form.price2);
+    const parsedPrice3 = form.price3.trim() === "" ? null : parseNumericInput(form.price3);
+    const parsedPrice4 = form.price4.trim() === "" ? null : parseNumericInput(form.price4);
+    const parsedStock = form.stock.trim() === "" ? 0 : parseNumericInput(form.stock);
+    const parsedMinStock = form.minStock.trim() === "" ? 0 : parseNumericInput(form.minStock);
+
+    if (parsedCost === null || parsedCost < 0) {
+      setErr("El costo debe ser un número mayor o igual a cero.");
+      setFormTab("product");
+      return;
+    }
+    if (parsedTax === null || parsedTax < 0 || parsedTax > 100) {
+      setErr("El ISV % debe estar entre 0 y 100.");
+      setFormTab("product");
+      return;
+    }
+    if (parsedPrice === null || parsedPrice < 0) {
+      setErr("El precio de venta (Lista 1) debe ser mayor o igual a cero.");
+      setFormTab("product");
+      return;
+    }
+    for (const [label, val, raw] of [
+      ["Lista 2", parsedPrice2, form.price2],
+      ["Lista 3", parsedPrice3, form.price3],
+      ["Lista 4", parsedPrice4, form.price4],
+    ] as const) {
+      if (raw.trim() !== "" && (val === null || val < 0)) {
+        setErr(`El precio de ${label} no es válido.`);
+        setFormTab("product");
+        return;
+      }
+    }
+    if (parsedStock === null || parsedStock < 0) {
+      setErr("La existencia no puede ser negativa.");
+      setFormTab("product");
+      return;
+    }
+    if (parsedMinStock === null || parsedMinStock < 0) {
+      setErr("La existencia mínima no puede ser negativa.");
+      setFormTab("product");
+      return;
+    }
+
     if (form.productType === "KIT") {
       if (kitRows.length === 0) {
         setErr("Agregue al menos un producto al combo (tipo PRODUCTO).");
+        setFormTab("kit");
         return;
       }
       for (const r of kitRows) {
         const q = Number(r.qty);
         if (!Number.isFinite(q) || q <= 0) {
-          setErr("Cada componente debe tener cantidad mayor a cero.");
+          setErr("Cada componente del combo debe tener cantidad mayor a cero.");
+          setFormTab("kit");
           return;
         }
       }
     }
-    const payload = {
-      sku: form.sku.trim(),
-      name: form.name.trim(),
-      description: form.description || undefined,
-      unit: form.unit || "UND",
-      price: Number(form.price),
-      price2: form.price2 === "" ? null : Number(form.price2),
-      price3: form.price3 === "" ? null : Number(form.price3),
-      price4: form.price4 === "" ? null : Number(form.price4),
-      cost: Number(form.cost),
-      taxPercent: Number(form.taxPercent),
+
+    const optText = (val: string) => {
+      const t = val.trim();
+      if (t) return t;
+      return existingProductId ? null : undefined;
+    };
+
+    const payload: Record<string, unknown> = {
+      sku,
+      name,
+      description: optText(form.description),
+      unit: form.unit.trim() || "UNIDAD",
+      price: parsedPrice,
+      price2: parsedPrice2,
+      price3: parsedPrice3,
+      price4: parsedPrice4,
+      cost: parsedCost,
+      taxPercent: parsedTax,
       // Al editar, la existencia solo se envía si el usuario la cambió: así no se pisan
       // las ventas hechas mientras el formulario estaba abierto.
       stock:
-        !existingProductId || Number(form.stock) !== loadedStockRef.current ? Number(form.stock) : undefined,
-      minStock: Number(form.minStock),
-      category: form.category || undefined,
-      barcode: form.barcode || undefined,
-      quickCode: form.quickCode || undefined,
-      location: form.location || undefined,
-      brand: form.brand || undefined,
-      imageUrl: form.imageUrl || undefined,
+        !existingProductId || parsedStock !== loadedStockRef.current ? parsedStock : undefined,
+      minStock: parsedMinStock,
+      category: optText(form.category),
+      barcode: optText(form.barcode),
+      quickCode: optText(form.quickCode),
+      location: optText(form.location),
+      brand: optText(form.brand),
+      imageUrl: optText(form.imageUrl),
       productType: form.productType,
       supplierId: form.supplierId || null,
-      esGranel: form.esGranel,
+      esGranel: form.productType === "KIT" ? false : form.esGranel,
+      printOnKitchenOrder: form.printOnKitchenOrder,
+      lotCode: optText(form.lotCode),
+      expiresAt: form.expiresAt.trim() ? form.expiresAt.trim() : null,
       volumePricesJson: JSON.stringify(
         form.volumeTiers
           .map((r) => ({ minQty: Number(r.minQty), price: Number(r.price) }))
           .filter(
             (t) =>
-              Number.isFinite(t.minQty) && t.minQty > 0 && Number.isFinite(t.price) && t.price >= 0
+              Number.isFinite(t.minQty) &&
+              t.minQty > 0 &&
+              Number.isFinite(t.price) &&
+              t.price >= 0
           )
           .sort((a, b) => a.minQty - b.minQty)
       ),
+      ...(existingProductId ? { active: form.active } : {}),
       ...(form.productType === "KIT"
         ? {
             kitLines: kitRows.map((r) => ({
@@ -318,6 +672,7 @@ export function NewProductModal({ open, onClose, existingProductId = null, onSav
           }
         : {}),
     };
+
     setSaving(true);
     try {
       if (existingProductId) {
@@ -327,6 +682,7 @@ export function NewProductModal({ open, onClose, existingProductId = null, onSav
           token,
         });
         onUpdated?.(updated);
+        onClose();
       } else {
         const created = await apiFetch<Product>("/api/products", {
           method: "POST",
@@ -334,8 +690,25 @@ export function NewProductModal({ open, onClose, existingProductId = null, onSav
           token,
         });
         onSaved?.(created);
+        if (mode === "new" && allowSaveAndNew) {
+          const keepLocation = form.location.trim() || "GENERAL";
+          const keepUnit = form.unit.trim() || "UNIDAD";
+          setForm({
+            ...createEmptyForm(defaultTaxRef.current),
+            location: keepLocation,
+            unit: keepUnit,
+          });
+          setMarginDrafts({});
+          setKitRows([]);
+          setKitPickSearch("");
+          setKitPickHits([]);
+          setFormTab("product");
+          setSavedNotice(`Guardado: ${created.name} (${created.sku})`);
+          window.setTimeout(() => document.getElementById("np-f-sku")?.focus(), 25);
+        } else {
+          onClose();
+        }
       }
-      onClose();
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Error al guardar");
     } finally {
@@ -343,76 +716,220 @@ export function NewProductModal({ open, onClose, existingProductId = null, onSav
     }
   }
 
-  const tabBtn = (id: FormTab, label: string) => (
-    <button
-      key={id}
-      type="button"
-      onClick={() => setFormTab(id)}
-      className={`-mb-px px-3 py-2 text-xs font-semibold sm:text-sm rounded-t-md transition-colors ${
-        formTab === id
-          ? "border-b-2 border-pf-primary text-pf-text bg-pf-primary-soft/40"
-          : "text-pf-muted hover:bg-pf-primary-soft/25 hover:text-pf-text"
-      }`}
-    >
-      {label}
-    </button>
-  );
+  const tabBtn = (id: FormTab, label: string, count?: number) => {
+    const active = formTab === id;
+    return (
+      <button
+        key={id}
+        type="button"
+        role="tab"
+        aria-selected={active}
+        onClick={() => setFormTab(id)}
+        className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm transition-colors ${
+          active
+            ? "border-pf-primary font-semibold text-pf-text"
+            : "border-transparent font-medium text-pf-muted hover:text-pf-text-secondary"
+        }`}
+      >
+        <span>{label}</span>
+        {typeof count === "number" && count > 0 ? (
+          <span
+            className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums leading-none ${
+              active
+                ? "bg-pf-primary-soft text-pf-primary-hover"
+                : "bg-pf-surface-soft text-pf-text-tertiary"
+            }`}
+          >
+            {count}
+          </span>
+        ) : null}
+      </button>
+    );
+  };
 
   const modalTitle = existingProductId
     ? `Editar producto${form.name ? ` — ${form.name}` : ""}`
     : "Nuevo producto";
+
+  const typeHint = productTypeHint(form.productType);
+
+  const modalFooter = (
+    <div className="space-y-2">
+      {err ? (
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-lg border border-pf-danger/30 bg-pf-danger-soft/70 px-3 py-2 text-sm font-medium text-pf-danger"
+        >
+          <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+          <span>{err}</span>
+        </div>
+      ) : null}
+
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Button
+            type="button"
+            variant="ghost"
+            className="min-h-10 gap-1.5 px-3 text-sm"
+            onClick={() => void clearForm()}
+            disabled={saving || loadingProduct}
+          >
+            <Eraser className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+            {existingProductId ? "Restablecer" : "Limpiar"}
+          </Button>
+          {savedNotice ? (
+            <span
+              role="status"
+              className="inline-flex items-center gap-1.5 rounded-full bg-pf-success-soft px-3 py-1 text-xs font-semibold text-pf-success"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
+              {savedNotice}
+            </span>
+          ) : null}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            className="min-h-10"
+            onClick={onClose}
+            disabled={saving || loadingProduct}
+          >
+            Cancelar
+          </Button>
+          {!existingProductId && allowSaveAndNew ? (
+            <Button
+              type="button"
+              variant="secondary"
+              className="min-h-10 gap-1.5"
+              onClick={() => void save("new")}
+              disabled={saving || loadingProduct}
+              title="Guarda este producto y limpia el formulario para cargar el siguiente"
+            >
+              <SaveAll className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+              Guardar y nuevo
+            </Button>
+          ) : null}
+          <Button
+            id="new-product-modal-save"
+            type="button"
+            className="min-h-10 gap-1.5"
+            onClick={() => void save("close")}
+            disabled={saving || loadingProduct}
+          >
+            <Save className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+            {saving
+              ? "Guardando…"
+              : existingProductId
+                ? "Guardar cambios"
+                : "Guardar y cerrar"}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
 
   return (
     <Modal
       open={open}
       title={modalTitle}
       onClose={onClose}
+      footer={modalFooter}
       wide
-      maxWidthClass="sm:max-w-5xl lg:max-w-6xl"
+      maxWidthClass="sm:max-w-5xl lg:max-w-[1060px]"
     >
-      {loadingProduct ? (
-        <p className="mb-4 text-sm text-pf-muted">Cargando datos del producto…</p>
-      ) : null}
-      <nav className="mb-4 flex flex-wrap gap-0.5 border-b border-pf-border" aria-label="Secciones">
+      {/* Datalists para autocompletado limpio sin restringir valores nuevos */}
+      <datalist id="np-unit-options">
+        {COMMON_UNITS.map((u) => (
+          <option key={u} value={u} />
+        ))}
+      </datalist>
+      <datalist id="np-category-options">
+        {categoryOptions.map((c) => (
+          <option key={c} value={c} />
+        ))}
+      </datalist>
+      <datalist id="np-location-options">
+        {locationOptions.map((l) => (
+          <option key={l} value={l} />
+        ))}
+      </datalist>
+      <datalist id="np-brand-options">
+        {brandOptions.map((b) => (
+          <option key={b} value={b} />
+        ))}
+      </datalist>
+
+      <nav
+        role="tablist"
+        aria-label="Secciones del producto"
+        className="mb-3 flex flex-wrap gap-1 border-b border-pf-border-soft"
+      >
         {tabBtn("product", "Producto")}
-        {tabBtn("prices", "Precios")}
-        {form.productType === "KIT" ? tabBtn("kit", "Kits o paquetes") : null}
-        {tabBtn("notes", "Notas")}
+        {tabBtn("volume", "Precios por volumen", form.volumeTiers.length)}
+        {isKit ? tabBtn("kit", "Combo / Kit", kitRows.length) : null}
+        {tabBtn("config", "Configuración y notas")}
       </nav>
 
-      {loadingProduct ? null : formTab === "product" ? (
-        <div className="grid gap-4 lg:grid-cols-3 lg:gap-5">
-          <div className="space-y-4 lg:col-span-2">
-            <fieldset className="rounded-xl border border-pf-border bg-pf-surface-elevated/50 px-3 py-3 sm:px-4">
-              {fieldsetClass("Producto")}
-              <div className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <Field label="Código del producto (SKU)">
+      {loadingProduct ? (
+        <div className="py-12 text-center text-sm text-pf-muted">Cargando datos del producto…</div>
+      ) : null}
+
+      {!loadingProduct && formTab === "product" ? (
+        <div className="grid gap-3 lg:grid-cols-12">
+          {/* COLUMNA PRINCIPAL (IZQUIERDA): Identificación, Precios y Existencia */}
+          <div className="space-y-3 lg:col-span-8">
+            {/* 1. IDENTIFICACIÓN */}
+            <section className="rounded-xl border border-pf-border bg-pf-surface-elevated p-3 sm:p-3.5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 className="text-sm font-semibold text-pf-text">Identificación</h3>
+                {typeHint ? (
+                  <p className="text-xs text-pf-text-tertiary">{typeHint}</p>
+                ) : null}
+              </div>
+
+              <div className="mt-2.5 grid gap-2.5 sm:grid-cols-12">
+                <Field label="Código (SKU) *" className="sm:col-span-3">
                   <Input
                     id="np-f-sku"
+                    className={COMPACT_CTRL}
+                    placeholder="Ej. P-001"
                     value={form.sku}
                     onChange={(e) => setForm((f) => ({ ...f, sku: e.target.value }))}
-                    onKeyDown={(e) => handleEnterFieldNav(e, NP_PRODUCT_TAB_ORDER, "np-f-sku", NP_SAVE_SELECTOR)}
+                    onKeyDown={(e) =>
+                      handleEnterFieldNav(e, productFastOrder, "np-f-sku", NP_SAVE_SELECTOR)
+                    }
                   />
                 </Field>
-                <Field label="Código de barra">
+                <Field label="Código de barras" className="sm:col-span-3">
                   <Input
                     id="np-f-barcode"
+                    className={COMPACT_CTRL}
+                    placeholder="EAN / UPC"
                     value={form.barcode}
                     onChange={(e) => setForm((f) => ({ ...f, barcode: e.target.value }))}
-                    onKeyDown={(e) => handleEnterFieldNav(e, NP_PRODUCT_TAB_ORDER, "np-f-barcode", NP_SAVE_SELECTOR)}
+                    onKeyDown={(e) =>
+                      handleEnterFieldNav(e, productFastOrder, "np-f-barcode", NP_SAVE_SELECTOR)
+                    }
                   />
                 </Field>
-                <Field label="Código rápido">
+                <Field label="Código rápido" className="sm:col-span-3">
                   <Input
                     id="np-f-quickCode"
+                    className={COMPACT_CTRL}
+                    placeholder="Opcional"
                     value={form.quickCode}
                     onChange={(e) => setForm((f) => ({ ...f, quickCode: e.target.value }))}
-                    onKeyDown={(e) => handleEnterFieldNav(e, NP_PRODUCT_TAB_ORDER, "np-f-quickCode", NP_SAVE_SELECTOR)}
+                    onKeyDown={(e) =>
+                      handleEnterFieldNav(e, productFastOrder, "np-f-quickCode", NP_SAVE_SELECTOR)
+                    }
                   />
                 </Field>
-                <Field label="Tipo de producto">
+                <Field label="Tipo" className="sm:col-span-3">
                   <Select
                     id="np-f-productType"
+                    className={COMPACT_CTRL}
                     value={form.productType}
                     onChange={(e) => {
                       const v = e.target.value;
@@ -425,7 +942,12 @@ export function NewProductModal({ open, onClose, existingProductId = null, onSav
                       if (v !== "KIT") setKitRows([]);
                     }}
                     onKeyDown={(e) =>
-                      handleEnterFieldNav(e, NP_PRODUCT_TAB_ORDER, "np-f-productType", NP_SAVE_SELECTOR)
+                      handleEnterFieldNav(
+                        e,
+                        productFastOrder,
+                        "np-f-productType",
+                        NP_SAVE_SELECTOR
+                      )
                     }
                   >
                     {PRODUCT_TYPES.map((t) => (
@@ -435,195 +957,418 @@ export function NewProductModal({ open, onClose, existingProductId = null, onSav
                     ))}
                   </Select>
                 </Field>
-                <Field label="Nombre del producto / servicio" className="sm:col-span-2 lg:col-span-4">
+
+                <Field label="Nombre del producto / servicio *" className="sm:col-span-12">
                   <Input
                     id="np-f-name"
+                    className={COMPACT_CTRL}
+                    placeholder="Ej. Café molido artesanal 400 g"
                     value={form.name}
                     onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                    onKeyDown={(e) => handleEnterFieldNav(e, NP_PRODUCT_TAB_ORDER, "np-f-name", NP_SAVE_SELECTOR)}
-                  />
-                </Field>
-              </div>
-            </fieldset>
-
-            <fieldset className="rounded-xl border border-pf-border bg-pf-surface-elevated/50 px-3 py-3 sm:px-4">
-              {fieldsetClass("Precios")}
-              <div className="mt-2 grid gap-3 sm:grid-cols-3">
-                <Field label="Costo">
-                  <Input
-                    id="np-f-cost"
-                    type="number"
-                    step="any"
-                    value={form.cost}
-                    onChange={(e) => setForm((f) => ({ ...f, cost: e.target.value }))}
-                    onKeyDown={(e) => handleEnterFieldNav(e, NP_PRODUCT_TAB_ORDER, "np-f-cost", NP_SAVE_SELECTOR)}
-                  />
-                </Field>
-                <Field label="Utilidad %">
-                  <Input
-                    id="np-f-margin"
-                    type="number"
-                    step="any"
-                    value={
-                      Number(form.cost) > 0
-                        ? (((Number(form.price) || 0) - Number(form.cost)) / Number(form.cost) * 100).toFixed(2)
-                        : ""
+                    onKeyDown={(e) =>
+                      handleEnterFieldNav(e, productFastOrder, "np-f-name", NP_SAVE_SELECTOR)
                     }
-                    onChange={(e) => {
-                      const pct = Number(e.target.value) || 0;
-                      const c = Number(form.cost) || 0;
-                      const newPrice = c > 0 ? +(c * (1 + pct / 100)).toFixed(4) : 0;
-                      setForm((f) => ({ ...f, price: String(newPrice) }));
-                    }}
-                    className="text-pf-success font-semibold"
-                    onKeyDown={(e) => handleEnterFieldNav(e, NP_PRODUCT_TAB_ORDER, "np-f-margin", NP_SAVE_SELECTOR)}
                   />
-                </Field>
-                <Field label="ISV %">
-                  <Input
-                    id="np-f-tax"
-                    type="number"
-                    step="any"
-                    value={form.taxPercent}
-                    onChange={(e) => setForm((f) => ({ ...f, taxPercent: e.target.value }))}
-                    onKeyDown={(e) => handleEnterFieldNav(e, NP_PRODUCT_TAB_ORDER, "np-f-tax", NP_SAVE_SELECTOR)}
-                  />
-                </Field>
-                <Field label="Precio final de venta (lista 1, ISV incluido)">
-                  <Input
-                    id="np-f-price"
-                    type="number"
-                    step="any"
-                    value={form.price}
-                    onChange={(e) => setForm((f) => ({ ...f, price: e.target.value }))}
-                    className="font-semibold"
-                    onKeyDown={(e) => handleEnterFieldNav(e, NP_PRODUCT_TAB_ORDER, "np-f-price", NP_SAVE_SELECTOR)}
-                  />
-                </Field>
-                <Field label="Utilidad">
-                  <div className={`flex min-h-[42px] items-center rounded-[var(--radius-pf)] border border-pf-border px-3 text-sm font-semibold tabular-nums shadow-[var(--pf-control-shadow)] ${
-                    (Number(form.price) || 0) - (Number(form.cost) || 0) >= 0 ? "bg-pf-success-soft text-pf-success" : "bg-pf-danger-soft text-pf-danger"
-                  }`}>
-                    {((Number(form.price) || 0) - (Number(form.cost) || 0)).toFixed(2)}
-                  </div>
-                </Field>
-                <Field label="Precio final (ISV incluido)">
-                  <div className="flex min-h-[42px] items-center rounded-[var(--radius-pf)] border border-pf-border bg-pf-primary-soft/25 px-3 text-sm font-semibold tabular-nums text-pf-text shadow-[var(--pf-control-shadow)]">
-                    {(Number(form.price) || 0).toFixed(2)}
-                  </div>
                 </Field>
               </div>
-            </fieldset>
+            </section>
 
-            <fieldset className="rounded-xl border border-pf-border bg-pf-surface-elevated/50 px-3 py-3 sm:px-4">
-              {fieldsetClass("Existencia almacén")}
-              <div className="mt-2 grid gap-3 sm:grid-cols-2">
-                <Field label="Existencia inicial">
+            {/* 2. PRECIOS Y UTILIDAD (4 LISTAS INTEGRADAS COMO EN SMART POS) */}
+            <section className="rounded-xl border border-pf-border bg-pf-surface-elevated p-3 sm:p-3.5">
+              <div className="flex flex-wrap items-end justify-between gap-2.5 border-b border-pf-border-soft pb-2.5 sm:flex-nowrap">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-semibold text-pf-text">Precios y utilidad</h3>
+                  <p className="text-xs text-pf-text-tertiary">
+                    Precios con ISV incluido · edite utilidad % o precio.
+                  </p>
+                </div>
+
+                <div className="flex shrink-0 items-end gap-2">
+                  <Field label={`Costo (${sym})`} className="w-28 sm:w-32">
+                    <Input
+                      id="np-f-cost"
+                      type="number"
+                      step="any"
+                      min={0}
+                      placeholder="0.00"
+                      className={`${COMPACT_TABLE_CTRL} font-medium`}
+                      value={form.cost}
+                      onChange={(e) => {
+                        setMarginDrafts({});
+                        setForm((f) => ({ ...f, cost: e.target.value }));
+                      }}
+                      onKeyDown={(e) =>
+                        handleEnterFieldNav(e, productFastOrder, "np-f-cost", NP_SAVE_SELECTOR)
+                      }
+                    />
+                  </Field>
+                  <Field label="ISV %" className="w-20 sm:w-24">
+                    <Input
+                      id="np-f-tax"
+                      type="number"
+                      step="any"
+                      min={0}
+                      max={100}
+                      placeholder="15"
+                      className={`${COMPACT_TABLE_CTRL} font-medium`}
+                      value={form.taxPercent}
+                      onChange={(e) => setForm((f) => ({ ...f, taxPercent: e.target.value }))}
+                      onKeyDown={(e) =>
+                        handleEnterFieldNav(e, productFastOrder, "np-f-tax", NP_SAVE_SELECTOR)
+                      }
+                    />
+                  </Field>
+                </div>
+              </div>
+
+              <div className="mt-2 overflow-x-auto">
+                <table className="w-full min-w-[460px] border-collapse text-sm">
+                  <thead>
+                    <tr className="border-b border-pf-border-soft text-left text-xs font-semibold text-pf-text-tertiary">
+                      <th className="py-1 pr-2">Lista de precio</th>
+                      <th className="w-28 px-2 py-1 text-right">Utilidad %</th>
+                      <th className="w-36 px-2 py-1 text-right">Precio venta ({sym})</th>
+                      <th className="w-28 pl-2 py-1 text-right">Ganancia</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-pf-border-soft/70">
+                    {PRICE_LIST_ROWS.map(({ key, label, hint, required }) => {
+                      const rowPrice = parseNumericInput(form[key]);
+                      const computedMargin = marginPercentFromCostAndPrice(costNum, rowPrice);
+                      const marginDisplay =
+                        key in marginDrafts
+                          ? (marginDrafts[key] ?? "")
+                          : formatCompactDecimal(computedMargin, 2);
+                      const profit = profitFromCostAndPrice(costNum, rowPrice);
+                      const navOrder = key === "price" ? productFastOrder : secondaryPricesOrder;
+                      const isLoss = profit !== null && profit < 0;
+
+                      return (
+                        <tr
+                          key={key}
+                          className={required ? "bg-pf-primary-soft/20" : undefined}
+                        >
+                          <td className="py-1.5 pr-2 align-middle">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`text-sm ${
+                                  required
+                                    ? "font-semibold text-pf-text"
+                                    : "font-medium text-pf-text-secondary"
+                                }`}
+                              >
+                                {label}
+                              </span>
+                              <span className="text-xs text-pf-text-tertiary">{hint}</span>
+                            </div>
+                          </td>
+                          <td className="px-2 py-1 align-middle">
+                            <Input
+                              id={`np-pr-${key}-margin`}
+                              type="number"
+                              step="any"
+                              disabled={!hasPositiveCost}
+                              placeholder={hasPositiveCost && required ? "0" : "—"}
+                              title={
+                                hasPositiveCost
+                                  ? "Porcentaje de utilidad sobre el costo"
+                                  : "Ingrese el costo para calcular utilidad %"
+                              }
+                              className={`${COMPACT_TABLE_CTRL} ${
+                                isLoss
+                                  ? "font-semibold text-pf-danger"
+                                  : hasPositiveCost && rowPrice !== null
+                                    ? "font-semibold text-pf-success"
+                                    : ""
+                              }`}
+                              value={hasPositiveCost ? marginDisplay : ""}
+                              onChange={(e) => handleMarginChange(key, e.target.value)}
+                              onBlur={() =>
+                                setMarginDrafts((d) => {
+                                  if (!(key in d)) return d;
+                                  const copy = { ...d };
+                                  delete copy[key];
+                                  return copy;
+                                })
+                              }
+                              onKeyDown={(e) =>
+                                handleEnterFieldNav(
+                                  e,
+                                  navOrder,
+                                  `np-pr-${key}-margin`,
+                                  NP_SAVE_SELECTOR
+                                )
+                              }
+                            />
+                          </td>
+                          <td className="px-2 py-1 align-middle">
+                            <Input
+                              id={`np-pr-${key}`}
+                              type="number"
+                              step="any"
+                              min={0}
+                              placeholder={required ? "0.00" : "Opcional"}
+                              className={`${COMPACT_TABLE_CTRL} ${
+                                required ? "font-semibold text-pf-text" : "font-medium"
+                              }`}
+                              value={form[key]}
+                              onChange={(e) => handlePriceChange(key, e.target.value)}
+                              onKeyDown={(e) =>
+                                handleEnterFieldNav(e, navOrder, `np-pr-${key}`, NP_SAVE_SELECTOR)
+                              }
+                            />
+                          </td>
+                          <td className="pl-2 py-1 text-right align-middle tabular-nums">
+                            {profit !== null ? (
+                              <span
+                                className={`text-sm font-semibold ${
+                                  profit > 0
+                                    ? "text-pf-success"
+                                    : profit < 0
+                                      ? "text-pf-danger"
+                                      : "text-pf-muted"
+                                }`}
+                              >
+                                {formatMoney(sym, profit)}
+                              </span>
+                            ) : (
+                              <span className="text-xs text-pf-muted">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {price1Breakdown || price1BelowCost ? (
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-pf-border-soft pt-2 text-xs">
+                  {price1Breakdown ? (
+                    <span className="text-pf-text-tertiary tabular-nums">
+                      Lista 1:{" "}
+                      {taxNum && taxNum > 0
+                        ? `base gravable ${formatMoney(sym, price1Breakdown.netBase)} + ISV (${taxNum}%) ${formatMoney(sym, price1Breakdown.taxAmount)}`
+                        : `exento de ISV (${formatMoney(sym, price1Breakdown.netBase)})`}
+                    </span>
+                  ) : (
+                    <span />
+                  )}
+                  {price1BelowCost ? (
+                    <span className="inline-flex items-center gap-1 font-medium text-pf-danger">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
+                      Lista 1 por debajo del costo
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+            </section>
+
+            {/* 3. EXISTENCIA EN ALMACÉN */}
+            <section className="rounded-xl border border-pf-border bg-pf-surface-elevated p-3 sm:p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-pf-text">Existencia en almacén</h3>
+                <button
+                  type="button"
+                  onClick={() => setFormTab("config")}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-pf-primary-hover hover:underline underline-offset-2"
+                >
+                  <span>Lote, vencimiento y opciones</span>
+                  <ChevronRight className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
+                </button>
+              </div>
+
+              <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2">
+                <Field label={existingProductId ? "Existencia actual" : "Existencia inicial"}>
                   <Input
                     id="np-f-stock"
                     type="number"
                     step="any"
-                    value={form.productType === "KIT" ? "0" : form.stock}
-                    readOnly={form.productType === "KIT"}
-                    className={form.productType === "KIT" ? "bg-pf-primary-soft/40 text-pf-muted" : undefined}
+                    min={0}
+                    value={isKit ? "0" : form.stock}
+                    readOnly={isKit}
+                    className={`${COMPACT_CTRL} tabular-nums ${
+                      isKit ? "bg-pf-surface-muted text-pf-muted" : ""
+                    }`}
                     onChange={(e) => setForm((f) => ({ ...f, stock: e.target.value }))}
-                    onKeyDown={(e) => handleEnterFieldNav(e, NP_PRODUCT_TAB_ORDER, "np-f-stock", NP_SAVE_SELECTOR)}
+                    onKeyDown={(e) =>
+                      handleEnterFieldNav(e, productFastOrder, "np-f-stock", NP_SAVE_SELECTOR)
+                    }
                   />
+                  {stockDelta !== 0 ? (
+                    <p
+                      className={`mt-1 text-xs font-medium tabular-nums ${
+                        stockDelta > 0 ? "text-pf-success" : "text-pf-warning"
+                      }`}
+                    >
+                      Ajuste: {stockDelta > 0 ? `+${stockDelta}` : stockDelta} (se registrará en
+                      movimientos)
+                    </p>
+                  ) : null}
                 </Field>
+
                 <Field label="Existencia mínima">
                   <Input
                     id="np-f-minStock"
                     type="number"
                     step="any"
+                    min={0}
+                    className={`${COMPACT_CTRL} tabular-nums`}
                     value={form.minStock}
                     onChange={(e) => setForm((f) => ({ ...f, minStock: e.target.value }))}
-                    onKeyDown={(e) => handleEnterFieldNav(e, NP_PRODUCT_TAB_ORDER, "np-f-minStock", NP_SAVE_SELECTOR)}
+                    onKeyDown={(e) =>
+                      handleEnterFieldNav(e, productFastOrder, "np-f-minStock", NP_SAVE_SELECTOR)
+                    }
                   />
                 </Field>
               </div>
-              {form.productType !== "KIT" ? (
-                <label className="mt-3 flex cursor-pointer items-center gap-2">
-                  <input
-                    id="np-f-esGranel"
-                    type="checkbox"
-                    checked={form.esGranel}
-                    onChange={(e) => setForm((f) => ({ ...f, esGranel: e.target.checked }))}
-                    className="h-4 w-4 rounded border-pf-border"
-                    onKeyDown={(e) => handleEnterFieldNav(e, NP_PRODUCT_TAB_ORDER, "np-f-esGranel", NP_SAVE_SELECTOR)}
-                  />
-                  <span className="text-sm font-medium text-pf-text-secondary">Venta a granel (cantidades decimales)</span>
-                </label>
-              ) : (
-                <p className="mt-2 text-xs text-pf-muted">
-                  KIT: el inventario se descuenta por componentes (pestaña «Kits o paquetes»).
-                </p>
-              )}
-            </fieldset>
+
+              {extraConfigIndicators.length > 0 ? (
+                <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-pf-border-soft pt-2 text-xs text-pf-text-tertiary">
+                  <span>Configuración activa:</span>
+                  {extraConfigIndicators.map((tag) => (
+                    <span
+                      key={tag}
+                      className="rounded-md border border-pf-border bg-pf-surface-soft px-2 py-0.5 font-medium text-pf-text-secondary"
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </section>
           </div>
 
-          <div className="space-y-4">
-            <fieldset className="rounded-xl border border-pf-border bg-pf-surface-elevated/50 px-3 py-3 sm:px-4">
-              {fieldsetClass("Imagen")}
+          {/* COLUMNA LATERAL (DERECHA): Imagen y Clasificación */}
+          <div className="space-y-3 lg:col-span-4">
+            {/* 4. IMAGEN */}
+            <section className="rounded-xl border border-pf-border bg-pf-surface-elevated p-3 sm:p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-pf-text">Imagen</h3>
+                {form.imageUrl.trim() ? (
+                  <button
+                    type="button"
+                    onClick={() => setForm((f) => ({ ...f, imageUrl: "" }))}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-pf-text-tertiary hover:text-pf-danger"
+                  >
+                    <X className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
+                    Quitar
+                  </button>
+                ) : null}
+              </div>
+
+              <div className="mt-2 flex h-24 items-center justify-center overflow-hidden rounded-lg border border-dashed border-pf-border bg-pf-surface-soft/50 p-2">
+                {form.imageUrl.trim() && !imageBroken ? (
+                  <img
+                    src={form.imageUrl.trim()}
+                    alt={form.name || "Vista previa del producto"}
+                    onError={() => setImageBroken(true)}
+                    className="max-h-full max-w-full rounded object-contain"
+                  />
+                ) : (
+                  <div className="flex flex-col items-center gap-1 text-center text-pf-muted">
+                    <ImageIcon className="h-5 w-5 opacity-60" strokeWidth={1.75} aria-hidden />
+                    <span className="text-xs">
+                      {imageBroken ? "No se pudo cargar la imagen" : "Sin imagen"}
+                    </span>
+                  </div>
+                )}
+              </div>
+
               <div className="mt-2">
                 <Field label="URL de imagen">
                   <Input
                     id="np-f-imageUrl"
+                    className={COMPACT_CTRL}
+                    placeholder="https://…"
                     value={form.imageUrl}
                     onChange={(e) => setForm((f) => ({ ...f, imageUrl: e.target.value }))}
-                    onKeyDown={(e) => handleEnterFieldNav(e, NP_PRODUCT_TAB_ORDER, "np-f-imageUrl", NP_SAVE_SELECTOR)}
+                    onKeyDown={(e) =>
+                      handleEnterFieldNav(
+                        e,
+                        ["np-f-imageUrl", "np-f-unit"],
+                        "np-f-imageUrl",
+                        NP_SAVE_SELECTOR
+                      )
+                    }
                   />
                 </Field>
-                <div className="mt-2 flex min-h-[120px] items-center justify-center rounded-lg border border-dashed border-pf-border bg-pf-primary-soft/20 p-2">
-                  {form.imageUrl ? (
-                    <img src={form.imageUrl} alt="" className="max-h-28 max-w-full object-contain" />
-                  ) : (
-                    <span className="text-xs text-pf-muted">Sin imagen</span>
-                  )}
-                </div>
               </div>
-            </fieldset>
+            </section>
 
-            <fieldset className="rounded-xl border border-pf-border bg-pf-surface-elevated/50 px-3 py-3 sm:px-4">
-              {fieldsetClass("Categorías")}
-              <div className="mt-2 space-y-3">
-                <Field label="Unidad de medida">
-                  <Input
-                    id="np-f-unit"
-                    value={form.unit}
-                    onChange={(e) => setForm((f) => ({ ...f, unit: e.target.value }))}
-                    onKeyDown={(e) => handleEnterFieldNav(e, NP_PRODUCT_TAB_ORDER, "np-f-unit", NP_SAVE_SELECTOR)}
-                  />
-                </Field>
+            {/* 5. CLASIFICACIÓN */}
+            <section className="rounded-xl border border-pf-border bg-pf-surface-elevated p-3 sm:p-3.5">
+              <h3 className="text-sm font-semibold text-pf-text">Clasificación</h3>
+              <div className="mt-2.5 space-y-2.5">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <Field label="Unidad de medida">
+                    <Input
+                      id="np-f-unit"
+                      className={COMPACT_CTRL}
+                      list="np-unit-options"
+                      value={form.unit}
+                      onChange={(e) => setForm((f) => ({ ...f, unit: e.target.value }))}
+                      onKeyDown={(e) =>
+                        handleEnterFieldNav(e, productFastOrder, "np-f-unit", NP_SAVE_SELECTOR)
+                      }
+                    />
+                  </Field>
+                  <Field label="Ubicación">
+                    <Input
+                      id="np-f-location"
+                      className={COMPACT_CTRL}
+                      list="np-location-options"
+                      value={form.location}
+                      onChange={(e) => setForm((f) => ({ ...f, location: e.target.value }))}
+                      onKeyDown={(e) =>
+                        handleEnterFieldNav(
+                          e,
+                          productFastOrder,
+                          "np-f-location",
+                          NP_SAVE_SELECTOR
+                        )
+                      }
+                    />
+                  </Field>
+                </div>
+
                 <Field label="Categoría">
                   <Input
                     id="np-f-category"
+                    className={COMPACT_CTRL}
+                    list="np-category-options"
+                    placeholder="Ej. Bebidas, Ferretería…"
                     value={form.category}
                     onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}
-                    onKeyDown={(e) => handleEnterFieldNav(e, NP_PRODUCT_TAB_ORDER, "np-f-category", NP_SAVE_SELECTOR)}
+                    onKeyDown={(e) =>
+                      handleEnterFieldNav(e, productFastOrder, "np-f-category", NP_SAVE_SELECTOR)
+                    }
                   />
                 </Field>
-                <Field label="Ubicación en bodega">
-                  <Input
-                    id="np-f-location"
-                    value={form.location}
-                    onChange={(e) => setForm((f) => ({ ...f, location: e.target.value }))}
-                    onKeyDown={(e) => handleEnterFieldNav(e, NP_PRODUCT_TAB_ORDER, "np-f-location", NP_SAVE_SELECTOR)}
-                  />
-                </Field>
-                <Field label="Marca del producto">
+
+                <Field label="Marca">
                   <Input
                     id="np-f-brand"
+                    className={COMPACT_CTRL}
+                    list="np-brand-options"
+                    placeholder="Opcional"
                     value={form.brand}
                     onChange={(e) => setForm((f) => ({ ...f, brand: e.target.value }))}
-                    onKeyDown={(e) => handleEnterFieldNav(e, NP_PRODUCT_TAB_ORDER, "np-f-brand", NP_SAVE_SELECTOR)}
+                    onKeyDown={(e) =>
+                      handleEnterFieldNav(e, productFastOrder, "np-f-brand", NP_SAVE_SELECTOR)
+                    }
                   />
                 </Field>
+
                 <Field label="Proveedor">
                   <Select
                     id="np-f-supplier"
+                    className={COMPACT_CTRL}
                     value={form.supplierId}
                     onChange={(e) => setForm((f) => ({ ...f, supplierId: e.target.value }))}
-                    onKeyDown={(e) => handleEnterFieldNav(e, NP_PRODUCT_TAB_ORDER, "np-f-supplier", NP_SAVE_SELECTOR)}
+                    onKeyDown={(e) =>
+                      handleEnterFieldNav(e, productFastOrder, "np-f-supplier", NP_SAVE_SELECTOR)
+                    }
                   >
                     <option value="">— Ninguno —</option>
                     {suppliers.map((s) => (
@@ -634,110 +1379,66 @@ export function NewProductModal({ open, onClose, existingProductId = null, onSav
                   </Select>
                 </Field>
               </div>
-            </fieldset>
+            </section>
           </div>
         </div>
       ) : null}
 
-      {loadingProduct ? null : formTab === "prices" ? (
+      {/* PESTAÑA: PRECIOS POR VOLUMEN */}
+      {!loadingProduct && formTab === "volume" ? (
         <div className="space-y-4">
-          <div className="rounded-xl border border-pf-border bg-pf-surface-elevated/50 px-3 py-3 sm:px-4">
-            <p className="mb-1 text-[11px] font-semibold text-pf-text-tertiary">
-              Costo: {Number(form.cost) || 0} · ISV: {form.taxPercent}%
-            </p>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[540px] text-sm">
-                <thead>
-                  <tr className="border-b border-pf-border text-left text-[11px] font-semibold text-pf-text-tertiary">
-                    <th className="px-2 py-2">Lista</th>
-                    <th className="px-2 py-2 text-right">Precio</th>
-                    <th className="px-2 py-2 text-right">Utilidad %</th>
-                    <th className="px-2 py-2 text-right">Utilidad</th>
-                    <th className="px-2 py-2 text-right">Precio final (ISV incluido)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {([
-                    { key: "price" as const, label: "Precio 1 (principal)" },
-                    { key: "price2" as const, label: "Precio 2" },
-                    { key: "price3" as const, label: "Precio 3" },
-                    { key: "price4" as const, label: "Precio 4" },
-                  ] as const).map(({ key, label }) => {
-                    const c = Number(form.cost) || 0;
-                    const p = Number(form[key]) || 0;
-                    const margin = c > 0 ? ((p - c) / c * 100) : 0;
-                    const profit = p - c;
-                    return (
-                      <tr key={key} className="border-b border-pf-border/50 last:border-0">
-                        <td className="px-2 py-2 text-xs font-medium text-pf-text">{label}</td>
-                        <td className="px-2 py-2 text-right">
-                          <Input
-                            id={`np-pr-${key}`}
-                            type="number"
-                            step="any"
-                            className="min-h-9 py-1 text-right font-semibold"
-                            value={form[key]}
-                            onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
-                            onKeyDown={(e) =>
-                              handleEnterFieldNav(e, pricesTabEnterOrder, `np-pr-${key}`, NP_SAVE_SELECTOR)
-                            }
-                          />
-                        </td>
-                        <td className="px-2 py-2 text-right">
-                          <Input
-                            id={`np-pr-${key}-margin`}
-                            type="number"
-                            step="any"
-                            className="min-h-9 py-1 text-right text-pf-success font-semibold"
-                            value={c > 0 && form[key] !== "" ? margin.toFixed(2) : ""}
-                            onChange={(e) => {
-                              const pct = Number(e.target.value) || 0;
-                              const newPrice = c > 0 ? +(c * (1 + pct / 100)).toFixed(4) : 0;
-                              setForm((f) => ({ ...f, [key]: String(newPrice) }));
-                            }}
-                            onKeyDown={(e) =>
-                              handleEnterFieldNav(e, pricesTabEnterOrder, `np-pr-${key}-margin`, NP_SAVE_SELECTOR)
-                            }
-                          />
-                        </td>
-                        <td className={`px-2 py-2 text-right tabular-nums font-semibold ${profit >= 0 ? "text-pf-success" : "text-pf-danger"}`}>
-                          {form[key] !== "" ? profit.toFixed(2) : "—"}
-                        </td>
-                        <td className="px-2 py-2 text-right tabular-nums font-medium text-pf-text-secondary">
-                          {form[key] !== "" ? p.toFixed(2) : "—"}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+          <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-pf-border bg-pf-surface-elevated p-4">
+            <div className="max-w-2xl">
+              <h3 className="text-sm font-semibold text-pf-text">Descuentos por cantidad</h3>
+              <p className="mt-1 text-xs text-pf-text-tertiary">
+                Al facturar una cantidad igual o mayor al mínimo definido, el sistema aplica
+                automáticamente el precio del mayor tramo alcanzado. Si no alcanza ningún mínimo, se
+                usa la lista de precio elegida en la venta.
+              </p>
             </div>
+            <Button
+              type="button"
+              variant="secondary"
+              className="min-h-10 shrink-0 text-sm"
+              onClick={() =>
+                setForm((f) => ({
+                  ...f,
+                  volumeTiers: [...f.volumeTiers, { minQty: "", price: "" }],
+                }))
+              }
+            >
+              <Plus className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+              Añadir tramo
+            </Button>
           </div>
-          <div className="rounded-xl border border-pf-border bg-pf-primary-soft/15 p-3 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-sm font-medium text-pf-text">Precios por volumen (opcional)</p>
-              <Button
-                type="button"
-                variant="secondary"
-                className="min-h-9 text-xs"
-                onClick={() => setForm((f) => ({ ...f, volumeTiers: [...f.volumeTiers, { minQty: "", price: "" }] }))}
-              >
-                <Plus className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
-                Añadir tramo
-              </Button>
+
+          {form.volumeTiers.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-pf-border bg-pf-surface-soft/40 px-4 py-8 text-center">
+              <p className="text-sm font-medium text-pf-text-secondary">
+                Sin tramos por volumen configurados
+              </p>
+              <p className="mt-1 text-xs text-pf-muted">
+                Por ejemplo: desde 6 unidades a un precio menor, o desde 12 unidades precio de caja.
+              </p>
             </div>
-            {form.volumeTiers.length === 0 ? (
-              <p className="text-xs text-pf-muted">Sin tramos adicionales.</p>
-            ) : (
-              <ul className="space-y-2">
-                {form.volumeTiers.map((row, idx) => (
-                  <li key={idx} className="flex flex-wrap items-end gap-2">
-                    <Field label="Cant. mínima" className="min-w-[120px] flex-1">
+          ) : (
+            <ul className="space-y-2.5">
+              {form.volumeTiers.map((row, idx) => {
+                const tierPrice = parseNumericInput(row.price);
+                const tierMargin = marginPercentFromCostAndPrice(costNum, tierPrice);
+                return (
+                  <li
+                    key={idx}
+                    className="flex flex-wrap items-end gap-3 rounded-xl border border-pf-border bg-pf-surface-elevated p-3"
+                  >
+                    <Field label="Desde cantidad" className="min-w-[140px] flex-1">
                       <Input
                         id={`np-vol-${idx}-min`}
                         type="number"
                         step="any"
                         min={1}
+                        placeholder="Ej. 6"
+                        className="tabular-nums"
                         value={row.minQty}
                         onChange={(e) =>
                           setForm((f) => {
@@ -747,16 +1448,23 @@ export function NewProductModal({ open, onClose, existingProductId = null, onSav
                           })
                         }
                         onKeyDown={(e) =>
-                          handleEnterFieldNav(e, pricesTabEnterOrder, `np-vol-${idx}-min`, NP_SAVE_SELECTOR)
+                          handleEnterFieldNav(
+                            e,
+                            volumeTabEnterOrder,
+                            `np-vol-${idx}-min`,
+                            NP_SAVE_SELECTOR
+                          )
                         }
                       />
                     </Field>
-                    <Field label="Precio unitario" className="min-w-[120px] flex-1">
+                    <Field label={`Precio unitario (${sym})`} className="min-w-[150px] flex-1">
                       <Input
                         id={`np-vol-${idx}-price`}
                         type="number"
                         step="any"
                         min={0}
+                        placeholder="0.00"
+                        className="tabular-nums"
                         value={row.price}
                         onChange={(e) =>
                           setForm((f) => {
@@ -766,10 +1474,29 @@ export function NewProductModal({ open, onClose, existingProductId = null, onSav
                           })
                         }
                         onKeyDown={(e) =>
-                          handleEnterFieldNav(e, pricesTabEnterOrder, `np-vol-${idx}-price`, NP_SAVE_SELECTOR)
+                          handleEnterFieldNav(
+                            e,
+                            volumeTabEnterOrder,
+                            `np-vol-${idx}-price`,
+                            NP_SAVE_SELECTOR
+                          )
                         }
                       />
                     </Field>
+                    <div className="min-w-[100px] pb-2 text-right text-xs tabular-nums">
+                      <p className="text-pf-text-tertiary">Utilidad</p>
+                      <p
+                        className={`font-semibold ${
+                          tierMargin === null
+                            ? "text-pf-muted"
+                            : tierMargin >= 0
+                              ? "text-pf-success"
+                              : "text-pf-danger"
+                        }`}
+                      >
+                        {tierMargin !== null ? `${formatCompactDecimal(tierMargin, 1)}%` : "—"}
+                      </p>
+                    </div>
                     <Button
                       type="button"
                       variant="ghost"
@@ -785,63 +1512,73 @@ export function NewProductModal({ open, onClose, existingProductId = null, onSav
                       <Trash2 className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
                     </Button>
                   </li>
-                ))}
-              </ul>
-            )}
-          </div>
+                );
+              })}
+            </ul>
+          )}
         </div>
       ) : null}
 
-      {loadingProduct ? null : formTab === "kit" ? (
-        <div className="space-y-3">
-          <p className="text-sm text-pf-muted">
-            Por cada unidad vendida del combo se descuenta del inventario la cantidad indicada de cada componente (solo
-            productos tipo PRODUCTO).
-          </p>
-          <Field label="Buscar producto">
-            <Input
-              id="np-kit-search"
-              value={kitPickSearch}
-              onChange={(e) => setKitPickSearch(e.target.value)}
-              placeholder="Nombre o SKU…"
-              onKeyDown={(e) =>
-                handleEnterFieldNav(e, kitTabEnterOrder, "np-kit-search", NP_SAVE_SELECTOR)
-              }
-            />
-          </Field>
-          {kitPickHits.length > 0 ? (
-            <ul className="max-h-36 divide-y divide-pf-border overflow-y-auto rounded-lg border border-pf-border text-sm">
-              {kitPickHits.map((p) => (
-                <li key={p.id}>
-                  <button
-                    type="button"
-                    className="flex w-full justify-between gap-2 px-3 py-2 text-left hover:bg-pf-primary-soft/50"
-                    onClick={() => {
-                      setKitRows((rows) => [...rows, { componentId: p.id, sku: p.sku, name: p.name, qty: "1" }]);
-                      setKitPickSearch("");
-                      setKitPickHits([]);
-                    }}
-                  >
-                    <span className="truncate font-medium">{p.name}</span>
-                    <span className="shrink-0 font-mono text-xs text-pf-muted">{p.sku}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : null}
+      {/* PESTAÑA: COMBO / KIT */}
+      {!loadingProduct && formTab === "kit" ? (
+        <div className="space-y-4">
+          <div className="rounded-xl border border-pf-border bg-pf-surface-elevated p-4 space-y-3">
+            <p className="text-sm text-pf-text-secondary">
+              Por cada unidad vendida del combo se descuenta del inventario la cantidad indicada de
+              cada componente (solo artículos tipo PRODUCTO).
+            </p>
+            <Field label="Buscar componente por nombre o SKU">
+              <Input
+                id="np-kit-search"
+                value={kitPickSearch}
+                onChange={(e) => setKitPickSearch(e.target.value)}
+                placeholder="Escriba nombre o código para agregar…"
+                onKeyDown={(e) =>
+                  handleEnterFieldNav(e, kitTabEnterOrder, "np-kit-search", NP_SAVE_SELECTOR)
+                }
+              />
+            </Field>
+            {kitPickHits.length > 0 ? (
+              <ul className="max-h-44 divide-y divide-pf-border-soft overflow-y-auto rounded-lg border border-pf-border text-sm">
+                {kitPickHits.map((p) => (
+                  <li key={p.id}>
+                    <button
+                      type="button"
+                      className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left hover:bg-pf-primary-soft/45"
+                      onClick={() => {
+                        setKitRows((rows) => [
+                          ...rows,
+                          { componentId: p.id, sku: p.sku, name: p.name, qty: "1" },
+                        ]);
+                        setKitPickSearch("");
+                        setKitPickHits([]);
+                      }}
+                    >
+                      <span className="truncate font-medium text-pf-text">{p.name}</span>
+                      <span className="shrink-0 font-mono text-xs text-pf-muted">{p.sku}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+
           {kitRows.length === 0 ? (
-            <p className="text-xs text-pf-muted">Agregue componentes con la búsqueda.</p>
+            <div className="rounded-xl border border-dashed border-pf-border bg-pf-surface-soft/40 px-4 py-6 text-center text-sm text-pf-muted">
+              Aún no ha agregado componentes a este combo.
+            </div>
           ) : (
             <ul className="space-y-2">
               {kitRows.map((row, idx) => (
                 <li
                   key={row.componentId}
-                  className="flex flex-wrap items-end gap-2 rounded-lg border border-pf-border bg-pf-primary-soft/10 p-2"
+                  className="flex flex-wrap items-end gap-3 rounded-xl border border-pf-border bg-pf-surface-elevated p-3"
                 >
-                  <div className="min-w-[160px] flex-1">
-                    <p className="text-xs text-pf-muted">Componente</p>
-                    <p className="text-sm font-medium">
-                      {row.sku} — {row.name}
+                  <div className="min-w-[180px] flex-1">
+                    <p className="text-xs text-pf-text-tertiary">Componente</p>
+                    <p className="text-sm font-medium text-pf-text">
+                      <span className="font-mono text-xs text-pf-muted">{row.sku}</span> —{" "}
+                      {row.name}
                     </p>
                   </div>
                   <Field label="Cant. por kit" className="w-32">
@@ -850,6 +1587,7 @@ export function NewProductModal({ open, onClose, existingProductId = null, onSav
                       type="number"
                       step="any"
                       min={0.0001}
+                      className="tabular-nums"
                       value={row.qty}
                       onChange={(e) =>
                         setKitRows((rows) => {
@@ -859,15 +1597,20 @@ export function NewProductModal({ open, onClose, existingProductId = null, onSav
                         })
                       }
                       onKeyDown={(e) =>
-                        handleEnterFieldNav(e, kitTabEnterOrder, `np-kit-qty-${idx}`, NP_SAVE_SELECTOR)
+                        handleEnterFieldNav(
+                          e,
+                          kitTabEnterOrder,
+                          `np-kit-qty-${idx}`,
+                          NP_SAVE_SELECTOR
+                        )
                       }
                     />
                   </Field>
                   <Button
                     type="button"
                     variant="ghost"
-                    className="min-h-10 shrink-0 text-pf-danger"
-                    aria-label="Quitar"
+                    className="min-h-10 shrink-0 text-pf-danger hover:bg-pf-danger-soft"
+                    aria-label="Quitar componente"
                     onClick={() => setKitRows((rows) => rows.filter((_, j) => j !== idx))}
                   >
                     <Trash2 className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
@@ -879,49 +1622,183 @@ export function NewProductModal({ open, onClose, existingProductId = null, onSav
         </div>
       ) : null}
 
-      {loadingProduct ? null : formTab === "notes" ? (
-        <Field label="Descripción / notas">
-          <Textarea
-            id="np-notes-desc"
-            rows={6}
-            value={form.description}
-            onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
-            onKeyDown={(e) =>
-              handleEnterFieldNav(e, ["np-notes-desc"], "np-notes-desc", NP_SAVE_SELECTOR, { textarea: true })
-            }
-          />
-        </Field>
-      ) : null}
+      {/* PESTAÑA: CONFIGURACIÓN Y NOTAS (Opciones operativas, lote/vencimiento, notas y bodegas) */}
+      {!loadingProduct && formTab === "config" ? (
+        <div className="grid gap-4 lg:grid-cols-12">
+          <div className="space-y-4 lg:col-span-6">
+            <section className="rounded-xl border border-pf-border bg-pf-surface-elevated p-4 space-y-3">
+              <h3 className="text-sm font-semibold text-pf-text">Opciones de operación</h3>
 
-      {err ? <p className="mt-3 text-sm font-medium text-pf-danger">{err}</p> : null}
+              {!isKit ? (
+                <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-pf-border-soft bg-pf-surface-soft/40 p-3 hover:bg-pf-surface-soft/75">
+                  <input
+                    id="np-cfg-esGranel"
+                    type="checkbox"
+                    checked={form.esGranel}
+                    onChange={(e) => setForm((f) => ({ ...f, esGranel: e.target.checked }))}
+                    className="mt-0.5 h-4 w-4 rounded border-pf-border accent-[var(--pf-primary)]"
+                  />
+                  <div>
+                    <p className="text-sm font-medium text-pf-text">Venta a granel</p>
+                    <p className="text-xs text-pf-text-tertiary">
+                      Permite ingresar cantidades decimales (peso, volumen o fracción) en venta
+                      táctil y caja.
+                    </p>
+                  </div>
+                </label>
+              ) : null}
 
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-pf-border pt-4">
-        <Button
-          type="button"
-          variant="secondary"
-          className="min-h-11 gap-2"
-          onClick={() => void clearForm()}
-          disabled={saving || loadingProduct}
-        >
-          <Eraser className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-          Limpiar
-        </Button>
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="secondary" onClick={onClose} disabled={saving || loadingProduct}>
-            Cancelar
-          </Button>
-          <Button
-            id="new-product-modal-save"
-            type="button"
-            className="min-h-11 gap-2"
-            onClick={() => void save()}
-            disabled={saving || loadingProduct}
-          >
-            <Save className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-            Guardar y cerrar
-          </Button>
+              <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-pf-border-soft bg-pf-surface-soft/40 p-3 hover:bg-pf-surface-soft/75">
+                <input
+                  id="np-cfg-kitchen"
+                  type="checkbox"
+                  checked={form.printOnKitchenOrder}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, printOnKitchenOrder: e.target.checked }))
+                  }
+                  className="mt-0.5 h-4 w-4 rounded border-pf-border accent-[var(--pf-primary)]"
+                />
+                <div>
+                  <p className="text-sm font-medium text-pf-text">
+                    Incluir en orden de cocina / bodega
+                  </p>
+                  <p className="text-xs text-pf-text-tertiary">
+                    Imprime este artículo en comandas y órdenes de entrega desde preventas o
+                    cotizaciones.
+                  </p>
+                </div>
+              </label>
+
+              {existingProductId ? (
+                <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-pf-border-soft bg-pf-surface-soft/40 p-3 hover:bg-pf-surface-soft/75">
+                  <input
+                    id="np-cfg-active"
+                    type="checkbox"
+                    checked={form.active}
+                    onChange={(e) => setForm((f) => ({ ...f, active: e.target.checked }))}
+                    className="mt-0.5 h-4 w-4 rounded border-pf-border accent-[var(--pf-primary)]"
+                  />
+                  <div>
+                    <p className="text-sm font-medium text-pf-text">Producto activo en catálogo</p>
+                    <p className="text-xs text-pf-text-tertiary">
+                      Si se desactiva, no aparecerá al facturar pero conservará su historial.
+                    </p>
+                  </div>
+                </label>
+              ) : null}
+            </section>
+
+            <section className="rounded-xl border border-pf-border bg-pf-surface-elevated p-4 space-y-3">
+              <div>
+                <h3 className="text-sm font-semibold text-pf-text">Lote y vencimiento</h3>
+                <p className="mt-0.5 text-xs text-pf-text-tertiary">
+                  Opcional. Útil para productos perecederos, farmacia o control de lotes.
+                </p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Código de lote">
+                  <Input
+                    id="np-cfg-lotCode"
+                    placeholder="Ej. L-2026-04"
+                    value={form.lotCode}
+                    onChange={(e) => setForm((f) => ({ ...f, lotCode: e.target.value }))}
+                    onKeyDown={(e) =>
+                      handleEnterFieldNav(
+                        e,
+                        configTabEnterOrder,
+                        "np-cfg-lotCode",
+                        NP_SAVE_SELECTOR
+                      )
+                    }
+                  />
+                </Field>
+                <Field label="Fecha de vencimiento">
+                  <Input
+                    id="np-cfg-expiresAt"
+                    type="date"
+                    value={form.expiresAt}
+                    onChange={(e) => setForm((f) => ({ ...f, expiresAt: e.target.value }))}
+                    onKeyDown={(e) =>
+                      handleEnterFieldNav(
+                        e,
+                        configTabEnterOrder,
+                        "np-cfg-expiresAt",
+                        NP_SAVE_SELECTOR
+                      )
+                    }
+                  />
+                </Field>
+              </div>
+            </section>
+          </div>
+
+          <div className="space-y-4 lg:col-span-6">
+            <section className="rounded-xl border border-pf-border bg-pf-surface-elevated p-4 space-y-3">
+              <h3 className="text-sm font-semibold text-pf-text">Descripción y notas internas</h3>
+              <Field label="Notas o especificaciones">
+                <Textarea
+                  id="np-cfg-desc"
+                  rows={6}
+                  placeholder="Detalles del artículo, equivalencias, instrucciones de empaque…"
+                  value={form.description}
+                  onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+                  onKeyDown={(e) =>
+                    handleEnterFieldNav(
+                      e,
+                      configTabEnterOrder,
+                      "np-cfg-desc",
+                      NP_SAVE_SELECTOR,
+                      { textarea: true }
+                    )
+                  }
+                />
+              </Field>
+            </section>
+
+            {isAdmin && existingProductId && !isKit ? (
+              <section className="rounded-xl border border-pf-border bg-pf-surface-elevated p-4 space-y-2.5">
+                <h3 className="text-sm font-semibold text-pf-text">
+                  Existencia por bodega / ubicación
+                </h3>
+                {stockByLocLoading ? (
+                  <p className="text-xs text-pf-muted">Cargando desglose…</p>
+                ) : stockByLoc.length === 0 ? (
+                  <p className="text-xs text-pf-muted">
+                    Sin desglose multi-bodega. Use traslados entre bodegas para repartir existencia
+                    por ubicación.
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto rounded-lg border border-pf-border-soft">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="border-b border-pf-border-soft bg-pf-surface-soft text-left text-pf-text-tertiary">
+                          <th className="px-3 py-2 font-semibold">Ubicación</th>
+                          <th className="px-3 py-2 text-right font-semibold">Cantidad</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-pf-border-soft">
+                        {stockByLoc.map((r) => (
+                          <tr key={r.id}>
+                            <td className="px-3 py-2 text-pf-text">
+                              <span className="font-mono text-[11px] text-pf-muted">
+                                {r.location.code}
+                              </span>{" "}
+                              — {r.location.name}
+                            </td>
+                            <td className="px-3 py-2 text-right font-semibold tabular-nums">
+                              {r.qty}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            ) : null}
+          </div>
         </div>
-      </div>
+      ) : null}
     </Modal>
   );
 }

@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
+import { createHash } from "node:crypto";
 
 const DEV_FALLBACK = "dev-secret-change-me";
 
@@ -90,4 +91,49 @@ export async function hashPassword(p: string): Promise<string> {
 
 export async function verifyPassword(p: string, hash: string): Promise<boolean> {
   return bcrypt.compare(p, hash);
+}
+
+/**
+ * Enlace de un solo uso para poner una contraseña nueva (30 min).
+ * Lleva una huella del hash actual: en cuanto la contraseña cambia, el enlace deja de servir.
+ */
+export function passwordFingerprint(passwordHash: string): string {
+  return createHash("sha256").update(passwordHash).digest("hex").slice(0, 16);
+}
+
+export function signPasswordResetToken(userId: string, passwordHash: string): string {
+  return jwt.sign({ sub: userId, purpose: "pw-reset", fp: passwordFingerprint(passwordHash) }, SECRET, {
+    expiresIn: "30m",
+    algorithm: TOKEN_ALGORITHM,
+  });
+}
+
+export function verifyPasswordResetToken(token: string): { userId: string; fingerprint: string } | null {
+  try {
+    const d = jwt.verify(token, SECRET, { algorithms: [TOKEN_ALGORITHM] });
+    if (typeof d !== "object" || d.purpose !== "pw-reset" || typeof d.sub !== "string" || typeof d.fp !== "string") return null;
+    return { userId: d.sub, fingerprint: d.fp };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Marca de «computadora de la tienda». Se entrega al entrar bien y vale un año para esa empresa.
+ * Con ella, los intentos fallidos de otros lugares (o de otras cajas de la misma conexión) no
+ * bloquean a este equipo. No reemplaza la contraseña: solo evita que la tienda quede afuera.
+ */
+export function signTrustedDevice(orgId: string, deviceId: string): string {
+  return jwt.sign({ purpose: "device", org: orgId, dev: deviceId }, SECRET, { expiresIn: "365d", algorithm: TOKEN_ALGORITHM });
+}
+
+export function verifyTrustedDevice(token: unknown): { orgId: string; deviceId: string } | null {
+  if (typeof token !== "string" || !token || token.length > 2000) return null;
+  try {
+    const d = jwt.verify(token, SECRET, { algorithms: [TOKEN_ALGORITHM] });
+    if (typeof d !== "object" || d.purpose !== "device" || typeof d.org !== "string" || typeof d.dev !== "string") return null;
+    return { orgId: d.org, deviceId: d.dev };
+  } catch {
+    return null;
+  }
 }

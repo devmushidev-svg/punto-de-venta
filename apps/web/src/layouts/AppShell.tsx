@@ -3,6 +3,7 @@ import { SaleDocumentToolbarSetterContext } from "./SaleDocumentToolbarContext";
 import type { LucideIcon } from "lucide-react";
 import {
   ArrowLeftRight,
+  Search,
   BarChart3,
   Building2,
   ChevronDown,
@@ -126,7 +127,7 @@ const SECTIONS: NavSectionDef[] = [
       { to: "/pedidos-proveedor", label: "Pedidos a proveedor", icon: PackageSearch },
       { to: "/proveedores", label: "Proveedores", icon: Warehouse },
       { to: "/traslados", label: "Traslados", icon: ArrowLeftRight, permission: PERMISSION_KEYS.INVENTORY_TRANSFERS },
-      { to: "/auditoria-inventario", label: "Auditoría inventario", icon: ScanSearch, admin: true },
+      { to: "/auditoria-inventario", label: "Auditoría de inventario", icon: ScanSearch, admin: true },
     ],
   },
   {
@@ -154,7 +155,7 @@ const SECTIONS: NavSectionDef[] = [
       { to: "/usuarios", label: "Usuarios y permisos", icon: UserCog, admin: true },
       { to: "/bitacora", label: "Bitácora", icon: History, admin: true },
       { to: "/configuracion", label: "Configuración", icon: SlidersHorizontal, admin: true },
-      { to: "/ayuda", label: "Ayuda y FAQ", icon: CircleHelp },
+      { to: "/ayuda", label: "Ayuda y preguntas", icon: CircleHelp },
     ],
   },
 ];
@@ -257,6 +258,11 @@ function readWorkspaceTabs(key: string): WorkspaceTab[] {
   }
 }
 
+/** Minúsculas y sin tildes: "auditoria" encuentra "Auditoría". */
+function normalizeForSearch(text: string): string {
+  return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+}
+
 function MoreNavMenu({
   salesWorkflow,
   openTabKeys,
@@ -266,12 +272,41 @@ function MoreNavMenu({
 }) {
   const { user } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [highlight, setHighlight] = useState(0);
+  const [panelTop, setPanelTop] = useState(64);
   const ref = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
 
   const sections = sectionsFor(salesWorkflow)
     .map((s) => ({ ...s, items: s.items.filter((i) => canSeeNavItem(user, i)) }))
     .filter((s) => s.items.length > 0);
+
+  // "Buscar pantalla": busca en todo el menú (también Inicio, Ventas, Productos…), sin importar tildes.
+  const normalized = normalizeForSearch(query);
+  const results = normalized
+    ? [NEW_SALE, ...PRIMARY_ITEMS, ...sections.flatMap((s) => s.items)].filter(
+        (item, idx, all) =>
+          canSeeNavItem(user, item) &&
+          all.findIndex((other) => other.to === item.to) === idx &&
+          normalizeForSearch(item.label).includes(normalized),
+      )
+    : [];
+
+  function openMenu() {
+    const rect = buttonRef.current?.getBoundingClientRect();
+    if (rect) setPanelTop(Math.round(rect.bottom + 8));
+    setQuery("");
+    setHighlight(0);
+    setOpen(true);
+  }
+
+  function goTo(to: string) {
+    setOpen(false);
+    navigate(to);
+  }
 
   const anyActive = sections.some((s) =>
     s.items.some((i) => location.pathname === i.to || (i.to !== "/" && location.pathname.startsWith(`${i.to}/`))),
@@ -298,8 +333,9 @@ function MoreNavMenu({
   return (
     <div className="relative" ref={ref}>
       <button
+        ref={buttonRef}
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => (open ? setOpen(false) : openMenu())}
         aria-expanded={open}
         aria-haspopup="menu"
         className={`inline-flex min-h-9 items-center gap-1 rounded-lg px-2.5 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] ${
@@ -315,46 +351,109 @@ function MoreNavMenu({
       {open ? (
         <div
           role="menu"
-          className="pf-menu-panel absolute left-0 top-[calc(100%+0.4rem)] z-50 grid w-[min(92vw,34rem)] grid-cols-2 gap-4 p-4"
+          style={{ top: panelTop }}
+          className="pf-menu-panel fixed left-1/2 z-50 flex max-h-[calc(100vh-5rem)] w-[min(96vw,62rem)] -translate-x-1/2 flex-col gap-4 overflow-y-auto p-5"
         >
-          {sections.map((section) => (
-            <div key={section.id} className="min-w-0">
-              <p className="mb-1.5 px-2 text-xs font-bold uppercase tracking-wide text-pf-muted">
-                {section.label}
-              </p>
+          <label className="flex min-h-[46px] items-center gap-2.5 rounded-[10px] border-2 border-pf-primary bg-pf-surface-elevated px-3.5">
+            <Search className="h-[18px] w-[18px] shrink-0 text-pf-text-secondary" strokeWidth={2} aria-hidden />
+            <input
+              type="text"
+              autoFocus
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setHighlight(0);
+              }}
+              onKeyDown={(e) => {
+                if (!results.length) return;
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  setHighlight((h) => Math.min(h + 1, results.length - 1));
+                } else if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setHighlight((h) => Math.max(h - 1, 0));
+                } else if (e.key === "Enter") {
+                  e.preventDefault();
+                  goTo(results[highlight]!.to);
+                }
+              }}
+              placeholder="Buscar pantalla: gastos, compras, planillas…"
+              aria-label="Buscar pantalla"
+              className="min-w-0 flex-1 border-0 bg-transparent text-[15px] text-pf-text outline-none placeholder:text-pf-text-tertiary"
+            />
+          </label>
+
+          {normalized ? (
+            results.length ? (
               <div className="flex flex-col gap-0.5">
-                {section.items.map((item) => {
-                  const Icon = item.icon;
-                  const isOpen = openTabKeys.has(item.to);
-                  return (
-                    <NavLink
-                      key={item.to}
-                      to={item.to}
-                      end={item.end ?? false}
-                      onClick={() => setOpen(false)}
-                      className={({ isActive }) =>
-                        `flex min-h-9 items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm font-medium transition-colors ${
-                          isActive
-                            ? "bg-pf-primary-soft font-semibold text-[color:var(--pf-sidebar-active-ink)]"
-                            : "text-pf-text-secondary hover:bg-pf-surface hover:text-pf-text"
-                        }`
-                      }
-                    >
-                      <Icon className="h-4 w-4 shrink-0" strokeWidth={1.9} aria-hidden />
-                      <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                      {isOpen ? (
-                        <span
-                          className="h-2 w-2 shrink-0 rounded-full bg-pf-primary"
-                          title="Venta abierta"
-                          aria-label="Venta abierta"
-                        />
-                      ) : null}
-                    </NavLink>
-                  );
-                })}
+                {results.map((item, idx) => (
+                  <button
+                    key={item.to}
+                    type="button"
+                    role="menuitem"
+                    onMouseEnter={() => setHighlight(idx)}
+                    onClick={() => goTo(item.to)}
+                    className={`flex min-h-11 items-center rounded-lg px-2 text-left text-sm font-semibold transition-colors ${
+                      idx === highlight ? "bg-pf-primary-soft text-[color:var(--pf-sidebar-active-ink)]" : "text-pf-text hover:bg-pf-surface"
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
               </div>
+            ) : (
+              <p className="px-2 py-3 text-sm text-pf-text-secondary">No hay pantallas con «{query.trim()}».</p>
+            )
+          ) : (
+            <div className="grid grid-cols-2 gap-[18px] sm:grid-cols-3 lg:grid-cols-5">
+              {sections.map((section) => (
+                <div key={section.id} className="flex min-w-0 flex-col gap-0.5">
+                  <p className="mb-1.5 border-b-2 border-pf-primary-soft px-2 pb-2 text-xs font-extrabold text-pf-primary">
+                    {section.label}
+                  </p>
+                  {section.items.map((item) => {
+                    const isOpen = openTabKeys.has(item.to);
+                    return (
+                      <NavLink
+                        key={item.to}
+                        to={item.to}
+                        end={item.end ?? false}
+                        role="menuitem"
+                        onClick={() => setOpen(false)}
+                        className={({ isActive }) =>
+                          `flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-semibold transition-colors ${
+                            isActive
+                              ? "bg-pf-primary-soft text-[color:var(--pf-sidebar-active-ink)]"
+                              : "text-pf-text hover:bg-pf-surface hover:text-pf-primary"
+                          }`
+                        }
+                      >
+                        <span className="min-w-0 flex-1">{item.label}</span>
+                        {isOpen ? (
+                          <span
+                            className="h-2 w-2 shrink-0 rounded-full bg-pf-primary"
+                            title="Venta abierta"
+                            aria-label="Venta abierta"
+                          />
+                        ) : null}
+                      </NavLink>
+                    );
+                  })}
+                </div>
+              ))}
             </div>
-          ))}
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-pf-surface-muted pt-3.5 text-[13px] text-pf-text-secondary">
+            <span>Cada usuario ve solo lo que sus permisos le dejan abrir.</span>
+            <button
+              type="button"
+              onClick={() => goTo("/venta")}
+              className="inline-flex min-h-11 items-center px-2 font-bold text-pf-primary hover:underline"
+            >
+              ← Volver a la venta
+            </button>
+          </div>
         </div>
       ) : null}
     </div>

@@ -1017,6 +1017,16 @@ model AuditLog {
   @@index([entityType, entityId])
 }
 
+/// Intentos fallidos de inicio de sesión (límite compartido entre instancias de la API).
+/// La API la crea sola si falta: ver src/lib/loginRateLimit.ts.
+model LoginFailure {
+  id        String   @id
+  key       String
+  createdAt DateTime @default(now())
+
+  @@index([key, createdAt])
+}
+
 /// Auditoría física completa de inventario (en proceso / finalizada).
 model InventoryAudit {
   id             String               @id @default(cuid())

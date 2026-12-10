@@ -67,15 +67,6 @@ model OrganizationTrial {
   contactEmail   String       @unique
   createdAt      DateTime     @default(now())
   expiresAt      DateTime
-}
-
-model OrganizationTrial {
-  id             String       @id @default(cuid())
-  organizationId String       @unique
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  contactEmail   String       @unique
-  createdAt      DateTime     @default(now())
-  expiresAt      DateTime
   /// "una_caja" o "varias_cajas"; define los límites de cajas y usuarios.
   plan           String       @default("una_caja")
 }
@@ -1024,6 +1015,16 @@ model AuditLog {
 
   @@index([organizationId, createdAt])
   @@index([entityType, entityId])
+}
+
+/// Intentos fallidos de inicio de sesión (límite compartido entre instancias de la API).
+/// La API la crea sola si falta: ver src/lib/loginRateLimit.ts.
+model LoginFailure {
+  id        String   @id
+  key       String
+  createdAt DateTime @default(now())
+
+  @@index([key, createdAt])
 }
 
 /// Auditoría física completa de inventario (en proceso / finalizada).
