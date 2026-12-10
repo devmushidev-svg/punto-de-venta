@@ -547,7 +547,7 @@ export function SettingsPage() {
                 <Toggle
                   checked={posBehavior.warnOutOfStock}
                   onChange={(v) => setPosBehavior({ ...posBehavior, warnOutOfStock: v })}
-                  label="Permitir vender aunque exceda la existencia (el inventario puede quedar negativo)"
+                  label="Permitir vender productos sin existencia (si está apagado, la caja bloquea la venta)"
                 />
                 <Toggle
                   checked={posBehavior.barcodeAddsLineDirectly}

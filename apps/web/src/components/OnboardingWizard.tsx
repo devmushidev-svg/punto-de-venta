@@ -418,7 +418,7 @@ function StepBody({
           <ul className="mt-5 space-y-3 text-sm text-pf-text-secondary">
             {[
               { icon: ScanBarcode, text: "Vender rápido con lector de código de barras" },
-              { icon: Boxes, text: "Restar del inventario en cada venta" },
+              { icon: Boxes, text: "Qué hacer cuando se acaba un producto" },
               { icon: Wallet, text: "Formas de pago e impuesto" },
             ].map(({ icon: Icon, text }, i) => (
               <li key={text} className="pf-ob-rise flex items-center gap-3" style={{ animationDelay: `${120 + i * 70}ms` }}>
@@ -486,30 +486,30 @@ function StepBody({
     case "inventario":
       return (
         <>
-          {heading("Tu inventario")}
-          {lead("Cada venta resta del inventario automáticamente. ¿Qué hacemos cuando un producto se acaba?")}
+          {heading("¿Qué pasa si se acaba un producto?")}
+          {lead("Cada venta descuenta del inventario. Elige qué hace la caja cuando ya no quedan unidades.")}
           <div className="mt-4 grid gap-2.5" role="radiogroup" aria-label="Producto sin existencia">
             <Choice
               selected={!draft.allowNegative}
               onSelect={() => set("allowNegative", false)}
               icon={Package}
-              title="No dejar venderlo"
-              text="Evita vender lo que no tienes. Recomendado."
+              title="Bloquear la venta (recomendado)"
+              text="La caja no deja vender un producto sin existencia. Así tu inventario siempre cuadra."
             />
             <Choice
               selected={draft.allowNegative}
               onSelect={() => set("allowNegative", true)}
               icon={Boxes}
-              title="Dejar venderlo igual"
-              text="El inventario queda en negativo hasta que registres la compra."
+              title="Permitir vender sin existencia"
+              text="La venta se hace igual y la existencia queda en negativo hasta que registres la compra."
             />
           </div>
           <div className="mt-5 border-t border-pf-border-soft pt-4">
             <Switch
               checked={draft.showStock}
               onChange={(v) => set("showStock", v)}
-              label="Ver la existencia mientras vendo"
-              hint="Muestra cuántas unidades quedan al buscar un producto."
+              label="Mostrar la existencia al vender"
+              hint="Al buscar un producto ves cuántas unidades quedan."
             />
           </div>
         </>
@@ -768,7 +768,7 @@ function StockArt({ allowNegative }: { allowNegative: boolean }) {
           <span className="pf-ob-count-in absolute inset-0">2</span>
         </div>
         <p className={`mt-2 rounded-md px-2 py-1 text-[11px] font-semibold ${allowNegative ? "bg-pf-warning-soft text-pf-text" : "bg-pf-success/10 text-pf-success"}`}>
-          {allowNegative ? "Al llegar a 0 sigue vendiendo" : "Al llegar a 0 se bloquea"}
+          {allowNegative ? "En 0: se vende igual" : "En 0: venta bloqueada"}
         </p>
       </ArtCard>
       <div className="relative h-24 w-14">
