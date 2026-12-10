@@ -29,6 +29,7 @@ import {
   registerLoginFailure,
   registerLoginKeyFailure,
 } from "./lib/loginRateLimit.js";
+import { createOrganizationTrial, TrialInputError } from "./lib/trialSignup.js";
 import type { JwtPayload } from "./lib/auth.js";
 import {
   IMMEDIATE_SALE_TERMS,
@@ -427,13 +428,77 @@ app.post("/admin/bootstrap-org", async (c) => {
   return c.json({ ok: true, organizationId: org.id, slug: org.slug, userId: user.id });
 });
 
-app.get("/auth/organizations", async (c) => {
-  await ensureDemoSeedWhenEmpty();
-  const orgs = await prisma.organization.findMany({
-    select: { id: true, slug: true, name: true },
-    orderBy: { name: "asc" },
+/** Alta pública de prueba gratis desde la landing. */
+app.post("/auth/trials", async (c) => {
+  c.header("Cache-Control", "private, no-store");
+  const trialKey = `trial:${clientIpFromHeaders((name) => c.req.header(name))}`;
+  if (await isLoginKeyBlocked(trialKey, 3)) {
+    return c.json({ error: "Demasiadas pruebas creadas desde esta conexión. Intente más tarde." }, 429);
+  }
+  try {
+    const trial = await createOrganizationTrial(prisma, await c.req.json().catch(() => null));
+    await registerLoginKeyFailure(trialKey, 3); // cuenta altas exitosas: máximo 3 por IP en la ventana
+    return c.json(trial, 201);
+  } catch (err) {
+    if (err instanceof TrialInputError) return c.json({ error: err.message }, 400);
+    if ((err as { code?: string }).code === "P2002") {
+      return c.json({ error: "Ya existe una prueba con ese correo." }, 409);
+    }
+    throw err;
+  }
+});
+
+const SUBSCRIPTION_EXPIRED_BODY = {
+  error: "La prueba o el plan de esta empresa venció. Escríbanos para renovarlo.",
+  code: "SUBSCRIPTION_EXPIRED" as const,
+};
+/** Empresas sin fila de prueba (las creadas a mano) no vencen. */
+export const subscriptionExpired = (trial?: { expiresAt: Date } | null) =>
+  Boolean(trial && trial.expiresAt.getTime() < Date.now());
+
+export const PLAN_LIMITS: Record<string, { cajas: number; usuarios: number }> = {
+  una_caja: { cajas: 1, usuarios: 3 },
+  varias_cajas: { cajas: 3, usuarios: 8 },
+};
+const LIMIT_LABEL = { cajas: ["caja activa", "cajas activas"], usuarios: ["usuario activo", "usuarios activos"] };
+
+/** Error si agregar o reactivar uno pasa el límite del plan; null si cabe. Empresas sin plan (creadas a mano) no tienen límite. */
+async function planLimitError(organizationId: string, kind: "cajas" | "usuarios", excludeId?: string) {
+  const trial = await prisma.organizationTrial.findUnique({ where: { organizationId }, select: { plan: true } });
+  if (!trial) return null;
+  const limit = (PLAN_LIMITS[trial.plan] ?? PLAN_LIMITS.una_caja)[kind];
+  const where = { organizationId, active: true, ...(excludeId ? { id: { not: excludeId } } : {}) };
+  const used = kind === "cajas" ? await prisma.device.count({ where }) : await prisma.user.count({ where });
+  return used >= limit
+    ? { error: `Su plan permite hasta ${limit} ${LIMIT_LABEL[kind][limit === 1 ? 0 : 1]}. Cambie a un plan mayor para agregar más.`, code: "PLAN_LIMIT" as const }
+    : null;
+}
+
+/** Registra un pago: mueve el vencimiento y opcionalmente el plan de una empresa con prueba. Protegido con BOOTSTRAP_SECRET. */
+app.post("/admin/subscriptions", async (c) => {
+  const secret = process.env.BOOTSTRAP_SECRET?.trim();
+  if (!secret) return c.json({ error: "Deshabilitado (defina BOOTSTRAP_SECRET en el servidor)." }, 503);
+  if (!secretosIguales((c.req.header("X-Bootstrap-Secret") || "").trim(), secret)) {
+    return c.json({ error: "Secreto inválido" }, 401);
+  }
+  const body = await c.req.json<{ slug?: unknown; paidUntil?: unknown; plan?: unknown }>().catch(() => ({}) as Record<string, unknown>);
+  const slug = typeof body.slug === "string" ? body.slug.trim() : "";
+  const plan = body.plan === undefined ? undefined : typeof body.plan === "string" && body.plan in PLAN_LIMITS ? body.plan : null;
+  if (plan === null) return c.json({ error: `plan debe ser ${Object.keys(PLAN_LIMITS).join(" o ")}` }, 400);
+  const paidUntil = typeof body.paidUntil === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.paidUntil)
+    ? new Date(`${body.paidUntil}T23:59:59-06:00`) // fin del día en Honduras
+    : null;
+  if (!slug || !paidUntil || Number.isNaN(paidUntil.getTime())) {
+    return c.json({ error: "slug y paidUntil (AAAA-MM-DD) requeridos" }, 400);
+  }
+  const org = await prisma.organization.findUnique({ where: { slug }, select: { id: true, trial: { select: { id: true } } } });
+  if (!org?.trial) return c.json({ error: "Empresa sin prueba registrada" }, 404);
+  const updated = await prisma.organizationTrial.update({
+    where: { id: org.trial.id },
+    data: { expiresAt: paidUntil, ...(plan ? { plan } : {}) },
+    select: { expiresAt: true, plan: true },
   });
-  return c.json(orgs);
+  return c.json({ ok: true, slug, ...updated });
 });
 
 const LOGIN_GENERIC_ERROR = "Usuario o contraseña inválidos";
@@ -508,7 +573,7 @@ app.post("/auth/login", async (c) => {
 
   const user = await prisma.user.findFirst({
     where: { organizationId: orgId, username, active: true },
-    include: { organization: true },
+    include: { organization: { include: { trial: { select: { expiresAt: true } } } } },
   });
   const passwordOk = await verifyPassword(password, user?.passwordHash ?? LOGIN_DUMMY_HASH);
   if (!user || !passwordOk) {
@@ -524,6 +589,7 @@ app.post("/auth/login", async (c) => {
   await clearLoginFailures(loginIp);
   await clearLoginKeyFailures(subjectKey);
   await clearLoginKeyFailures(accountKey);
+  if (subscriptionExpired(user.organization.trial)) return c.json(SUBSCRIPTION_EXPIRED_BODY, 402);
 
   const localContext = await ensureDefaultBranchDevice(user.organizationId);
   const effectivePermissions = effectivePermissionList(user.role, user.permissionsJson);
@@ -584,11 +650,15 @@ const requireAuth = createMiddleware<{ Variables: Variables }>(async (c, next) =
   }
   const user = await prisma.user.findFirst({
     where: { id: jwt.sub, organizationId: jwt.orgId, active: true },
-    select: { role: true, permissionsJson: true, permissionsRev: true },
+    select: {
+      role: true, permissionsJson: true, permissionsRev: true,
+      organization: { select: { trial: { select: { expiresAt: true } } } },
+    },
   });
   if (!user || jwt.permRev !== user.permissionsRev || jwt.role !== user.role) {
     return c.json(PERM_STALE_BODY, 401);
   }
+  if (subscriptionExpired(user.organization.trial)) return c.json(SUBSCRIPTION_EXPIRED_BODY, 402);
   c.set("jwt", { ...jwt, role: user.role, perms: effectivePermissionList(user.role, user.permissionsJson) });
   await next();
 });
@@ -815,6 +885,10 @@ api.post("/devices/register", async (c) => {
     active: true,
     lastSeenAt: new Date(),
   };
+  if (!existing?.active) {
+    const limitError = await planLimitError(jwt.orgId, "cajas", existing?.id);
+    if (limitError) return c.json(limitError, 403);
+  }
   const device = existing
     ? await prisma.device.update({ where: { id: existing.id }, data })
     : await prisma.device.create({ data: { organizationId: jwt.orgId, code, ...data } });
@@ -1024,6 +1098,10 @@ api.post("/users", requireAdmin, async (c) => {
         : (body.permissionsJson as { allow?: string[]; deny?: string[] });
     permJson = serializePermissionsPayload(raw);
   }
+  if (body.active !== false) {
+    const limitError = await planLimitError(jwt.orgId, "usuarios");
+    if (limitError) return c.json(limitError, 403);
+  }
   try {
     const passwordHash = await hashPassword(password);
     const user = await prisma.user.create({
@@ -1071,6 +1149,10 @@ api.patch("/users/:id", requireAdmin, async (c) => {
   if (body.password && String(body.password).length > 0) {
     if (String(body.password).length < 6) return c.json({ error: "La contraseña debe tener al menos 6 caracteres" }, 400);
     data.passwordHash = await hashPassword(String(body.password));
+  }
+  if (data.active === true) {
+    const limitError = await planLimitError(jwt.orgId, "usuarios", id);
+    if (limitError) return c.json(limitError, 403);
   }
   if (id === jwt.sub && data.active === false) {
     return c.json({ error: "No puede desactivar su propio usuario." }, 400);

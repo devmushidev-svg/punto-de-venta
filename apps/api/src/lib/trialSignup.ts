@@ -32,12 +32,12 @@ export async function createOrganizationTrial(db: PrismaClient, input: unknown) 
   const username = normalizeUsername(body.username);
   if (!username) throw new TrialInputError("Usa hasta 64 letras A–Z, números o . _ @ - para el usuario.");
   const password = body.password;
-  if (typeof password !== "string" || password.trim().length < 10 || Buffer.byteLength(password) > 72) {
-    throw new TrialInputError("La contraseña debe tener al menos 10 caracteres y ocupar hasta 72 bytes.");
+  if (typeof password !== "string" || password.trim().length < 3 || Buffer.byteLength(password) > 72) {
+    throw new TrialInputError("La contraseña debe tener al menos 3 caracteres y ocupar hasta 72 bytes.");
   }
   const registerCount = body.registerCount;
-  if (typeof registerCount !== "number" || !Number.isInteger(registerCount) || registerCount < 1 || registerCount > 10) {
-    throw new TrialInputError("Elige entre una y diez cajas para la prueba.");
+  if (typeof registerCount !== "number" || !Number.isInteger(registerCount) || registerCount < 1 || registerCount > 3) {
+    throw new TrialInputError("Elige entre una y tres cajas para la prueba.");
   }
 
   const settings = Number(process.env.TRIAL_DAYS);
@@ -58,7 +58,7 @@ export async function createOrganizationTrial(db: PrismaClient, input: unknown) 
       data: {
         slug, name: business, email, city: city || null, phone: phone || null,
         settings: { create: {} },
-        trial: { create: { contactEmail: email, expiresAt } },
+        trial: { create: { contactEmail: email, expiresAt, plan: registerCount > 1 ? "varias_cajas" : "una_caja" } },
       },
       select: { id: true, slug: true, name: true },
     });
