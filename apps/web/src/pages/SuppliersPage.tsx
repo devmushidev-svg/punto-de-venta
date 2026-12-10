@@ -2,6 +2,7 @@ import { Search, Warehouse } from "lucide-react";
 import { useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
+import { ExcelImportButton } from "../components/ExcelImportButton";
 import { Button, Field, Input, Modal } from "../components/ui";
 import type { Supplier } from "../types";
 import "./admin-workspace.css";
@@ -87,22 +88,25 @@ export function SuppliersPage() {
           </p>
         </div>
         {admin ? (
-          <Button
-            type="button"
-            onClick={() => {
-              setErr("");
-              setOpen(true);
-            }}
-            title="Nuevo proveedor (Alt+N)"
-            className="min-h-11 w-full shrink-0 sm:w-auto"
-          >
-            <Warehouse
-              className="h-5 w-5 shrink-0 sm:h-4 sm:w-4"
-              strokeWidth={2}
-              aria-hidden
-            />
-            Nuevo proveedor
-          </Button>
+          <div className="flex w-full flex-wrap items-center justify-end gap-2.5 sm:w-auto">
+            {list.length > 0 ? <ExcelImportButton kind="suppliers" variant="link" onImported={load} /> : null}
+            <Button
+              type="button"
+              onClick={() => {
+                setErr("");
+                setOpen(true);
+              }}
+              title="Nuevo proveedor (Alt+N)"
+              className="min-h-11 w-full shrink-0 sm:w-auto"
+            >
+              <Warehouse
+                className="h-5 w-5 shrink-0 sm:h-4 sm:w-4"
+                strokeWidth={2}
+                aria-hidden
+              />
+              Nuevo proveedor
+            </Button>
+          </div>
         ) : null}
       </div>
       <section className="pf-admin-surface">
@@ -146,6 +150,7 @@ export function SuppliersPage() {
                 ? "Registre el primero para usarlo en compras y pedidos."
                 : "Pruebe con otro nombre, teléfono, correo o RTN."}
             </span>
+            {admin && list.length === 0 ? <ExcelImportButton kind="suppliers" onImported={load} className="mt-3" /> : null}
           </div>
         ) : null}
       </section>

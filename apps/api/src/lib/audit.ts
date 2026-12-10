@@ -289,6 +289,11 @@ const RULES: Record<string, Rule> = {
   "PATCH /api/organizations/current": () => ({ action: "Editó la empresa", entityType: "configuracion", summary: "Editó los datos de la empresa" }),
   "POST /api/backup/import": () => ({ action: "Restauró respaldo", entityType: "configuracion", summary: "Restauró un respaldo de datos" }),
   "POST /api/import/excel": () => ({ action: "Importó Excel", entityType: "producto", summary: "Importó datos desde Excel" }),
+  "POST /api/import/smart": ({ res }) => ({
+    action: "Importó Excel",
+    entityType: "producto",
+    summary: `Importó desde Excel: ${num(res.created) ?? 0} nuevos y ${num(res.updated) ?? 0} actualizados`,
+  }),
   "POST /api/sellers": ({ res }) => ({
     action: "Agregó vendedor",
     entityType: "venta",

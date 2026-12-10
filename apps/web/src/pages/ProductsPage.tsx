@@ -2,6 +2,7 @@ import { Columns3, FilterX, History, PackagePlus, PackageSearch, Pencil, Plus, P
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiDownload, apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
+import { ExcelImportButton } from "../components/ExcelImportButton";
 import { hasPermission, PERMISSION_KEYS } from "../lib/permissions";
 import { Button, Card, EmptyState, Field, Input, Modal, PaginationBar, Select, Textarea } from "../components/ui";
 import { formatDateOnly, formatMoney } from "../lib/format";
@@ -603,40 +604,44 @@ export function ProductsPage() {
           </div>
         </div>
 
-        {admin && (labelSelectedCount > 0 || labelsErr) ? (
+        {admin ? (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--pf-border-soft)] pt-2 text-xs">
-            <div className="flex items-center gap-3">
-              <span className="font-semibold text-pf-text">
-                {labelSelectedCount} {labelSelectedCount === 1 ? "producto marcado" : "productos marcados"} para etiquetas
-              </span>
-              <button
-                type="button"
-                className="font-semibold text-pf-primary-hover hover:underline underline-offset-2"
-                onClick={() =>
-                  setLabelPick((m) => ({
-                    ...m,
-                    ...Object.fromEntries(list.map((p) => [p.id, true])),
-                  }))
-                }
-              >
-                Marcar todos los visibles
-              </button>
-              <button
-                type="button"
-                className="font-semibold text-pf-text-tertiary hover:underline underline-offset-2"
-                onClick={() => {
-                  setLabelPick((m) => {
-                    const n = { ...m };
-                    for (const p of list) delete n[p.id];
-                    return n;
-                  });
-                  setLabelsErr("");
-                }}
-              >
-                Quitar marcas
-              </button>
-            </div>
-            {labelsErr ? <p className="font-medium text-pf-danger">{labelsErr}</p> : null}
+            {labelSelectedCount > 0 || labelsErr ? (
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="font-semibold text-pf-text">
+                  {labelSelectedCount} {labelSelectedCount === 1 ? "producto marcado" : "productos marcados"} para etiquetas
+                </span>
+                <button
+                  type="button"
+                  className="font-semibold text-pf-primary-hover hover:underline underline-offset-2"
+                  onClick={() =>
+                    setLabelPick((m) => ({
+                      ...m,
+                      ...Object.fromEntries(list.map((p) => [p.id, true])),
+                    }))
+                  }
+                >
+                  Marcar todos los visibles
+                </button>
+                <button
+                  type="button"
+                  className="font-semibold text-pf-text-tertiary hover:underline underline-offset-2"
+                  onClick={() => {
+                    setLabelPick((m) => {
+                      const n = { ...m };
+                      for (const p of list) delete n[p.id];
+                      return n;
+                    });
+                    setLabelsErr("");
+                  }}
+                >
+                  Quitar marcas
+                </button>
+                {labelsErr ? <p className="font-medium text-pf-danger">{labelsErr}</p> : null}
+              </div>
+            ) : null}
+            {/* Se usa casi una sola vez (carga inicial): enlace discreto, no un botón principal. */}
+            <ExcelImportButton kind="products" variant="link" onImported={() => void load()} className="ml-auto !min-h-8 !text-xs" />
           </div>
         ) : null}
       </Card>
@@ -660,10 +665,13 @@ export function ProductsPage() {
                   Limpiar filtros
                 </Button>
               ) : canEditProducts ? (
-                <Button type="button" onClick={openNew}>
-                  <PackagePlus className="h-4 w-4" strokeWidth={2} aria-hidden />
-                  Nuevo producto
-                </Button>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Button type="button" onClick={openNew}>
+                    <PackagePlus className="h-4 w-4" strokeWidth={2} aria-hidden />
+                    Nuevo producto
+                  </Button>
+                  {admin ? <ExcelImportButton kind="products" onImported={() => void load()} /> : null}
+                </div>
               ) : null
             }
           />
@@ -757,7 +765,7 @@ export function ProductsPage() {
             })}
           </div>
 
-          <div className="hidden max-h-[min(560px,calc(100vh-15rem))] overflow-auto overscroll-contain rounded-2xl sm:block md:rounded-none">
+          <div className="hidden overflow-x-auto rounded-2xl sm:block md:rounded-none">
             <table className="w-full border-collapse text-sm">
             <thead className="sticky top-0 z-[1]">
               <tr className="pf-table-thead text-left">

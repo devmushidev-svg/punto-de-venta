@@ -18,6 +18,11 @@ export type PosBehavior = {
   autoPrintImmediateSale: boolean;
   /** Caja compartida: no deja cobrar sin elegir quién atendió. */
   requireSeller: boolean;
+  /**
+   * 2 = la lista de formas de pago ya conoce TRANSFERENCIA. Una lista guardada antes (sin este
+   * número) la recibe activada; desde que se guarda de nuevo, manda lo que eligió el negocio.
+   */
+  saleTermsVersion: number;
 };
 
 export const DEFAULT_POS_BEHAVIOR: PosBehavior = {
@@ -36,6 +41,7 @@ export const DEFAULT_POS_BEHAVIOR: PosBehavior = {
   returnsRequireInvoice: true,
   autoPrintImmediateSale: false,
   requireSeller: false,
+  saleTermsVersion: 2,
 };
 
 export function parsePosBehavior(v: unknown): PosBehavior {
@@ -49,7 +55,9 @@ export function parsePosBehavior(v: unknown): PosBehavior {
   const mergedSaleTerms =
     o.allowedSaleTermsV2 === true
       ? configuredSaleTerms
-      : [...configuredSaleTerms, "TRANSFERENCIA", "DEPOSITO", "CHEQUE"];
+      : o.saleTermsVersion === 2
+        ? [...configuredSaleTerms, "DEPOSITO", "CHEQUE"]
+        : [...configuredSaleTerms, "TRANSFERENCIA", "DEPOSITO", "CHEQUE"];
   const immediateSaleDocument =
     o.immediateSaleDocument === "none" || o.immediateSaleDocument === "ticket" || o.immediateSaleDocument === "comprobante"
       ? o.immediateSaleDocument
@@ -75,5 +83,6 @@ export function parsePosBehavior(v: unknown): PosBehavior {
     returnsRequireInvoice: o.returnsRequireInvoice !== false,
     autoPrintImmediateSale: o.autoPrintImmediateSale === true,
     requireSeller: o.requireSeller === true,
+    saleTermsVersion: 2,
   };
 }

@@ -105,9 +105,14 @@ export function buildCashCloseReportHtml(input: {
   <div class="box"><label>Diferencia caja</label><div class="v">${d.cashDifference != null ? esc(money(d.cashDifference, sym)) : "—"}</div></div>
   <div class="box"><label>Ventas (tickets)</label><div class="v">${d.saleCount}</div></div>
   <div class="box"><label>Total ventas</label><div class="v">${esc(money(d.ventasTotal, sym))}</div></div>
-  <div class="box"><label>Contado / tarjeta / transf. / crédito</label><div class="v">${esc(money(d.contadoTotal, sym))} / ${esc(money(d.tarjetaTotal, sym))} / ${esc(
-    money((d.transferenciaTotal ?? 0) + (d.otrosNoEfectivoTotal ?? 0), sym)
-  )} / ${esc(money(d.creditoTotal, sym))}</div></div>
+  <div class="box"><label>Contado / tarjeta / crédito</label><div class="v">${esc(money(d.contadoTotal, sym))} / ${esc(money(d.tarjetaTotal, sym))} / ${esc(
+    money(d.creditoTotal, sym)
+  )}</div></div>
+  <div class="box"><label>Transferencias (no entran a caja)</label><div class="v">${esc(money(d.transferenciaTotal ?? 0, sym))}</div></div>${
+    (d.otrosNoEfectivoTotal ?? 0) > 0
+      ? `\n  <div class="box"><label>Depósito / cheque (no entran a caja)</label><div class="v">${esc(money(d.otrosNoEfectivoTotal ?? 0, sym))}</div></div>`
+      : ""
+  }
   <div class="box"><label>Gastos sesión</label><div class="v">${esc(money(d.gastosSesion, sym))}</div></div>
   <div class="box"><label>Movimientos netos</label><div class="v">${esc(money(d.movementNet, sym))}</div></div>
 </div>

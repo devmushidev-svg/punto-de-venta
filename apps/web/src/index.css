@@ -601,31 +601,48 @@ body {
     visibility: hidden !important;
   }
   #ticket, #ticket *,
+  .pf-ticket-copies, .pf-ticket-copies *,
   .pf-print-root-comprobante, .pf-print-root-comprobante * {
     visibility: visible !important;
   }
-  #ticket {
+  .pf-ticket-copies {
     position: absolute !important;
     inset: 0 auto auto 0 !important;
-    width: 74mm !important;
-    max-width: 74mm !important;
+    margin: 0 !important;
+  }
+  /* Cada copia en su propia página: la impresora corta entre una y otra. */
+  .pf-ticket-copy-extra {
+    break-before: page;
+  }
+  /* Un rollo de 80 mm imprime unos 72 mm: con 74 mm más margen se cortaba el borde derecho.
+     68 mm deja holgura en cualquier impresora térmica de 80 mm. Letra normal, como la factura
+     anterior del negocio: en monoespaciada no cabían las líneas. */
+  .pf-thermal-ticket {
+    width: 68mm !important;
+    max-width: 68mm !important;
     margin: 0 !important;
     color: #000 !important;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace !important;
-    font-size: 10pt !important;
+    font-family: Arial, Helvetica, sans-serif !important;
+    font-size: 9pt !important;
+    line-height: 1.25 !important;
     box-shadow: none !important;
   }
-  #ticket table {
+  /* Recibo de texto plano, como el de la impresora del sistema anterior: unos 40 caracteres por línea. */
+  .pf-thermal-ticket.pf-ticket-plain {
+    font-family: "Courier New", Courier, monospace !important;
+    font-size: 8pt !important;
+  }
+  .pf-thermal-ticket table {
     table-layout: fixed;
   }
-  #ticket th:first-child, #ticket td:first-child {
+  .pf-thermal-ticket th:first-child, .pf-thermal-ticket td:first-child {
     width: 75%;
     overflow-wrap: anywhere;
   }
-  #ticket th:last-child, #ticket td:last-child {
+  .pf-thermal-ticket th:last-child, .pf-thermal-ticket td:last-child {
     width: 25%;
   }
-  #ticket tr, #ticket p, #ticket div {
+  .pf-thermal-ticket tr, .pf-thermal-ticket p, .pf-thermal-ticket div {
     break-inside: avoid;
   }
   /* Factura en carta (SaleComprobantePage pone su propio @page tamaño carta). */
@@ -633,6 +650,9 @@ body {
     position: absolute !important;
     inset: 0 0 auto 0 !important;
     width: 100% !important;
+    padding: 0 !important;
+  }
+  .pf-print-root-comprobante > article {
     padding: 0 !important;
   }
 }

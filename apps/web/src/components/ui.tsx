@@ -11,6 +11,7 @@ import {
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from "react";
+import { createPortal } from "react-dom";
 
 export function Card({
   className = "",
@@ -315,7 +316,8 @@ export function Modal({
   if (!open) return null;
   const widthCls =
     maxWidthClass ?? (wide ? "sm:max-w-3xl" : "sm:max-w-md");
-  return (
+  // Portal al body: dentro del contenido quedaba por debajo del menú lateral en pantallas no muy anchas.
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center p-0 sm:p-4">
       <button
         type="button"
@@ -346,6 +348,7 @@ export function Modal({
         </div>
         <div className="p-4">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

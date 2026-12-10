@@ -623,7 +623,7 @@ export function SalesPage() {
             })}
           </div>
 
-          <div className="hidden max-h-[min(600px,calc(100vh-14rem))] overflow-auto overscroll-contain sm:block">
+          <div className="hidden overflow-x-auto sm:block">
             <table className="w-full min-w-[900px] border-collapse text-sm">
               <thead className="sticky top-0 z-[1]">
                 <tr className="pf-table-thead text-left">

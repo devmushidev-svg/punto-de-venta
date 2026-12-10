@@ -337,8 +337,8 @@ function MoreNavMenu({
                       {isOpen ? (
                         <span
                           className="h-2 w-2 shrink-0 rounded-full bg-pf-primary"
-                          title="Pestaña abierta arriba"
-                          aria-label="Pestaña abierta"
+                          title="Venta abierta"
+                          aria-label="Venta abierta"
                         />
                       ) : null}
                     </NavLink>
@@ -347,9 +347,6 @@ function MoreNavMenu({
               </div>
             </div>
           ))}
-          <p className="col-span-2 border-t border-pf-border-soft pt-2.5 text-xs text-pf-muted">
-            Cada módulo que abras queda guardado como pestaña en la barra superior hasta que la cierres con ×.
-          </p>
         </div>
       ) : null}
     </div>

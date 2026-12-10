@@ -26,6 +26,33 @@ function parseInvoice(invoice: Record<string, unknown>): { comp: ComprobanteCfg;
   return { comp, ticket, sar };
 }
 
+export type PaymentRow = { label: string; amount: number };
+
+/**
+ * Cómo se pagó, igual que en el ticket: transferencia (con su número), tarjeta,
+ * o efectivo recibido y cambio. Si no se guardó lo recibido, solo lo pagado.
+ */
+export function salePaymentRows(
+  sale: Pick<Sale, "terms" | "total" | "paid" | "paymentReference" | "amountTendered">,
+): { rows: PaymentRow[]; reference: string | null } {
+  if (sale.terms === "TRANSFERENCIA") {
+    return { rows: [{ label: "Transferencia", amount: sale.paid }], reference: sale.paymentReference?.trim() || null };
+  }
+  if (sale.terms === "TARJETA") return { rows: [{ label: "Tarjeta", amount: sale.paid }], reference: null };
+  if (sale.terms === "DEPOSITO") return { rows: [{ label: "Depósito", amount: sale.paid }], reference: null };
+  if (sale.terms === "CHEQUE") return { rows: [{ label: "Cheque", amount: sale.paid }], reference: null };
+  if (sale.amountTendered != null && sale.amountTendered > 0) {
+    return {
+      rows: [
+        { label: "Efectivo", amount: sale.amountTendered },
+        { label: "Cambio", amount: Math.max(0, sale.amountTendered - sale.total) },
+      ],
+      reference: null,
+    };
+  }
+  return { rows: [{ label: "Pagado", amount: sale.paid }], reference: null };
+}
+
 function money(sym: string, n: number): string {
   return `${sym} ${n.toFixed(2)}`;
 }
@@ -200,8 +227,12 @@ export async function buildSaleComprobantePdf(
     ensureSpace(100);
     const boxLeft = doc.page.width - 48 - 200;
     doc.font("Helvetica").fontSize(9);
-    if (sale.user?.displayName) doc.text(`Vendedor: ${safeLine(sale.user.displayName)}`);
-    if (sale.notes) doc.text(`Notas: ${safeLine(sale.notes, 300)}`, { width: boxLeft - 48 });
+    // Columna izquierda con x y ancho fijos: después de la tabla, doc.x queda en la última columna.
+    const leftCol = { width: boxLeft - 48 - LEFT_COL_GAP };
+    const seller = sale.sellerName?.trim() || sale.user?.displayName;
+    if (seller) doc.text(`Vendedor: ${safeLine(seller)}`, 48, doc.y, leftCol);
+    if (sale.sellerName?.trim() && sale.user?.displayName) doc.text(`Cajero: ${safeLine(sale.user.displayName)}`, 48, doc.y, leftCol);
+    if (sale.notes) doc.text(`Notas: ${safeLine(sale.notes, 300)}`, 48, doc.y, leftCol);
 
     doc.fontSize(9);
     let ty = doc.y;
@@ -216,10 +247,18 @@ export async function buildSaleComprobantePdf(
     doc.font("Helvetica-Bold").text("Total", boxLeft, ty, { width: 100 });
     doc.text(money(sym, sale.total), boxLeft + 100, ty, { width: 80, align: "right" });
     ty += 18;
-    doc.font("Helvetica").fillColor("#555555").text("Pagado", boxLeft, ty, { width: 100 });
-    doc.text(money(sym, sale.paid), boxLeft + 100, ty, { width: 80, align: "right" });
+    const payment = salePaymentRows(sale);
+    doc.font("Helvetica").fillColor("#555555");
+    for (const row of payment.rows) {
+      doc.text(row.label, boxLeft, ty, { width: 100 });
+      doc.text(money(sym, row.amount), boxLeft + 100, ty, { width: 80, align: "right" });
+      ty += 16;
+    }
+    if (payment.reference) {
+      doc.text(`Transferencia No. ${safeLine(payment.reference, 60)}`, boxLeft, ty, { width: 180 });
+      ty += 16;
+    }
     doc.fillColor("#000000");
-    ty += 16;
     if (balance > 0.009) {
       doc.fillColor("#8b4513").font("Helvetica-Bold").text("Saldo", boxLeft, ty, { width: 100 });
       doc.text(money(sym, balance), boxLeft + 100, ty, { width: 80, align: "right" });

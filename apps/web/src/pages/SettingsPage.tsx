@@ -12,6 +12,7 @@ import {
   type ConnectionMode,
 } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
+import { ExcelImportButton } from "../components/ExcelImportButton";
 import { Button, Card, Field, Input, Select, Textarea } from "../components/ui";
 import type { PfThemeId } from "../theme/pfTheme";
 import { usePfTheme } from "../theme/ThemeProvider";
@@ -21,6 +22,7 @@ import {
   type PosBehavior,
 } from "../lib/posBehavior";
 import { SALE_TERMS_OPTIONS } from "../lib/saleTerms";
+import { DEFAULT_TICKET_SETTINGS, parseTicketSettings, type TicketSettings } from "../lib/ticketSettings";
 
 const SETTINGS_SECTIONS = [
   { id: "apariencia", label: "Apariencia" },
@@ -30,11 +32,6 @@ const SETTINGS_SECTIONS = [
   { id: "respaldo", label: "Respaldo" },
 ] as const;
 
-type TicketSettings = {
-  headerLine: string;
-  footerLine: string;
-  showTaxBreakdown: boolean;
-};
 
 type ComprobanteSettings = {
   title: string;
@@ -75,7 +72,6 @@ type SyncStatus = {
   storageBucket?: string;
 };
 
-const DEFAULT_TICKET: TicketSettings = { headerLine: "", footerLine: "Gracias por su compra", showTaxBreakdown: true };
 const DEFAULT_COMPROBANTE: ComprobanteSettings = { title: "Comprobante de venta", showSku: true };
 
 /** Alineado a `general.salesWorkflow` en el API (Manual Smart: modos operación). */
@@ -124,7 +120,7 @@ export function SettingsPage() {
   const tab = SETTINGS_SECTIONS.find(({ id }) => id === section)?.id ?? "apariencia";
   const [settingsState, setSettingsState] = useState<"loading" | "ready" | "error">("loading");
 
-  const [ticket, setTicket] = useState<TicketSettings>({ ...DEFAULT_TICKET });
+  const [ticket, setTicket] = useState<TicketSettings>({ ...DEFAULT_TICKET_SETTINGS });
   const [comprobante, setComprobante] = useState<ComprobanteSettings>({ ...DEFAULT_COMPROBANTE });
   const [kitchenPrintEnabled, setKitchenPrintEnabled] = useState(false);
   const [kitchenPrinterName, setKitchenPrinterName] = useState("");
@@ -166,11 +162,7 @@ export function SettingsPage() {
       const gen = (data.general ?? {}) as Record<string, unknown>;
       setSalesWorkflow(normalizeSalesWorkflow(gen.salesWorkflow));
       setPosBehavior(parsePosBehavior(gen.posBehavior));
-      setTicket({
-          headerLine: data.invoice?.ticket?.headerLine ?? DEFAULT_TICKET.headerLine,
-          footerLine: data.invoice?.ticket?.footerLine ?? DEFAULT_TICKET.footerLine,
-          showTaxBreakdown: data.invoice?.ticket?.showTaxBreakdown ?? DEFAULT_TICKET.showTaxBreakdown,
-      });
+      setTicket(parseTicketSettings(data.invoice?.ticket));
       setComprobante({
           title: data.invoice?.comprobante?.title ?? DEFAULT_COMPROBANTE.title,
           showSku: data.invoice?.comprobante?.showSku ?? DEFAULT_COMPROBANTE.showSku,
@@ -321,27 +313,6 @@ export function SettingsPage() {
     }
   }
 
-  async function uploadExcelImport(kind: "products" | "customers" | "suppliers", file: File | null) {
-    if (!token || !admin || !file) return;
-    setImportMsg("");
-    setImportBusy(true);
-    try {
-      const fd = new FormData();
-      fd.set("type", kind);
-      fd.set("file", file);
-      const j = await apiFetch<{ imported?: number; errors?: string[] }>("/api/import/excel", {
-        method: "POST",
-        token,
-        body: fd,
-      });
-      const errs = j.errors?.length ? ` · Avisos: ${j.errors.slice(0, 5).join("; ")}` : "";
-      setImportMsg(`Importados: ${j.imported ?? 0}${errs}`);
-    } catch (e) {
-      setImportMsg(e instanceof Error ? e.message : "Error");
-    } finally {
-      setImportBusy(false);
-    }
-  }
 
   async function replaceBackupFull(file: File | null) {
     if (!token || !admin || !file) return;
@@ -437,20 +408,6 @@ export function SettingsPage() {
     }
   }
 
-  async function downloadImportTemplate(kind: "products" | "customers" | "suppliers") {
-    if (!token || !admin) return;
-    setErr("");
-    try {
-      const blob = await apiDownload(`/api/import/template?type=${kind}`, token);
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = `plantilla-${kind}.xlsx`;
-      a.click();
-      URL.revokeObjectURL(a.href);
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Error al descargar plantilla");
-    }
-  }
 
   if (!admin) return <Navigate to="/" replace />;
 
@@ -716,26 +673,92 @@ export function SettingsPage() {
           <>
             <Card className="space-y-4 p-4 md:p-5">
               <h2 className="text-base font-semibold text-pf-text">Ticket térmico</h2>
-              <p className="text-xs text-pf-text-tertiary">Texto que aparece en la impresión del ticket de venta.</p>
-              <Field label="Encabezado del ticket">
+              <p className="text-xs text-pf-text-tertiary">Qué sale impreso en el ticket de venta. Los datos de la empresa se toman de Información de empresa.</p>
+              <Field label="Tipo de recibo">
+                <Select
+                  value={ticket.receiptStyle}
+                  onChange={(e) => setTicket({ ...ticket, receiptStyle: e.target.value === "plain" ? "plain" : "logo" })}
+                >
+                  <option value="logo">Con logo (letra normal)</option>
+                  <option value="plain">Texto plano (como impresora de recibos clásica)</option>
+                </Select>
+              </Field>
+              <Field label="Número de copias (ticket y factura en carta)">
+                <Select
+                  value={String(ticket.copies)}
+                  onChange={(e) => setTicket({ ...ticket, copies: Number(e.target.value) || 1 })}
+                >
+                  <option value="1">1 (solo el original)</option>
+                  <option value="2">2 (original y copia)</option>
+                  <option value="3">3 (original y dos copias)</option>
+                </Select>
+              </Field>
+              <Field label="Título del documento">
+                <Input
+                  value={ticket.title}
+                  onChange={(e) => setTicket({ ...ticket, title: e.target.value })}
+                  placeholder="FACTURA"
+                />
+              </Field>
+              <Field label="Nota al inicio (todas las facturas)">
                 <Input
                   value={ticket.headerLine}
                   onChange={(e) => setTicket({ ...ticket, headerLine: e.target.value })}
                   placeholder="Ej: Sucursal Centro"
                 />
               </Field>
+              <Field label="Nota solo para facturas a crédito">
+                <Input
+                  value={ticket.creditNote}
+                  onChange={(e) => setTicket({ ...ticket, creditNote: e.target.value })}
+                  placeholder="Ej: Esta factura vence según los términos acordados"
+                />
+              </Field>
               <Field label="Pie del ticket">
                 <Input
                   value={ticket.footerLine}
                   onChange={(e) => setTicket({ ...ticket, footerLine: e.target.value })}
-                  placeholder="Ej: Gracias por su compra"
+                  placeholder="Ej: Exija su factura, gracias por su compra..."
                 />
               </Field>
-              <Toggle
-                checked={ticket.showTaxBreakdown}
-                onChange={(v) => setTicket({ ...ticket, showTaxBreakdown: v })}
-                label="Mostrar desglose de impuestos"
-              />
+              <div className="space-y-3 border-t border-pf-border pt-3">
+                <p className="text-xs font-semibold text-pf-text-secondary">Datos que se imprimen</p>
+                <Toggle
+                  checked={ticket.showSarFormat}
+                  onChange={(v) => setTicket({ ...ticket, showSarFormat: v })}
+                  label="Formato SAR (CAI, rango autorizado, fecha límite y datos del exonerado)"
+                />
+                <Toggle
+                  checked={ticket.showPeople}
+                  onChange={(v) => setTicket({ ...ticket, showPeople: v })}
+                  label="Cliente, cajero y vendedor"
+                />
+                <Toggle
+                  checked={ticket.showTermsTimeStatus}
+                  onChange={(v) => setTicket({ ...ticket, showTermsTimeStatus: v })}
+                  label="Términos, hora y estado"
+                />
+                <Toggle
+                  checked={ticket.showDiscounts}
+                  onChange={(v) => setTicket({ ...ticket, showDiscounts: v })}
+                  label="Descuentos y rebajas (y cuánto ahorró el cliente)"
+                />
+                <Toggle
+                  checked={ticket.showProductCode}
+                  onChange={(v) => setTicket({ ...ticket, showProductCode: v })}
+                  label="Código del producto"
+                />
+                <Toggle
+                  checked={ticket.showAmountInWords}
+                  onChange={(v) => setTicket({ ...ticket, showAmountInWords: v })}
+                  label="Total en letras"
+                />
+                <Toggle
+                  checked={ticket.showTaxBreakdown}
+                  onChange={(v) => setTicket({ ...ticket, showTaxBreakdown: v })}
+                  label="Importe exento, exonerado, gravado e ISV (15% y 18%)"
+                />
+              </div>
             </Card>
 
             <Card className="space-y-4 p-4 md:p-5">
@@ -974,71 +997,15 @@ export function SettingsPage() {
 
             <Card className="space-y-4 p-4 md:p-5">
               <div>
-                <h2 className="text-base font-semibold text-pf-text">Importar Excel</h2>
+                <h2 className="text-base font-semibold text-pf-text">Importar desde Excel</h2>
                 <p className="mt-0.5 text-xs text-pf-text-tertiary">
-                  Plantillas: productos, clientes o proveedores. Primera fila = encabezados.
+                  Suba el Excel como lo tenga (de otro sistema, con títulos arriba): se reconocen las columnas y se muestra una vista previa antes de guardar.
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="min-h-10"
-                  disabled={importBusy}
-                  onClick={() => void downloadImportTemplate("products")}
-                >
-                  Plantilla productos
-                </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="min-h-10"
-                  disabled={importBusy}
-                  onClick={() => void downloadImportTemplate("customers")}
-                >
-                  Plantilla clientes
-                </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="min-h-10"
-                  disabled={importBusy}
-                  onClick={() => void downloadImportTemplate("suppliers")}
-                >
-                  Plantilla proveedores
-                </Button>
-              </div>
-              <div className="grid gap-2 sm:grid-cols-3">
-                <label className="text-xs font-semibold text-pf-text-tertiary">
-                  Productos (.xlsx)
-                  <Input
-                    type="file"
-                    accept=".xlsx"
-                    className="mt-1"
-                    disabled={importBusy}
-                    onChange={(e) => void uploadExcelImport("products", e.target.files?.[0] ?? null)}
-                  />
-                </label>
-                <label className="text-xs font-semibold text-pf-text-tertiary">
-                  Clientes (.xlsx)
-                  <Input
-                    type="file"
-                    accept=".xlsx"
-                    className="mt-1"
-                    disabled={importBusy}
-                    onChange={(e) => void uploadExcelImport("customers", e.target.files?.[0] ?? null)}
-                  />
-                </label>
-                <label className="text-xs font-semibold text-pf-text-tertiary">
-                  Proveedores (.xlsx)
-                  <Input
-                    type="file"
-                    accept=".xlsx"
-                    className="mt-1"
-                    disabled={importBusy}
-                    onChange={(e) => void uploadExcelImport("suppliers", e.target.files?.[0] ?? null)}
-                  />
-                </label>
+                <ExcelImportButton kind="products" label="Productos" />
+                <ExcelImportButton kind="customers" label="Clientes" />
+                <ExcelImportButton kind="suppliers" label="Proveedores" />
               </div>
               {importMsg ? (
                 <p className="rounded-lg border border-pf-border bg-pf-surface-soft px-3 py-2 text-xs font-medium text-pf-text">{importMsg}</p>

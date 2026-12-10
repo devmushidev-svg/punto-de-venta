@@ -44,6 +44,7 @@ type Diary = {
   saleCount: number;
   contadoTotal: number;
   tarjetaTotal: number;
+  /** Ventas pagadas por transferencia u otros medios no efectivo: no entran al cajón. */
   transferenciaTotal?: number;
   otrosNoEfectivoTotal?: number;
   efectivoVentasTotal: number;
@@ -420,7 +421,9 @@ function CurrentCash({
                 {formatMoney(sym, nonCashTotal)}
               </p>
               <p className="mt-1 text-xs text-pf-muted">
-                No entran en efectivo al cajón
+                {diary.transferenciaTotal
+                  ? `Tarjeta ${formatMoney(sym, diary.tarjetaTotal)} · Transf. ${formatMoney(sym, diary.transferenciaTotal)} · No entran al cajón`
+                  : "No entran en efectivo al cajón"}
               </p>
             </Card>
           </section>

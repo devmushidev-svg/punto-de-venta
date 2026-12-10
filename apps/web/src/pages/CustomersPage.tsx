@@ -2,6 +2,7 @@ import { Pencil, Search, UserPlus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
+import { ExcelImportButton } from "../components/ExcelImportButton";
 import {
   Button,
   Field,
@@ -22,7 +23,8 @@ const tierOptions = [
 ];
 
 export function CustomersPage() {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
+  const admin = user?.role === "admin";
   const [list, setList] = useState<Customer[]>([]);
   const [openNew, setOpenNew] = useState(false);
   const [editing, setEditing] = useState<Customer | null>(null);
@@ -172,19 +174,22 @@ export function CustomersPage() {
           <h1>Clientes</h1>
           <p>Directorio de clientes para facturación, crédito y listas de precio.</p>
         </div>
-        <Button
-          type="button"
-          onClick={openCreate}
-          title="Nuevo cliente (Alt+N)"
-          className="min-h-11 w-full shrink-0 sm:w-auto"
-        >
-          <UserPlus
-            className="h-5 w-5 shrink-0 sm:h-4 sm:w-4"
-            strokeWidth={2}
-            aria-hidden
-          />
-          Nuevo cliente
-        </Button>
+        <div className="flex w-full flex-wrap items-center justify-end gap-2.5 sm:w-auto">
+          {admin && list.length > 0 ? <ExcelImportButton kind="customers" variant="link" onImported={load} /> : null}
+          <Button
+            type="button"
+            onClick={openCreate}
+            title="Nuevo cliente (Alt+N)"
+            className="min-h-11 w-full shrink-0 sm:w-auto"
+          >
+            <UserPlus
+              className="h-5 w-5 shrink-0 sm:h-4 sm:w-4"
+              strokeWidth={2}
+              aria-hidden
+            />
+            Nuevo cliente
+          </Button>
+        </div>
       </div>
       <section className="pf-admin-surface">
         <div className="pf-admin-surface-head">
@@ -277,6 +282,7 @@ export function CustomersPage() {
                 ? "Agregá el primer cliente para usarlo en ventas y crédito."
                 : "Pruebe con otro nombre, teléfono, RTN o código."}
             </span>
+            {admin && list.length === 0 ? <ExcelImportButton kind="customers" onImported={load} className="mt-3" /> : null}
           </div>
         ) : null}
       </section>

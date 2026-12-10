@@ -29,6 +29,7 @@ export const SALE_TERMS_VALUES = [
 ] as const;
 
 const NEW_PAYMENT_METHODS_V2 = ["TRANSFERENCIA", "DEPOSITO", "CHEQUE"] as const;
+const EXTRA_NON_CASH_V2 = ["DEPOSITO", "CHEQUE"] as const;
 
 /**
  * Resuelve los términos permitidos guardados en configuración.
@@ -46,8 +47,16 @@ export function resolveAllowedSaleTerms(posBehavior: Record<string, unknown> | u
   const merged =
     posBehavior?.allowedSaleTermsV2 === true
       ? configured
-      : [...configured, ...NEW_PAYMENT_METHODS_V2];
+      : posBehavior?.saleTermsVersion === 2
+        ? [...configured, ...EXTRA_NON_CASH_V2]
+        : [...configured, ...NEW_PAYMENT_METHODS_V2];
   return [...new Set(["CONTADO", ...merged])];
+}
+
+/** Pagos que no entran a la caja como efectivo: no suman al efectivo esperado del cierre. */
+export function isNonCashSaleTerm(terms: string): boolean {
+  const t = normalizeSaleTerms(terms);
+  return (IMMEDIATE_NON_CASH_SALE_TERMS as readonly string[]).includes(t);
 }
 
 export function isCreditSaleTerm(terms: string): boolean {
@@ -63,8 +72,7 @@ export function isImmediateSaleTerm(terms: string): boolean {
 }
 
 export function isNonCashImmediateSaleTerm(terms: string): boolean {
-  const t = normalizeSaleTerms(terms);
-  return (IMMEDIATE_NON_CASH_SALE_TERMS as readonly string[]).includes(t);
+  return isNonCashSaleTerm(terms);
 }
 
 /** Fecha de vencimiento de los plazos fijos, calculada desde la fecha de venta. */
