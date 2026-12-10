@@ -1,8 +1,8 @@
-import { ArrowRightLeft, CheckCircle2, FilePlus, LayoutGrid, PackageSearch, Pencil, Printer, Search } from "lucide-react";
+import { ArrowRightLeft, CheckCircle2, Copy, FilePlus, FileSpreadsheet, FileText, LayoutGrid, PackageSearch, Pencil, Printer, Search, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { VentasSectionNav } from "../layouts/SalesHubLayout";
-import { ApiError, apiFetch } from "../api/client";
+import { ApiError, apiDownload, apiFetch } from "../api/client";
 import { SaleCashOpening } from "../components/CashOpeningForm";
 import { useAuth } from "../auth/AuthContext";
 import { Button, Card, Field, Input, Modal, Select } from "../components/ui";
@@ -76,7 +76,11 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
   const [convTerms, setConvTerms] = useState("CONTADO");
   const [convPaid, setConvPaid] = useState("");
   const [convReceived, setConvReceived] = useState("");
+  const [convReference, setConvReference] = useState("");
   const [convCustomerId, setConvCustomerId] = useState("");
+  const [rowBusyId, setRowBusyId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<QuoteRow | null>(null);
+  const [excelBusy, setExcelBusy] = useState(false);
   const [cashState, setCashState] = useState<"loading" | "closed" | "open" | "error">("loading");
   const [cashError, setCashError] = useState("");
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -127,9 +131,84 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
     setConvTerms("CONTADO");
     setConvPaid("");
     setConvReceived(row ? row.total.toFixed(2) : "");
+    setConvReference("");
     setConvCustomerId(row?.customer?.id ?? "");
     setErr("");
     void verifyCash();
+  }
+
+  function showToast(msg: string) {
+    setToast(msg);
+    window.setTimeout(() => setToast(""), 3500);
+  }
+
+  async function downloadQuotePdf(row: QuoteRow) {
+    if (!token) return;
+    setRowBusyId(row.id);
+    setErr("");
+    try {
+      const blob = await apiDownload(`/api/quotes/${row.id}/pdf`, token);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `cotizacion-${(row.quoteNumber ?? row.id.slice(0, 8)).replace(/[^\w.-]+/g, "_")}.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "No se pudo generar el PDF.");
+    } finally {
+      setRowBusyId(null);
+    }
+  }
+
+  async function duplicateQuote(row: QuoteRow) {
+    if (!token) return;
+    setRowBusyId(row.id);
+    setErr("");
+    try {
+      const dup = await apiFetch<QuoteRow>(`/api/quotes/${row.id}/duplicate`, { method: "POST", token });
+      showToast(`Duplicada como ${dup.quoteNumber ?? "nueva cotización"}.`);
+      await load();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "No se pudo duplicar.");
+    } finally {
+      setRowBusyId(null);
+    }
+  }
+
+  async function confirmDeleteQuote() {
+    if (!token || !deleteTarget) return;
+    setRowBusyId(deleteTarget.id);
+    setErr("");
+    try {
+      await apiFetch(`/api/quotes/${deleteTarget.id}`, { method: "DELETE", token });
+      setDeleteTarget(null);
+      showToast("Cotización eliminada.");
+      await load();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "No se pudo eliminar.");
+    } finally {
+      setRowBusyId(null);
+    }
+  }
+
+  async function exportQuotesExcel() {
+    if (!token) return;
+    setExcelBusy(true);
+    setErr("");
+    try {
+      const blob = await apiDownload("/api/quotes/export.xlsx", token);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = isPreventas ? "preventas.xlsx" : "cotizaciones.xlsx";
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "No se pudo exportar Excel.");
+    } finally {
+      setExcelBusy(false);
+    }
   }
 
   async function confirmConvert(autoPrint: boolean) {
@@ -139,6 +218,10 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
     const resolvedCust = convCustomerId.trim() || quoteRow?.customer?.id || "";
     if (isCreditSaleTerm(convTerms) && !resolvedCust) {
       setErr("Las ventas a crédito requieren un cliente. Asígnelo aquí antes de convertir.");
+      return;
+    }
+    if (convTerms === "TRANSFERENCIA" && !convReference.trim()) {
+      setErr("Escriba el número de la transferencia.");
       return;
     }
     const isCashPayment = !isCreditSaleTerm(convTerms) && !isNonCashImmediateSaleTerm(convTerms);
@@ -151,10 +234,14 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
     }
     setConverting(convertId);
     try {
-      const body: { terms: string; paid?: number; customerId?: string } = { terms: convTerms };
+      const body: { terms: string; paid?: number; customerId?: string; paymentReference?: string; amountTendered?: number } = { terms: convTerms };
       if (isCreditSaleTerm(convTerms)) {
         body.paid = Number(convPaid) || 0;
         body.customerId = resolvedCust;
+      } else if (convTerms === "TRANSFERENCIA") {
+        body.paymentReference = convReference.trim();
+      } else if (isCashPayment && convReceived.trim() !== "") {
+        body.amountTendered = Number(convReceived);
       }
       const sale = await apiFetch<{ id: string }>(`/api/quotes/${convertId}/convert-to-sale`, {
         method: "POST",
@@ -164,11 +251,10 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
       setConvertId(null);
       if (autoPrint) {
         printSaleTicketInHiddenFrame(sale.id);
-        setToast("Venta registrada. Enviando ticket a impresión…");
+        showToast("Venta registrada. Enviando ticket a impresión…");
       } else {
-        setToast("Venta registrada correctamente.");
+        showToast("Venta registrada correctamente.");
       }
-      window.setTimeout(() => setToast(""), 3500);
       await load();
     } catch (e) {
       setErr(e instanceof Error ? e.message : "No se pudo convertir");
@@ -220,6 +306,16 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button
+            variant="secondary"
+            type="button"
+            className="min-h-10"
+            onClick={() => void exportQuotesExcel()}
+            disabled={excelBusy || list.length === 0}
+          >
+            <FileSpreadsheet className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+            {excelBusy ? "Excel…" : "Excel"}
+          </Button>
           <Link to={isPreventas ? "/venta/tactil" : "/pedidos-proveedor"}>
             <Button variant="secondary" type="button" className="min-h-10">
               {isPreventas ? (
@@ -353,30 +449,65 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
                         {formatMoney(sym, row.total)}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-right">
-                        {st.tone === "done" ? (
-                          <span className="text-xs font-semibold text-pf-success">{st.text}</span>
-                        ) : st.tone === "neutral" ? (
-                          <span className="text-xs font-medium text-pf-muted">{st.text}</span>
-                        ) : (
-                          <div className="flex justify-end gap-1.5">
-                            <Link to={editPath(row.id)}>
-                              <Button type="button" variant="ghost" className="min-h-9">
-                                <Pencil className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
-                                Editar
+                        <div className="flex items-center justify-end gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            className="min-h-9 px-2"
+                            title="Descargar PDF de la cotización"
+                            disabled={rowBusyId === row.id}
+                            onClick={() => void downloadQuotePdf(row)}
+                          >
+                            <FileText className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
+                            <span className="hidden xl:inline">PDF</span>
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            className="min-h-9 px-2"
+                            title="Duplicar como borrador"
+                            disabled={rowBusyId === row.id}
+                            onClick={() => void duplicateQuote(row)}
+                          >
+                            <Copy className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
+                          </Button>
+                          {st.tone === "done" ? (
+                            <span className="ml-1 rounded-full bg-pf-success-soft px-2.5 py-1 text-xs font-semibold text-pf-success">
+                              {st.text}
+                            </span>
+                          ) : st.tone === "neutral" ? (
+                            <span className="ml-1 text-xs font-medium text-pf-muted">{st.text}</span>
+                          ) : (
+                            <>
+                              <Link to={editPath(row.id)}>
+                                <Button type="button" variant="ghost" className="min-h-9 px-2" title="Editar">
+                                  <Pencil className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
+                                  <span className="hidden xl:inline">Editar</span>
+                                </Button>
+                              </Link>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                className="min-h-9 px-2 text-pf-danger hover:bg-pf-danger-soft"
+                                title="Eliminar"
+                                disabled={rowBusyId === row.id}
+                                onClick={() => setDeleteTarget(row)}
+                              >
+                                <Trash2 className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
                               </Button>
-                            </Link>
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              className="min-h-9"
-                              disabled={converting === row.id}
-                              onClick={() => openConvert(row.id)}
-                            >
-                              <ArrowRightLeft className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
-                              {converting === row.id ? "…" : "Cobrar"}
-                            </Button>
-                          </div>
-                        )}
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                className="min-h-9"
+                                disabled={converting === row.id}
+                                onClick={() => openConvert(row.id)}
+                              >
+                                <ArrowRightLeft className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
+                                {converting === row.id ? "…" : "Cobrar"}
+                              </Button>
+                            </>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -433,6 +564,17 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
               ))}
             </Select>
           </Field>
+
+          {convTerms === "TRANSFERENCIA" ? (
+            <Field label="Número de transferencia">
+              <Input
+                value={convReference}
+                onChange={(e) => setConvReference(e.target.value)}
+                placeholder="Ej. 123456789"
+                maxLength={60}
+              />
+            </Field>
+          ) : null}
 
           {!isCreditSaleTerm(convTerms) && !isNonCashImmediateSaleTerm(convTerms) && convertRow ? (
             <div className="space-y-2">
@@ -505,6 +647,33 @@ export function QuotesListPage({ variant }: { variant: "preventas" | "full" }) {
             >
               <Printer className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
               {converting ? "Cobrando…" : "Cobrar e imprimir"}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+      <Modal
+        open={deleteTarget != null}
+        title={`Eliminar ${noun}`}
+        onClose={() => setDeleteTarget(null)}
+        maxWidthClass="sm:max-w-sm"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-pf-text-secondary">
+            ¿Eliminar definitivamente{" "}
+            <strong className="text-pf-text">{deleteTarget?.quoteNumber ?? "este documento"}</strong>? Esta acción no se puede deshacer.
+          </p>
+          <div className="flex justify-end gap-2 border-t border-pf-border pt-3">
+            <Button type="button" variant="ghost" onClick={() => setDeleteTarget(null)}>
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              disabled={rowBusyId != null}
+              onClick={() => void confirmDeleteQuote()}
+            >
+              <Trash2 className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+              Eliminar
             </Button>
           </div>
         </div>

@@ -7,24 +7,41 @@ import { normalizeSaleTerms } from "./saleTerms.js";
 let ensured: Promise<void> | null = null;
 export function ensureSalePaymentColumns(): Promise<void> {
   ensured ??= (async () => {
-    const [saleRows, lineRows] = await Promise.all([
-      prisma.$queryRawUnsafe<{ column_name: string }[]>(
-        `SELECT column_name FROM information_schema.columns
-         WHERE table_schema = current_schema() AND table_name = 'Sale' AND column_name IN ('paymentReference', 'amountTendered')`,
-      ),
-      prisma.$queryRawUnsafe<{ column_name: string }[]>(
-        `SELECT column_name FROM information_schema.columns
-         WHERE table_schema = current_schema() AND table_name = 'SaleLine' AND column_name = 'unitCost'`,
-      ),
-    ]);
-    if (saleRows.length < 2) {
+    const existing = await prisma.$queryRawUnsafe<{ table_name: string; column_name: string }[]>(
+      `SELECT table_name, column_name FROM information_schema.columns
+       WHERE table_schema = current_schema()
+         AND (
+           (table_name = 'Sale' AND column_name IN ('paymentReference', 'amountTendered'))
+           OR (table_name = 'SaleLine' AND column_name = 'unitCost')
+           OR (table_name = 'Purchase' AND column_name IN ('status', 'notes'))
+           OR (table_name = 'Quote' AND column_name = 'priceTier')
+           OR (table_name = 'QuoteLine' AND column_name = 'discountPercent')
+         )`,
+    );
+    const has = (t: string, c: string) => existing.some((r) => r.table_name === t && r.column_name === c);
+    if (!has("Sale", "paymentReference") || !has("Sale", "amountTendered")) {
       await prisma.$executeRawUnsafe(
         `ALTER TABLE "Sale" ADD COLUMN IF NOT EXISTS "paymentReference" TEXT, ADD COLUMN IF NOT EXISTS "amountTendered" DOUBLE PRECISION`,
       );
     }
-    if (lineRows.length < 1) {
+    if (!has("SaleLine", "unitCost")) {
       await prisma.$executeRawUnsafe(
         `ALTER TABLE "SaleLine" ADD COLUMN IF NOT EXISTS "unitCost" DOUBLE PRECISION`,
+      );
+    }
+    if (!has("Purchase", "status") || !has("Purchase", "notes")) {
+      await prisma.$executeRawUnsafe(
+        `ALTER TABLE "Purchase" ADD COLUMN IF NOT EXISTS "status" TEXT NOT NULL DEFAULT 'RECIBIDA', ADD COLUMN IF NOT EXISTS "notes" TEXT`,
+      );
+    }
+    if (!has("Quote", "priceTier")) {
+      await prisma.$executeRawUnsafe(
+        `ALTER TABLE "Quote" ADD COLUMN IF NOT EXISTS "priceTier" INTEGER NOT NULL DEFAULT 1`,
+      );
+    }
+    if (!has("QuoteLine", "discountPercent")) {
+      await prisma.$executeRawUnsafe(
+        `ALTER TABLE "QuoteLine" ADD COLUMN IF NOT EXISTS "discountPercent" DOUBLE PRECISION NOT NULL DEFAULT 0`,
       );
     }
   })().catch((e) => {

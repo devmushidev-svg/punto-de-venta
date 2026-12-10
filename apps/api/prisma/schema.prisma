@@ -703,6 +703,9 @@ model Purchase {
   user              User               @relation(fields: [userId], references: [id])
   reference         String?
   terms             String             @default("CONTADO")
+  /// SIN_RECIBIR (borrador pendiente de recepción física) o RECIBIDA (ya ingresó a inventario).
+  status            String             @default("RECIBIDA")
+  notes             String?
   subtotal          Float
   tax               Float
   total             Float
@@ -838,6 +841,7 @@ model Quote {
   userId         String
   quoteNumber    String?
   status         String       @default("BORRADOR")
+  priceTier      Int          @default(1)
   validUntil     DateTime?
   subtotal       Float
   tax            Float
@@ -868,10 +872,11 @@ model QuoteLine {
   quote      Quote   @relation(fields: [quoteId], references: [id], onDelete: Cascade)
   productId  String
   product    Product @relation(fields: [productId], references: [id])
-  qty        Float
-  unitPrice  Float
-  taxPercent Float   @default(0)
-  lineTotal  Float
+  qty             Float
+  unitPrice       Float
+  discountPercent Float   @default(0)
+  taxPercent      Float   @default(0)
+  lineTotal       Float
 }
 
 model SupplierOrder {

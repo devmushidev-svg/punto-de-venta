@@ -22,6 +22,11 @@ const extendido = base.$extends({
         return query(argsDeVentasVisibles(operation, args as Record<string, unknown>));
       },
     },
+    purchase: {
+      async $allOperations({ operation, args, query }) {
+        return query(argsDeVentasVisibles(operation, args as Record<string, unknown>));
+      },
+    },
   },
 });
 

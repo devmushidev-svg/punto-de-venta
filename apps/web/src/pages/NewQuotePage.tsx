@@ -1,7 +1,7 @@
 import { ArrowLeft, Eraser, FileText, Save, Search, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { apiFetch } from "../api/client";
+import { apiDownload, apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { Button, Field, Input, Select } from "../components/ui";
 import { formatMoney } from "../lib/format";
@@ -14,12 +14,14 @@ type Line = {
   product: Product;
   qty: number;
   unitPrice: number;
+  discountPercent: number;
 };
 
 type QuoteApiLine = {
   productId: string;
   qty: number;
   unitPrice: number;
+  discountPercent?: number;
   product: Product;
 };
 
@@ -27,6 +29,7 @@ type QuoteApi = {
   id: string;
   status: string;
   customerId: string | null;
+  priceTier?: number;
   notes: string | null;
   validUntil: string | null;
   serviceLabel: string | null;
@@ -92,6 +95,7 @@ export function NewQuotePage({
   const [hits, setHits] = useState<Product[]>([]);
   const [hitIdx, setHitIdx] = useState(0);
   const [lines, setLines] = useState<Line[]>([]);
+  const [priceTier, setPriceTier] = useState(1);
   const [notes, setNotes] = useState("");
   const [serviceLabel, setServiceLabel] = useState("");
   const [validUntil, setValidUntil] = useState("");
@@ -129,6 +133,7 @@ export function NewQuotePage({
           return;
         }
         setCustomerId(q.customerId ?? "");
+        setPriceTier(q.priceTier && q.priceTier >= 1 && q.priceTier <= 4 ? q.priceTier : 1);
         setNotes(q.notes ?? "");
         setServiceLabel(q.serviceLabel ?? "");
         if (q.validUntil) {
@@ -141,6 +146,7 @@ export function NewQuotePage({
             product: l.product,
             qty: l.qty,
             unitPrice: l.unitPrice,
+            discountPercent: Number(l.discountPercent ?? 0) || 0,
           }))
         );
         setEditLoading(false);
@@ -184,7 +190,7 @@ export function NewQuotePage({
         next[i] = {
           ...next[i],
           qty: newQty,
-          unitPrice: resolveProductUnitPrice(p, newQty, 1),
+          unitPrice: resolveProductUnitPrice(p, newQty, priceTier),
         };
         return next;
       }
@@ -194,7 +200,8 @@ export function NewQuotePage({
           productId: p.id,
           product: p,
           qty: 1,
-          unitPrice: resolveProductUnitPrice(p, 1, 1),
+          unitPrice: resolveProductUnitPrice(p, 1, priceTier),
+          discountPercent: 0,
         },
       ];
     });
@@ -202,6 +209,16 @@ export function NewQuotePage({
     setHits([]);
     setHitIdx(0);
     window.setTimeout(() => searchInputRef.current?.focus({ preventScroll: true }), 20);
+  }
+
+  function changePriceTier(nextTier: number) {
+    setPriceTier(nextTier);
+    setLines((prev) =>
+      prev.map((l) => ({
+        ...l,
+        unitPrice: resolveProductUnitPrice(l.product, l.qty, nextTier),
+      }))
+    );
   }
 
   function updateLine(i: number, patch: Partial<Line>) {
@@ -220,7 +237,8 @@ export function NewQuotePage({
     let sub = 0;
     let tax = 0;
     for (const l of lines) {
-      const gross = l.unitPrice * l.qty;
+      const disc = Math.min(100, Math.max(0, Number(l.discountPercent) || 0));
+      const gross = l.unitPrice * l.qty * (1 - disc / 100);
       const t = l.product.taxPercent > 0 ? gross * (l.product.taxPercent / (100 + l.product.taxPercent)) : 0;
       sub += gross - t;
       tax += t;
@@ -228,13 +246,14 @@ export function NewQuotePage({
     return { subtotal: sub, tax, total: sub + tax };
   }, [lines]);
 
-  async function submit() {
+  async function submit(downloadPdf = false) {
     if (!token || lines.length === 0) return;
     setErr("");
     setBusy(true);
     try {
       const body = {
         customerId: customerId || null,
+        priceTier,
         notes: notes || undefined,
         validUntil: validUntil || null,
         serviceLabel: serviceLabel.trim() || null,
@@ -242,23 +261,36 @@ export function NewQuotePage({
           productId: l.productId,
           qty: l.qty,
           unitPrice: l.unitPrice,
+          discountPercent: Math.min(100, Math.max(0, Number(l.discountPercent) || 0)),
         })),
       };
-      let savedNum: string | null | undefined;
+      let saved: QuoteApi;
       if (isEdit && quoteId) {
-        const q = await apiFetch<QuoteApi>(`/api/quotes/${quoteId}`, {
+        saved = await apiFetch<QuoteApi>(`/api/quotes/${quoteId}`, {
           method: "PATCH",
           body: JSON.stringify(body),
           token,
         });
-        savedNum = q.quoteNumber ?? undefined;
       } else {
-        const q = await apiFetch<QuoteApi>("/api/quotes", {
+        saved = await apiFetch<QuoteApi>("/api/quotes", {
           method: "POST",
           body: JSON.stringify(body),
           token,
         });
-        savedNum = q.quoteNumber ?? undefined;
+      }
+      const savedNum = saved.quoteNumber ?? undefined;
+      if (downloadPdf && saved.id) {
+        try {
+          const blob = await apiDownload(`/api/quotes/${saved.id}/pdf`, token);
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `cotizacion-${(savedNum ?? saved.id.slice(0, 8)).replace(/[^\w.-]+/g, "_")}.pdf`;
+          a.click();
+          URL.revokeObjectURL(url);
+        } catch {
+          /* ignore */
+        }
       }
       try {
         const inv = await apiFetch<{ invoice: { kitchen?: { kitchenPrintEnabled?: boolean } } }>("/api/settings", {
@@ -384,7 +416,7 @@ export function NewQuotePage({
                           </span>
                         </span>
                         <span className="shrink-0 text-sm font-bold tabular-nums text-pf-text">
-                          {formatMoney(sym, resolveProductUnitPrice(p, 1, 1))}
+                          {formatMoney(sym, resolveProductUnitPrice(p, 1, priceTier))}
                         </span>
                       </button>
                     );
@@ -417,13 +449,17 @@ export function NewQuotePage({
                     <tr className="border-b border-pf-border bg-pf-surface-soft text-left text-xs font-bold uppercase tracking-wide text-pf-text-tertiary">
                       <th className="px-4 py-3">Producto</th>
                       <th className="w-24 px-3 py-3 text-right">Cant.</th>
-                      <th className="w-32 px-3 py-3 text-right">Precio</th>
-                      <th className="w-32 px-4 py-3 text-right">Total</th>
-                      <th className="w-12 px-2 py-3" />
+                      <th className="w-28 px-3 py-3 text-right">Precio</th>
+                      <th className="w-20 px-2 py-3 text-right">%Desc.</th>
+                      <th className="w-28 px-4 py-3 text-right">Total</th>
+                      <th className="w-10 px-2 py-3" />
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-pf-border-soft">
-                    {lines.map((l, i) => (
+                    {lines.map((l, i) => {
+                      const disc = Math.min(100, Math.max(0, Number(l.discountPercent) || 0));
+                      const lineTotal = l.unitPrice * l.qty * (1 - disc / 100);
+                      return (
                       <tr key={l.productId} className="transition-colors hover:bg-pf-surface-soft">
                         <td className="px-4 py-3">
                           <span className="block font-semibold text-pf-text">{l.product.name}</span>
@@ -441,7 +477,7 @@ export function NewQuotePage({
                               const qty = Math.max(0.0001, Number(e.target.value) || 0);
                               updateLine(i, {
                                 qty,
-                                unitPrice: resolveProductUnitPrice(l.product, qty, 1),
+                                unitPrice: resolveProductUnitPrice(l.product, qty, priceTier),
                               });
                             }}
                           />
@@ -450,13 +486,26 @@ export function NewQuotePage({
                           <Input
                             type="number"
                             step="any"
-                            className="!min-h-10 w-28 px-2.5 py-1.5 text-right text-sm tabular-nums"
+                            className="!min-h-10 w-24 px-2 py-1.5 text-right text-sm tabular-nums"
                             value={l.unitPrice}
                             onChange={(e) => updateLine(i, { unitPrice: Number(e.target.value) || 0 })}
                           />
                         </td>
+                        <td className="px-2 py-3 text-right">
+                          <Input
+                            type="number"
+                            step="any"
+                            min={0}
+                            max={100}
+                            className="!min-h-10 w-16 px-2 py-1.5 text-right text-sm tabular-nums"
+                            value={l.discountPercent}
+                            onChange={(e) =>
+                              updateLine(i, { discountPercent: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })
+                            }
+                          />
+                        </td>
                         <td className="px-4 py-3 text-right font-bold tabular-nums text-pf-text">
-                          {formatMoney(sym, l.unitPrice * l.qty)}
+                          {formatMoney(sym, lineTotal)}
                         </td>
                         <td className="px-2 py-3 text-right">
                           <button
@@ -470,7 +519,8 @@ export function NewQuotePage({
                           </button>
                         </td>
                       </tr>
-                    ))}
+                    );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -499,7 +549,14 @@ export function NewQuotePage({
             <Field label="Cliente" compact>
               <Select
                 value={customerId}
-                onChange={(e) => setCustomerId(e.target.value)}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setCustomerId(id);
+                  const cust = customers.find((c) => c.id === id);
+                  if (cust?.defaultPriceTier && cust.defaultPriceTier >= 1 && cust.defaultPriceTier <= 4) {
+                    changePriceTier(cust.defaultPriceTier);
+                  }
+                }}
                 className="!min-h-10 text-sm font-medium"
               >
                 <option value="">Sin cliente</option>
@@ -508,6 +565,19 @@ export function NewQuotePage({
                     {c.name}
                   </option>
                 ))}
+              </Select>
+            </Field>
+
+            <Field label="Lista de precios" compact>
+              <Select
+                value={String(priceTier)}
+                onChange={(e) => changePriceTier(Number(e.target.value) || 1)}
+                className="!min-h-10 text-sm font-medium"
+              >
+                <option value="1">Precio 1 (Estándar)</option>
+                <option value="2">Precio 2</option>
+                <option value="3">Precio 3</option>
+                <option value="4">Precio 4</option>
               </Select>
             </Field>
 
@@ -564,15 +634,29 @@ export function NewQuotePage({
             </p>
           ) : null}
 
-          <Button
-            type="button"
-            className="min-h-[52px] w-full text-base font-bold"
-            onClick={submit}
-            disabled={busy || lines.length === 0 || Boolean(loadErr) || editLoading}
-          >
-            <Save className="h-5 w-5 shrink-0" strokeWidth={2} aria-hidden />
-            {busy ? "Guardando…" : isEdit ? "Guardar cambios" : isPreSale ? "Guardar PreVenta" : "Guardar cotización"}
-          </Button>
+          <div className="space-y-2">
+            <Button
+              type="button"
+              className="min-h-[52px] w-full text-base font-bold"
+              onClick={() => void submit(false)}
+              disabled={busy || lines.length === 0 || Boolean(loadErr) || editLoading}
+            >
+              <Save className="h-5 w-5 shrink-0" strokeWidth={2} aria-hidden />
+              {busy ? "Guardando…" : isEdit ? "Guardar cambios" : isPreSale ? "Guardar PreVenta" : "Guardar cotización"}
+            </Button>
+            {!isPreSale ? (
+              <Button
+                type="button"
+                variant="secondary"
+                className="min-h-11 w-full text-sm font-semibold"
+                onClick={() => void submit(true)}
+                disabled={busy || lines.length === 0 || Boolean(loadErr) || editLoading}
+              >
+                <FileText className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                Guardar y descargar PDF
+              </Button>
+            ) : null}
+          </div>
         </aside>
       </div>
     </div>

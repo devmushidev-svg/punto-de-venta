@@ -808,9 +808,14 @@ export async function runReport(
     });
   };
 
-  // Helper to fetch purchases with common filters
+  // Helper to fetch purchases with common filters (excluye borradores SIN_RECIBIR y eliminadas)
   const fetchPurchases = async (extraWhere: Record<string, unknown> = {}) => {
-    const where: Record<string, unknown> = { organizationId: orgId, ...extraWhere };
+    const where: Record<string, unknown> = {
+      organizationId: orgId,
+      deletedAt: null,
+      status: { not: "SIN_RECIBIR" },
+      ...extraWhere,
+    };
     if (purchaseDate) where.purchaseDate = purchaseDate;
     if (filters.supplierId) where.supplierId = filters.supplierId;
     return prisma.purchase.findMany({
