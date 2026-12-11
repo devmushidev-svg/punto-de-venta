@@ -130,6 +130,10 @@ type SaleDraft = {
   exemptSagNumber?: string;
   sellerName: string;
   documentSaleDate: string;
+  /** Usuario que dejó la venta a medias: en caja compartida, el siguiente no la hereda. */
+  userId?: string;
+  /** true solo si el administrador cambió la fecha a mano («Editar fecha»). */
+  saleDateManual?: boolean;
   lines: Line[];
   selectedLineIndex: number | null;
 };
@@ -426,6 +430,8 @@ export function NewSalePage() {
   const checkoutAmountInputRef = useRef<HTMLInputElement | null>(null);
   /** Fecha/hora del documento (nueva venta editable; en editar venta viene del API). */
   const [documentSaleDate, setDocumentSaleDate] = useState(() => new Date());
+  // Sin «Editar fecha», la venta lleva la hora del cobro, no la de cuando se vació la pantalla.
+  const [saleDateManual, setSaleDateManual] = useState(false);
   const [saleDatePickerOpen, setSaleDatePickerOpen] = useState(false);
   const [saleDateDraft, setSaleDateDraft] = useState("");
   const quickAddInputRef = useRef<HTMLInputElement | null>(null);
@@ -594,7 +600,8 @@ export function NewSalePage() {
         try {
           const raw = sessionStorage.getItem(saleDraftStorageKey);
           const draft = raw ? (JSON.parse(raw) as SaleDraft) : null;
-          if (draft) {
+          // Otro cajero en la misma ventana: no hereda la venta ni el vendedor del turno anterior.
+          if (draft && draft.userId === user?.id) {
             setCustomerId(draft.customerId);
             setCustomerName(draft.customerName);
             setCustomerAddress(draft.customerAddress);
@@ -610,7 +617,10 @@ export function NewSalePage() {
             setExemptConstancyNumber(draft.exemptConstancyNumber ?? "");
             setExemptSagNumber(draft.exemptSagNumber ?? "");
             setSellerName(draft.sellerName);
-            setDocumentSaleDate(new Date(draft.documentSaleDate));
+            if (draft.saleDateManual) {
+              setDocumentSaleDate(new Date(draft.documentSaleDate));
+              setSaleDateManual(true);
+            }
             setLines(draft.lines);
             setSelectedLineIndex(draft.selectedLineIndex);
           }
@@ -620,7 +630,7 @@ export function NewSalePage() {
       }
       saleDraftReadyRef.current = true;
     });
-  }, [token, isEditMode, saleDraftStorageKey]);
+  }, [token, isEditMode, saleDraftStorageKey, user?.id]);
 
   useEffect(() => {
     if (!token || !isEditMode || !editSaleId) return;
@@ -678,6 +688,7 @@ export function NewSalePage() {
   useEffect(() => {
     if (!saleDraftStorageKey || !saleDraftReadyRef.current) return;
     const draft: SaleDraft = {
+      userId: user?.id,
       customerId,
       customerName,
       customerAddress,
@@ -693,6 +704,7 @@ export function NewSalePage() {
       exemptSagNumber,
       sellerName,
       documentSaleDate: documentSaleDate.toISOString(),
+      saleDateManual,
       lines,
       selectedLineIndex,
     };
@@ -703,6 +715,7 @@ export function NewSalePage() {
     }
   }, [
     saleDraftStorageKey,
+    user?.id,
     customerId,
     customerName,
     customerAddress,
@@ -714,6 +727,7 @@ export function NewSalePage() {
     notes,
     sellerName,
     documentSaleDate,
+    saleDateManual,
     lines,
     selectedLineIndex,
   ]);
@@ -908,7 +922,12 @@ export function NewSalePage() {
       changePriceTier(Math.trunc(dt));
     }
     if (c.defaultTerms && posBehavior.allowedSaleTerms.includes(c.defaultTerms)) {
-      setTerms(c.defaultTerms);
+      const customerTerms = c.defaultTerms;
+      // Si el cajero ya eligió crédito, un cliente «de contado» no lo devuelve a efectivo:
+      // la venta se cobraría como pagada sin que nadie lo note.
+      setTerms((current) =>
+        isCreditSaleTerm(current) && !isCreditSaleTerm(customerTerms) ? current : customerTerms,
+      );
     }
     if (c.taxExempt) {
       setTaxExempt(true);
@@ -1727,7 +1746,7 @@ export function NewSalePage() {
           exemptOrderNumber: taxExempt ? exemptOrderNumber.trim() || null : null,
           exemptConstancyNumber: taxExempt ? exemptConstancyNumber.trim() || null : null,
           exemptSagNumber: taxExempt ? exemptSagNumber.trim() || null : null,
-          saleDate: documentSaleDate.toISOString(),
+          saleDate: (isEditMode || saleDateManual ? documentSaleDate : new Date()).toISOString(),
           lines: lines
             .map((l) => ({
               productId: l.productId,
@@ -1847,6 +1866,7 @@ export function NewSalePage() {
           setErr("");
           setLoadedInvoiceNumber(null);
           setDocumentSaleDate(new Date());
+          setSaleDateManual(false);
           saleDraftReadyRef.current = true;
 
           const def = defaultSaleCustomer(customerPickList);
@@ -1890,6 +1910,7 @@ export function NewSalePage() {
       exemptSagNumber,
       sellerName,
       documentSaleDate,
+      saleDateManual,
       isEditMode,
       editSaleId,
       navigate,
@@ -2161,6 +2182,13 @@ export function NewSalePage() {
     insertRowAfterSelection,
     deleteSelectedOrLastRow,
   ]);
+
+  useEffect(() => {
+    // El reloj de la pantalla sigue la hora real mientras nadie fije la fecha a mano.
+    if (saleDateManual || isEditMode) return;
+    const id = window.setInterval(() => setDocumentSaleDate(new Date()), 30_000);
+    return () => window.clearInterval(id);
+  }, [saleDateManual, isEditMode]);
 
   const saleDateDisplayStr = useMemo(
     () =>
@@ -3740,6 +3768,7 @@ export function NewSalePage() {
                   return;
                 }
                 setDocumentSaleDate(d);
+                setSaleDateManual(true);
                 setSaleDatePickerOpen(false);
                 setErr("");
               }}

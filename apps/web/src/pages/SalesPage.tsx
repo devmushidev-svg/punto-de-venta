@@ -699,7 +699,7 @@ export function SalesPage() {
                       {colVis.date ? <td className="p-2 whitespace-nowrap">{formatDateOnly(s.saleDate)}</td> : null}
                       {colVis.invoice ? <td className="p-2 font-mono text-xs">{s.invoiceNumber ?? "—"}</td> : null}
                       {colVis.customer ? (
-                        <td className="p-2 truncate max-w-[180px]">{s.customer?.name ?? "—"}</td>
+                        <td className="p-2 truncate max-w-[180px]">{s.customer?.name ?? "Consumidor final"}</td>
                       ) : null}
                       {colVis.terms ? (
                         <td className="p-2 whitespace-nowrap">

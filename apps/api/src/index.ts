@@ -15,6 +15,7 @@ import {
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { createMiddleware } from "hono/factory";
+import { HTTPException } from "hono/http-exception";
 import { prisma } from "./lib/prisma.js";
 import { checkSchema } from "./lib/schemaCheck.js";
 import { reportError, sentryTunnelTarget, SENTRY_TUNNEL_MAX_BYTES } from "./lib/errorReport.js";
@@ -2252,7 +2253,7 @@ api.post("/sales", async (c) => {
   // Sin permiso propio, un administrador puede autorizarlo escribiendo su clave en la caja.
   let priceApprovedBy: { id: string; name: string } | null = null;
   if (!canOverride && typeof body.adminPassword === "string" && body.adminPassword) {
-    priceApprovedBy = await adminApprover(jwt.orgId, body.adminPassword);
+    priceApprovedBy = await adminApprover(jwt, body.adminPassword);
     if (!priceApprovedBy) return c.json({ error: "La clave de administrador no es correcta.", code: "ADMIN_PASSWORD_INVALID" }, 403);
     canOverride = true;
   }
@@ -2486,15 +2487,29 @@ api.post("/sales", async (c) => {
 });
 
 /** Devuelve el administrador activo dueño de esa clave, o null. Sirve para autorizar sin cerrar sesión. */
-async function adminApprover(orgId: string, password: unknown): Promise<{ id: string; name: string } | null> {
+/**
+ * Administrador cuya clave se escribió, o null. Cada usuario tiene un tope de intentos fallidos
+ * (el mismo del login): sin él, una sesión de cajero podía probar claves de administrador sin fin.
+ */
+async function adminApprover(jwt: { orgId: string; sub: string }, password: unknown): Promise<{ id: string; name: string } | null> {
   if (typeof password !== "string" || !password) return null;
+  const attemptsKey = `adminpw:${jwt.orgId}:${jwt.sub}`;
+  if (await isLoginKeyBlocked(attemptsKey)) {
+    throw new HTTPException(429, {
+      res: Response.json({ error: "Demasiadas claves de administrador incorrectas. Espere unos 15 minutos." }, { status: 429 }),
+    });
+  }
   const admins = await prisma.user.findMany({
-    where: { organizationId: orgId, role: "admin", active: true },
+    where: { organizationId: jwt.orgId, role: "admin", active: true },
     select: { id: true, displayName: true, username: true, passwordHash: true },
   });
   for (const admin of admins) {
-    if (await verifyPassword(password, admin.passwordHash)) return { id: admin.id, name: admin.displayName || admin.username };
+    if (await verifyPassword(password, admin.passwordHash)) {
+      await clearLoginKeyFailures(attemptsKey);
+      return { id: admin.id, name: admin.displayName || admin.username };
+    }
   }
+  await registerLoginKeyFailure(attemptsKey);
   return null;
 }
 
@@ -2517,7 +2532,7 @@ async function saveSellerList(orgId: string, generalJson: string, list: Seller[]
 /** Cambiar la lista: administrador, o cualquier usuario que escriba la clave de un administrador. */
 async function sellerEditor(jwt: JwtPayload, adminPassword: unknown): Promise<{ ok: true; authorizedBy: string | null } | { ok: false }> {
   if (jwt.role === "admin") return { ok: true, authorizedBy: null };
-  const approver = await adminApprover(jwt.orgId, adminPassword);
+  const approver = await adminApprover(jwt, adminPassword);
   return approver ? { ok: true, authorizedBy: approver.name } : { ok: false };
 }
 
@@ -2764,15 +2779,7 @@ api.patch("/sales/:id", requireAdmin, async (c) => {
   const allowedSaleTermsPatch = resolveAllowedSaleTerms(posBehPatch);
   const requireAdminPasswordForSaleChanges = posBehPatch?.requireAdminPasswordForSaleChanges !== false;
   if (requireAdminPasswordForSaleChanges) {
-    const admins = await prisma.user.findMany({ where: { organizationId: jwt.orgId, role: "admin", active: true }, select: { passwordHash: true } });
-    let passwordOk = false;
-    for (const admin of admins) {
-      if (body.adminPassword && (await verifyPassword(body.adminPassword, admin.passwordHash))) {
-        passwordOk = true;
-        break;
-      }
-    }
-    if (!passwordOk) return c.json({ error: "Se requiere la contraseña de un administrador para editar la factura" }, 403);
+    if (!(await adminApprover(jwt, body.adminPassword))) return c.json({ error: "Se requiere la contraseña de un administrador para editar la factura" }, 403);
   }
   const creditRequiresCustomerPatch = posBehPatch?.creditRequiresCustomer !== false;
   const creditRequiresInitialPaymentPatch = posBehPatch?.creditRequiresInitialPayment === true;
@@ -3014,15 +3021,12 @@ api.delete("/sales/:id", requirePermission(PERMISSION_KEYS.SALES_DELETE), async 
   if (reason.length < 4) {
     return c.json({ error: "Indique el motivo de la eliminación (mínimo 4 caracteres)." }, 400);
   }
-  const admins = await prisma.user.findMany({ where: { organizationId: jwt.orgId, role: "admin", active: true }, select: { passwordHash: true } });
-  let adminPasswordOk = false;
-  for (const admin of admins) {
-    if (body.adminPassword && (await verifyPassword(body.adminPassword, admin.passwordHash))) {
-      adminPasswordOk = true;
-      break;
-    }
+  if (!(await adminApprover(jwt, body.adminPassword))) {
+    const error = body.adminPassword
+      ? "Contraseña de administrador incorrecta."
+      : "Se requiere la contraseña de un administrador para eliminar la venta.";
+    return c.json({ error }, 403);
   }
-  if (!adminPasswordOk) return c.json({ error: "Se requiere la contraseña de un administrador para cancelar la factura" }, 403);
 
   try {
     const resultado = await prisma.$transaction(async (tx) => {
@@ -4180,7 +4184,7 @@ api.post("/auth/verify-password", async (c) => {
 api.post("/auth/verify-admin-password", async (c) => {
   const jwt = c.get("jwt");
   const body = await c.req.json<{ password?: string }>();
-  return (await adminApprover(jwt.orgId, body.password)) ? c.json({ ok: true }) : c.json({ ok: false }, 401);
+  return (await adminApprover(jwt, body.password)) ? c.json({ ok: true }) : c.json({ ok: false }, 401);
 });
 
 /** Fecha local YYYY-MM-DD. toISOString() agruparia en UTC y moveria las ventas

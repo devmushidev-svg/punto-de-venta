@@ -83,6 +83,8 @@ export function TouchSalePage() {
   const [notes, setNotes] = useState("");
   const [sellerName, setSellerName] = useState("");
   const [documentSaleDate, setDocumentSaleDate] = useState(() => new Date());
+  // Sin «Editar fecha», la venta lleva la hora del cobro, no la de cuando se vació la pantalla.
+  const [saleDateManual, setSaleDateManual] = useState(false);
   const [saleDatePickerOpen, setSaleDatePickerOpen] = useState(false);
   const [saleDateDraft, setSaleDateDraft] = useState("");
   const [search, setSearch] = useState("");
@@ -347,6 +349,13 @@ export function TouchSalePage() {
     return { subtotal: roundMoney2(sub), tax: roundMoney2(tax), total: roundMoney2(rawTotal) };
   }, [lines, posBehavior.roundTotals]);
 
+  useEffect(() => {
+    // El reloj de la pantalla sigue la hora real mientras nadie fije la fecha a mano.
+    if (saleDateManual) return;
+    const id = window.setInterval(() => setDocumentSaleDate(new Date()), 30_000);
+    return () => window.clearInterval(id);
+  }, [saleDateManual]);
+
   const saleDateDisplayStr = useMemo(
     () =>
       documentSaleDate.toLocaleString("es-HN", {
@@ -512,7 +521,7 @@ export function TouchSalePage() {
         paymentReference: transfer ? checkoutReference.trim() : undefined,
         // Efectivo entregado: la factura imprime EFECTIVO y CAMBIO.
         amountTendered: (terms === "CONTADO" || terms === "EFECTIVO") && checkoutAmount.trim() !== "" ? received : undefined,
-        saleDate: documentSaleDate.toISOString(),
+        saleDate: (saleDateManual ? documentSaleDate : new Date()).toISOString(),
         lines: lines
           .filter((l) => l.qty > 0)
           .map((l) => ({
@@ -547,6 +556,7 @@ export function TouchSalePage() {
       setNotes("");
       setSellerName("");
       setDocumentSaleDate(new Date());
+      setSaleDateManual(false);
       setTerms(allowedSaleTermOptions[0]?.value ?? "CONTADO");
       setErr("");
 
@@ -1316,6 +1326,7 @@ export function TouchSalePage() {
                 return;
               }
               setDocumentSaleDate(d);
+              setSaleDateManual(true);
               setSaleDatePickerOpen(false);
               setErr("");
             }}

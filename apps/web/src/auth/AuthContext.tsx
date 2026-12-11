@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { saveTrustedDevice, trustedDeviceFor } from "../lib/companyAccess";
 import { apiFetch, clearSessionToken, getApiBase, getSessionToken, saveSessionToken, SESSION_KEY } from "../api/client";
 import { saveRecentOperator } from "../lib/recentOperators";
+import { saveScreenLock } from "../lib/screenLock";
 
 export type UserInfo = {
   id: string;
@@ -135,6 +136,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (getApiBase() !== apiBase) throw new Error("La conexión cambió. Intenta iniciar sesión de nuevo.");
       saveSessionToken(res.token, apiBase);
       saveTrustedDevice(res.organization.slug, res.trustedDevice);
+      // Quien entra con su clave no hereda la pantalla bloqueada del turno anterior.
+      saveScreenLock(false);
       setToken(res.token);
       setUser(res.user);
       setOrganization(res.organization);
@@ -153,6 +156,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(() => {
+    saveScreenLock(false);
     clearSessionToken();
     setToken(null);
     setUser(null);

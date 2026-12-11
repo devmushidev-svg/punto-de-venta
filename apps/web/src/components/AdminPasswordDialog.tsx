@@ -1,6 +1,6 @@
 import { ShieldCheck } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
-import { apiFetch } from "../api/client";
+import { ApiError, apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { Button, Field, Input, Modal } from "./ui";
 
@@ -42,8 +42,10 @@ export function AdminPasswordDialog({
     try {
       await apiFetch("/api/auth/verify-admin-password", { method: "POST", body: JSON.stringify({ password }), token });
       onApproved(password);
-    } catch {
-      setErr(navigator.onLine ? "La clave no es de un administrador activo." : "Sin conexión: la autorización necesita internet.");
+    } catch (e) {
+      // 429: demasiadas claves incorrectas desde este usuario; el servidor explica cuánto esperar.
+      if (e instanceof ApiError && e.status === 429) setErr(e.message);
+      else setErr(navigator.onLine ? "La clave no es de un administrador activo." : "Sin conexión: la autorización necesita internet.");
     } finally {
       setBusy(false);
     }
