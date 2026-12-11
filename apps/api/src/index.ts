@@ -1,4 +1,12 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
+import {
+  findNonScalarId,
+  isAllowedLogoUrl,
+  maxBodyBytesFor,
+  MAX_BACKUP_IMPORT_BYTES,
+  MAX_EXCEL_IMPORT_BYTES,
+  MAX_TRANSFER_IMPORT_BYTES,
+} from "./lib/requestGuards.js";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
@@ -126,10 +134,7 @@ assertProductionConfig();
 
 const PRODUCT_TYPES = ["PRODUCTO", "SERVICIO", "INSUMO", "KIT"] as const;
 
-/** Importaciones están controladas en el borde para no entregar cuerpos arbitrarios a parsers. */
-const MAX_EXCEL_IMPORT_BYTES = 10 * 1024 * 1024;
-const MAX_BACKUP_IMPORT_BYTES = 20 * 1024 * 1024;
-const MAX_TRANSFER_IMPORT_BYTES = 2 * 1024 * 1024;
+
 
 function contentLengthExceeds(c: { req: { header(name: string): string | undefined } }, maxBytes: number): boolean {
   const raw = c.req.header("content-length");
@@ -262,19 +267,6 @@ app.use("*", async (c, next) => {
   c.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
 });
 
-/**
- * Tamaño máximo del cuerpo. Antes no había límite: un cliente con 30 MB en «notas» quedaba
- * guardado tal cual. Importaciones, respaldos y sincronización tienen su propio tope
- * (que además revisan dentro de la ruta); el resto de la API no necesita más de 1 MB.
- */
-export function maxBodyBytesFor(path: string): number {
-  if (path.startsWith("/api/backup/import")) return MAX_BACKUP_IMPORT_BYTES + 1024 * 1024;
-  if (path.startsWith("/api/import/")) return MAX_EXCEL_IMPORT_BYTES + 1024 * 1024;
-  if (path.startsWith("/api/sync/")) return 8 * 1024 * 1024;
-  if (path.includes("/import")) return MAX_TRANSFER_IMPORT_BYTES + 256 * 1024;
-  return 1024 * 1024;
-}
-
 app.use("*", async (c, next) => {
   if (!["POST", "PATCH", "PUT", "DELETE"].includes(c.req.method)) return next();
   return bodyLimit({
@@ -282,38 +274,6 @@ app.use("*", async (c, next) => {
     onError: (ctx) => ctx.json({ error: "La solicitud es demasiado grande.", code: "PAYLOAD_TOO_LARGE" }, 413),
   })(c, next);
 });
-
-export function isAllowedLogoUrl(value: string): boolean {
-  return (
-    /^data:image\/(?:png|jpe?g);base64,[A-Za-z0-9+/]+={0,2}$/i.test(value) ||
-    /^\/uploads\/logos\/[a-zA-Z0-9_-][a-zA-Z0-9._-]*$/.test(value) ||
-    /^https?:\/\/[^\s"'<>\\]+$/i.test(value)
-  );
-}
-
-/**
- * Un id que llega como objeto ({"in": [...]}, {"not": ""}) se convierte en un filtro de Prisma
- * dentro de `where: { id: line.productId }`. Las consultas siguen limitadas a la empresa, pero
- * no hay razón para aceptarlo: los ids son texto. Devuelve la ruta del primer id inválido.
- */
-export function findNonScalarId(value: unknown, path = "", depth = 0): string | null {
-  if (depth > 8 || value === null || typeof value !== "object") return null;
-  if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i++) {
-      const found = findNonScalarId(value[i], `${path}[${i}]`, depth + 1);
-      if (found) return found;
-    }
-    return null;
-  }
-  for (const [key, child] of Object.entries(value)) {
-    const childPath = path ? `${path}.${key}` : key;
-    if ((key === "id" || /Id$/.test(key)) && child !== null && typeof child === "object") return childPath;
-    if ((key === "ids" || /Ids$/.test(key)) && Array.isArray(child) && child.some((v) => v !== null && typeof v === "object")) return childPath;
-    const found = findNonScalarId(child, childPath, depth + 1);
-    if (found) return found;
-  }
-  return null;
-}
 
 /**
  * Cuerpo JSON malformado o que no es un objeto → 400. Antes `c.req.json()`
@@ -8063,7 +8023,9 @@ api.post("/import/excel", requireAdmin, async (c) => {
 
 app.route("/api", api);
 
-if (process.env.VERCEL !== "1") {
+// En las pruebas (Vitest) varios archivos importan este módulo a la vez: abrir el puerto en cada uno
+// chocaba con EADDRINUSE y hacía fallar CI aunque todas las pruebas pasaran. Usan app.request.
+if (process.env.VERCEL !== "1" && !process.env.VITEST) {
   const port = Number(process.env.PORT) || 3001;
   console.log(`API http://localhost:${port}`);
   serve({ fetch: app.fetch, port, hostname: process.env.HOST });

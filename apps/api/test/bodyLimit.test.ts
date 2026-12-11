@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { maxBodyBytesFor } from "../src/index.js";
+import { maxBodyBytesFor } from "../src/lib/requestGuards.js";
 
 const MB = 1024 * 1024;
 

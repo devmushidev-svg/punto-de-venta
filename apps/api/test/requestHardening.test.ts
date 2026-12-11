@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findNonScalarId, isAllowedLogoUrl } from "../src/index.js";
+import { findNonScalarId, isAllowedLogoUrl } from "../src/lib/requestGuards.js";
 
 describe("findNonScalarId", () => {
   it("acepta ids de texto, números, null y listas de texto", () => {
