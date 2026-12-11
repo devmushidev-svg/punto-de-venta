@@ -283,3 +283,19 @@ Una devolución se guarda como una venta en negativo que apunta a la original: l
 | VL2 | Correo inválido (proveedores, empresa, empleados) | ✅ 400 con ejemplo |
 | VL3 | RTN repetido, aunque se escriba con o sin guiones | ✅ 409 «Ya existe un cliente con ese RTN: «…»»; un RTN genérico (000…) no cuenta |
 | CSP | Web servida con la política de seguridad (CSP) de Vercel | ✅ sin bloqueos: fuentes, logo, impresión en iframe, PDF en blob, API |
+
+## Primer inicio: crear la empresa y entrar sin enlace
+
+| # | Caso | Resultado |
+|---|------|-----------|
+| PI1 | Landing: negocio, correo y contraseña → «Crear mi prueba gratuita» | ✅ abre MultiPOS con la sesión iniciada (sin pantalla de entrada); la llave sale de la dirección al entrar |
+| PI2 | El asistente de inicio se abre solo para la empresa nueva | ✅ negocio, lector, agotados, cobro, **usuarios** y **descargar**; al terminar no vuelve a salir |
+| PI3 | Paso Usuarios: nombre del administrador y un cajero | ✅ se guardan; la barra de arriba muestra el nombre nuevo |
+| PI4 | Paso Descargar | ✅ baja el instalador desde `/descargar/windows` sin abrir GitHub; en el programa de Windows dice que ya lo tiene |
+| PI5 | PC nueva (sin datos guardados): entrar con correo + contraseña | ✅ entra a su empresa sin pedir enlace |
+| PI6 | Cajero entra con su usuario y contraseña, sin enlace | ✅ 200, rol cajero |
+| PI7 | Correo con clave mala | ✅ 401 genérico |
+| PI8 | La llave de entrada directa usada dos veces | ✅ la 2.ª da 401 «ya se usó o venció» |
+| PI9 | Una sesión normal usada como llave | ✅ 401 |
+| PI10 | «admin» con la misma clave en dos empresas | ✅ 409: pide el enlace de la empresa (no dice cuáles) |
+| PI11 | «Crear mi empresa» desde la pantalla de entrada del sistema | ⚠️ no completado en navegador: el límite de 3 altas por conexión lo frenó (mensaje correcto); usa el mismo camino que la landing (PI1) |
