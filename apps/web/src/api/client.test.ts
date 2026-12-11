@@ -40,4 +40,13 @@ describe("sesión del servidor de la tienda", () => {
     await apiFetch("/auth/login", { token: null });
     expect(new Headers(send.mock.calls[0][1].headers).has("Authorization")).toBe(false);
   });
+
+  it("un archivo que Vercel rechaza por tamaño muestra un mensaje en español", async () => {
+    saveSessionToken("token-tienda", getApiBase());
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("Request Entity Too Large\n\nFUNCTION_PAYLOAD_TOO_LARGE", { status: 413 })));
+    await expect(apiFetch("/api/backup/import", { method: "POST", token: "token-tienda", body: "{}" })).rejects.toMatchObject({
+      status: 413,
+      message: expect.stringContaining("demasiado grande"),
+    });
+  });
 });

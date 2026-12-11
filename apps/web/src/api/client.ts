@@ -100,7 +100,9 @@ export async function apiFetch<T>(
       if (j?.error) err = j.error;
       if (j?.code) code = j.code;
     } catch {
-      /* ignore */
+      // Vercel corta antes de llegar a la API los envíos de más de 4.5 MB y responde en inglés
+      // (o sin texto en HTTP/2): un respaldo o un Excel grande mostraba un error vacío.
+      if (res.status === 413) err = "El archivo es demasiado grande para el servidor (máximo 4.5 MB). Divídalo en partes más pequeñas.";
     }
     if (((res.status === 401 && code === "PERM_STALE") || (res.status === 402 && code === "SUBSCRIPTION_EXPIRED")) && t && t === getSessionToken()) {
       if (code === "SUBSCRIPTION_EXPIRED") sessionStorage.setItem("pf_login_notice", err);
@@ -129,7 +131,9 @@ export async function apiDownload(path: string, token?: string | null): Promise<
       if (j?.error) err = j.error;
       if (j?.code) code = j.code;
     } catch {
-      /* ignore */
+      // Vercel corta antes de llegar a la API los envíos de más de 4.5 MB y responde en inglés
+      // (o sin texto en HTTP/2): un respaldo o un Excel grande mostraba un error vacío.
+      if (res.status === 413) err = "El archivo es demasiado grande para el servidor (máximo 4.5 MB). Divídalo en partes más pequeñas.";
     }
     if (((res.status === 401 && code === "PERM_STALE") || (res.status === 402 && code === "SUBSCRIPTION_EXPIRED")) && t && t === getSessionToken()) {
       if (code === "SUBSCRIPTION_EXPIRED") sessionStorage.setItem("pf_login_notice", err);
