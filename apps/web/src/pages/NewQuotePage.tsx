@@ -13,6 +13,7 @@ import { resolveProductUnitPrice } from "../lib/volumePrice";
 import type { Customer, Product } from "../types";
 import { getDesktop } from "../lib/desktop";
 import { defaultSaleCustomer } from "../lib/defaultCustomer";
+import { openPrintWindow } from "../lib/printWindow";
 
 type Line = {
   productId: string;
@@ -67,12 +68,7 @@ function printKitchenOrder(opts: { docLabel: string; serviceLabel: string; lines
   openKitchenWindow();
 
   function openKitchenWindow() {
-    const html = `${body}<script>window.onload=function(){window.print()}</script></body></html>`;
-    const w = window.open("", "_blank");
-    if (w) {
-      w.document.write(html);
-      w.document.close();
-    }
+    openPrintWindow(`${body}</body></html>`);
   }
 }
 

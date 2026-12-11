@@ -261,3 +261,25 @@ cuando el caso es de pantalla, también en el navegador.
 | R8 | Respaldo alterado: línea con producto de otra empresa, abono de una venta ajena | ✅ rechazado (400) sin tocar nada |
 | R9 | Archivo comprimido que se infla a más de 40 MB | ✅ rechazado (413) sin descomprimirlo entero |
 | R10 | «Fusionar catálogos» con clientes sin código | 🔧 todos tenían código «0» y se sobrescribían entre sí |
+
+## Devoluciones parciales, caja abierta hasta el cierre y validaciones
+
+Una devolución se guarda como una venta en negativo que apunta a la original: los reportes, las ganancias y el cierre de caja la restan solos. Es un comprobante interno: no gasta número de factura ni lleva CAI. Una nota de crédito fiscal del SAR necesitaría su propio rango autorizado.
+
+| # | Caso | Estado |
+|---|------|--------|
+| DV1 | Devolver 1 de 3 productos de una venta de contado | ✅ el efectivo esperado baja, el inventario sube, el kardex dice «Devolución de cliente» |
+| DV2 | Devolver más de lo que queda (contando devoluciones anteriores) | ✅ 400 «Solo quedan 2 de…»; en pantalla se avisa y no deja guardar |
+| DV3 | Sin motivo, clave de administrador incorrecta, línea de otra venta | ✅ 400 / 403 / 400 |
+| DV4 | Venta con tarjeta | ✅ no sale efectivo de la caja; se indica devolver a la tarjeta |
+| DV5 | Venta a crédito sin pagar | ✅ baja lo que debe el cliente con un abono «Productos devueltos»; la caja no cambia |
+| DV6 | Venta a crédito ya pagada | ✅ se entrega efectivo; queda un movimiento «Devolución a cliente» en la caja |
+| DV7 | Eliminar o editar una venta con devoluciones, o la devolución misma; editar o borrar el abono de devolución | ✅ rechazado con mensaje claro (editar el abono daba error 500) |
+| DV8 | Reportes y resumen | ✅ los montos se restan; «Facturas» y ventas del turno no cuentan las devoluciones; en reportes aparece «Devolución de JA01-…» |
+| DV9 | Ticket y PDF carta de una devolución | ✅ dicen «DEVOLUCIÓN… comprobante interno, no es factura», sin CAI ni rango |
+| CJ1 | Caja abierta antes de medianoche | ✅ sigue abierta al cambiar el día hasta que el cajero la cierre (antes se cerraba sola) |
+| CJ2 | Caja abierta más de 14 horas | ✅ aviso para cerrarla y cuadrar el efectivo; muestra «Desde ayer HH:MM» |
+| VL1 | Límite de crédito negativo o no numérico (clientes, proveedores) | ✅ 400 |
+| VL2 | Correo inválido (proveedores, empresa, empleados) | ✅ 400 con ejemplo |
+| VL3 | RTN repetido, aunque se escriba con o sin guiones | ✅ 409 «Ya existe un cliente con ese RTN: «…»»; un RTN genérico (000…) no cuenta |
+| CSP | Web servida con la política de seguridad (CSP) de Vercel | ✅ sin bloqueos: fuentes, logo, impresión en iframe, PDF en blob, API |

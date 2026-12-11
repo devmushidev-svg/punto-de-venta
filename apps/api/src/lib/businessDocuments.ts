@@ -601,6 +601,8 @@ function paymentMethodLabel(method: string): string {
       return "Depósito";
     case "CHEQUE":
       return "Cheque";
+    case "DEVOLUCION":
+      return "Productos devueltos";
     default:
       return "Efectivo";
   }

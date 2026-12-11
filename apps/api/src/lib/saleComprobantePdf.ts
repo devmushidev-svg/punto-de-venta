@@ -8,6 +8,8 @@ export type SaleComprobanteModel = Sale & {
   customer: Customer | null;
   user: Pick<User, "displayName"> | null;
   lines: (SaleLine & { product: Product })[];
+  /** En una devolución: número de la factura original. */
+  returnOfInvoiceNumber?: string | null;
 };
 
 export type ComprobantePaperFormat = "letter" | "half_letter" | "preprinted";
@@ -162,19 +164,25 @@ export async function buildSaleComprobantePdf(
   const paperFormat = paperFormatOverride ?? comp.paperFormat ?? "letter";
   const isHalf = paperFormat === "half_letter";
   const isPreprinted = paperFormat === "preprinted";
-  const cai = sar.cai?.trim() || "";
-  const rangeStart = sar.rangeStartLabel?.trim() || "";
-  const rangeEnd = sar.rangeEndLabel?.trim() || "";
-  const rangeValidUntilLabel = fmtCalendarDate(sar.rangeValidUntil);
-  const sarFoot = sar.footerSar?.trim() || "";
+  // Una devolución es un documento interno: sin CAI ni rango autorizado.
+  const isReturn = sale.status === "DEVOLUCION";
+  const cai = isReturn ? "" : sar.cai?.trim() || "";
+  const rangeStart = isReturn ? "" : sar.rangeStartLabel?.trim() || "";
+  const rangeEnd = isReturn ? "" : sar.rangeEndLabel?.trim() || "";
+  const rangeValidUntilLabel = isReturn ? "" : fmtCalendarDate(sar.rangeValidUntil);
+  const sarFoot = isReturn ? "" : sar.footerSar?.trim() || "";
   const hasSarBlock = Boolean(cai || (rangeStart && rangeEnd) || rangeValidUntilLabel || sarFoot);
 
-  const title = comp.title?.trim() || (cai ? "Factura" : "Comprobante de venta");
+  const title = isReturn
+    ? "Devolución (no es factura)"
+    : comp.title?.trim() || (cai ? "Factura" : "Comprobante de venta");
   const showSku = comp.showSku !== false;
   const showTax = ticket.showTaxBreakdown !== false;
   const sym = org.currencySymbol || "L";
   const balance = sale.total - sale.paid;
-  const docNo = sale.invoiceNumber ?? sale.id.slice(0, 8);
+  const docNo = isReturn
+    ? `De la factura ${sale.returnOfInvoiceNumber ?? "—"}`
+    : (sale.invoiceNumber ?? sale.id.slice(0, 8));
   const addrLine = [org.address, org.city, org.department, org.zip].filter(Boolean).join(", ");
   const taxGroups = computeSarTaxGroups(sale.lines);
 
@@ -213,7 +221,7 @@ export async function buildSaleComprobantePdf(
       doc.fontSize(isHalf ? 7.5 : 8).font("Helvetica-Bold").text(title.toUpperCase(), rightX, ry, { width: rightW, align: "right" });
       ry = doc.y + (isHalf ? 2 : 4);
     }
-    doc.font("Helvetica-Bold").fontSize(isHalf ? 9.5 : 11).text(`No. ${docNo}`, rightX, ry, { width: rightW, align: "right" });
+    doc.font("Helvetica-Bold").fontSize(isHalf ? 9.5 : 11).text(isReturn ? docNo : `No. ${docNo}`, rightX, ry, { width: rightW, align: "right" });
     ry = doc.y + 2;
     doc.font("Helvetica").fontSize(isHalf ? 8 : 9).text(fmtDate(sale.saleDate), rightX, ry, { width: rightW, align: "right" });
     ry = doc.y + 2;

@@ -20,6 +20,7 @@ import { useAuth } from "../auth/AuthContext";
 import { CashOpeningForm } from "../components/CashOpeningForm";
 import { Button, Card, Field, Input, Modal, Select } from "../components/ui";
 import { formatDate, formatMoney, formatTimeOnly } from "../lib/format";
+import { cashSessionSince } from "../lib/cashSessionAge";
 import { hasPermission, PERMISSION_KEYS } from "../lib/permissions";
 import { saleTermsLabel } from "../lib/saleTerms";
 
@@ -104,8 +105,11 @@ const CATEGORIES = [
   { value: "AJUSTE_TARJETA", label: "Ajuste tarjeta" },
 ];
 
+/** Categorías que crea el sistema (no se eligen a mano en "Nuevo movimiento"). */
+const SYSTEM_CATEGORIES = [{ value: "DEVOLUCION", label: "Devolución a cliente" }];
+
 const categoryLabel = (value: string) =>
-  CATEGORIES.find((c) => c.value === value)?.label ?? value;
+  [...CATEGORIES, ...SYSTEM_CATEGORIES].find((c) => c.value === value)?.label ?? value;
 
 function localDate(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -413,8 +417,13 @@ function CurrentCash({
                 {formatMoney(sym, diary.efectivoCajaSugerido)}
               </p>
               <p className="mt-1 text-xs text-pf-text-secondary">
-                Fondo inicial {formatMoney(sym, session.openingCash)} · Desde {formatTimeOnly(session.openedAt)}
+                Fondo inicial {formatMoney(sym, session.openingCash)} · {cashSessionSince(session.openedAt).label}
               </p>
+              {cashSessionSince(session.openedAt).warning ? (
+                <p className="mt-2 rounded-lg bg-pf-warning-soft px-2.5 py-1.5 text-xs font-medium text-pf-warning" role="status">
+                  {cashSessionSince(session.openedAt).warning}
+                </p>
+              ) : null}
             </Card>
 
             <Card className="rounded-2xl p-5">

@@ -159,6 +159,12 @@ export type Sale = {
   dueDate?: string | null;
    notes?: string | null;
   sellerName?: string | null;
+  /** "DEVOLUCION" en una devolución de productos (venta en negativo). */
+  status?: string;
+  /** En una devolución, la venta original. */
+  returnOfSaleId?: string | null;
+  /** En una devolución, el número de la factura original (lo manda el detalle de la venta). */
+  returnOf?: { id: string; invoiceNumber: string | null } | null;
   customer: Customer | null;
   user?: SaleUser | null;
   lines: SaleLine[];
