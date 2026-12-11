@@ -283,6 +283,38 @@ app.use("*", async (c, next) => {
   })(c, next);
 });
 
+export function isAllowedLogoUrl(value: string): boolean {
+  return (
+    /^data:image\/(?:png|jpe?g);base64,[A-Za-z0-9+/]+={0,2}$/i.test(value) ||
+    /^\/uploads\/logos\/[a-zA-Z0-9_-][a-zA-Z0-9._-]*$/.test(value) ||
+    /^https?:\/\/[^\s"'<>\\]+$/i.test(value)
+  );
+}
+
+/**
+ * Un id que llega como objeto ({"in": [...]}, {"not": ""}) se convierte en un filtro de Prisma
+ * dentro de `where: { id: line.productId }`. Las consultas siguen limitadas a la empresa, pero
+ * no hay razón para aceptarlo: los ids son texto. Devuelve la ruta del primer id inválido.
+ */
+export function findNonScalarId(value: unknown, path = "", depth = 0): string | null {
+  if (depth > 8 || value === null || typeof value !== "object") return null;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      const found = findNonScalarId(value[i], `${path}[${i}]`, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+  for (const [key, child] of Object.entries(value)) {
+    const childPath = path ? `${path}.${key}` : key;
+    if ((key === "id" || /Id$/.test(key)) && child !== null && typeof child === "object") return childPath;
+    if ((key === "ids" || /Ids$/.test(key)) && Array.isArray(child) && child.some((v) => v !== null && typeof v === "object")) return childPath;
+    const found = findNonScalarId(child, childPath, depth + 1);
+    if (found) return found;
+  }
+  return null;
+}
+
 /**
  * Cuerpo JSON malformado o que no es un objeto → 400. Antes `c.req.json()`
  * lanzaba dentro de cada ruta y el cliente recibia un 500 generico.
@@ -303,6 +335,8 @@ app.use("*", async (c, next) => {
       if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
         return c.json({ error: "El cuerpo de la solicitud debe ser un objeto JSON" }, 400);
       }
+      const badId = findNonScalarId(parsed);
+      if (badId) return c.json({ error: `${badId} debe ser un identificador (texto)` }, 400);
     }
   }
   await next();
@@ -885,7 +919,13 @@ api.get("/audit", requireAdmin, async (c) => {
   const page = Math.max(1, Number(q.page) || 1);
   const pageSize = Math.min(200, Math.max(10, Number(q.pageSize) || 50));
   const where: Prisma.AuditLogWhereInput = { organizationId: jwt.orgId };
-  if (q.from || q.to) where.createdAt = { ...(q.from ? { gte: hnDayStart(q.from) } : {}), ...(q.to ? { lte: hnDayEnd(q.to) } : {}) };
+  // Una fecha mal escrita daba error 500 (Prisma no acepta "Invalid Date").
+  const auditFrom = q.from ? hnDayStart(q.from) : null;
+  const auditTo = q.to ? hnDayEnd(q.to) : null;
+  if ((auditFrom && Number.isNaN(auditFrom.getTime())) || (auditTo && Number.isNaN(auditTo.getTime()))) {
+    return c.json({ error: "Fecha inválida; use el formato AAAA-MM-DD" }, 400);
+  }
+  if (auditFrom || auditTo) where.createdAt = { ...(auditFrom ? { gte: auditFrom } : {}), ...(auditTo ? { lte: auditTo } : {}) };
   if (q.userId) where.userId = q.userId;
   if (q.entityType) where.entityType = q.entityType;
   if (q.q?.trim()) where.summary = { contains: q.q.trim(), mode: "insensitive" };
@@ -1161,6 +1201,11 @@ api.patch("/organizations/current", requireAdmin, async (c) => {
   }
   if (data.name !== undefined && !data.name) return c.json({ error: "El nombre de la empresa es obligatorio" }, 400);
   if (data.currencySymbol !== undefined && !data.currencySymbol) return c.json({ error: "El símbolo de moneda es obligatorio" }, 400);
+  // El logo sale en la pantalla pública de entrada y en los documentos: imagen subida aquí o
+  // dirección web de una imagen; nunca "javascript:", "data:text/html" ni comillas que rompan el HTML.
+  if (data.logoUrl && !isAllowedLogoUrl(data.logoUrl)) {
+    return c.json({ error: "Logo inválido: suba una imagen PNG o JPEG, o pegue una dirección que empiece con https://" }, 400);
+  }
   const org = await prisma.organization.update({ where: { id: jwt.orgId }, data });
   return c.json(org);
 });
@@ -4297,10 +4342,19 @@ api.post("/auth/verify-password", async (c) => {
   const body = await c.req.json<{ password: string }>();
   const pw = typeof body.password === "string" ? body.password : "";
   if (!pw) return c.json({ ok: false }, 400);
+  // Sin límite, quien tenga el equipo con la pantalla bloqueada podía probar claves sin parar.
+  const attemptsKey = `verify-password:${jwt.orgId}:${jwt.sub}`;
+  if (await isLoginKeyBlocked(attemptsKey)) {
+    return c.json({ ok: false, error: "Demasiadas contraseñas incorrectas. Espere unos 15 minutos." }, 429);
+  }
   const user = await prisma.user.findFirst({
     where: { id: jwt.sub, organizationId: jwt.orgId },
   });
-  if (!user || !(await verifyPassword(pw, user.passwordHash))) return c.json({ ok: false }, 401);
+  if (!user || !(await verifyPassword(pw, user.passwordHash))) {
+    await registerLoginKeyFailure(attemptsKey);
+    return c.json({ ok: false }, 401);
+  }
+  await clearLoginKeyFailures(attemptsKey);
   return c.json({ ok: true });
 });
 

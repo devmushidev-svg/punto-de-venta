@@ -17,15 +17,15 @@ cuando el caso es de pantalla, también en el navegador.
 | A5 | Prueba vencida no entra y no cuenta como intento fallido | ✅ ⚠️ el mensaje no dice a quién escribir |
 | A6 | Empresa que no existe en `/auth/empresas/:slug` | ✅ 404; la búsqueda pública solo da nombre, slug y logo |
 | A7 | «Olvidé mi clave»: no revela si el usuario existe | ✅ misma respuesta exista o no |
-| A8 | Restablecer clave con enlace falso o vencido | ✅ 400 |
-| A9 | Token alterado, vencido o sin token → 401 | ✅ 401 |
+| A8 | Restablecer clave con enlace falso o vencido | ✅ 400; un token de sesión tampoco sirve |
+| A9 | Token alterado, vencido o sin token → 401 | ✅ 401: `alg none`, firma con otra clave, otro usuario, otra empresa, cajero que se pone «admin» |
 | A10 | Un usuario de la empresa A no ve ni cambia nada de la empresa B (ventas, productos, clientes, compras por id) | ✅ 404/400 en ventas, productos, clientes, CxC y PDF |
 | A11 | Crear empresa de prueba desde la página principal | ✅ |
 | A12 | Cerrar sesión | ✅ |
 | A13 | Bloqueo de pantalla (recarga, teclas, otra pestaña) | 🔧 |
 | A14 | Entrar a otra empresa con una sesión abierta | 🔧 |
 | A15 | Cajero sin permiso recibe 403 en cada ruta de administrador de la API | ✅ 403 en 23 rutas |
-| A16 | Cambiar permisos o clave cierra la sesión abierta del usuario | ✅ |
+| A16 | Cambiar permisos o clave cierra la sesión abierta del usuario | ✅ también al desactivar el usuario |
 | A17 | Dos sesiones del mismo usuario en dos equipos a la vez | ✅ ambos venden en la misma caja |
 
 ## B. Caja
@@ -209,10 +209,17 @@ cuando el caso es de pantalla, también en el navegador.
 
 | # | Caso | Estado |
 |---|------|--------|
-| M1 | Nombre de producto o cliente con `<script>` no se ejecuta en pantalla, ticket ni reportes | ✅ |
-| M2 | Búsquedas con comillas o SQL no rompen nada | ✅ |
+| M1 | Nombre de producto o cliente con `<script>` no se ejecuta en pantalla, ticket ni reportes | ✅ 7 pantallas y 3 documentos del servidor 🔧 el logo aceptaba `javascript:` y HTML |
+| M2 | Búsquedas con comillas o SQL no rompen nada | ✅ 988 peticiones en las 76 rutas GET, sin datos filtrados ni `pg_sleep` 🔧 la bitácora daba 500 con fechas malas |
 | M3 | `/uploads/logos/../` no sale de la carpeta | ✅ |
 | M4 | Cuerpo de petición enorme | 🔧 aceptaba 30 MB; ahora 1 MB (más en importaciones, respaldo y sincronización) |
+| M5 | Operadores de Prisma (`{"not": ""}`) en el login y en ids del cuerpo | ✅ login 🔧 una cotización aceptaba `productId: {"in": [...]}`; ahora se rechaza en toda la API |
+| M6 | Asignación masiva: mandar `organizationId`, `role`, saldo o id propio | ✅ se ignoran; la existencia del catálogo sí se edita a propósito y queda como ajuste |
+| M7 | Probar claves sin parar (clave de admin y desbloqueo de pantalla) | ✅ admin 🔧 el desbloqueo no tenía límite; ahora 429 después de varios intentos |
+| M8 | Cabeceras de seguridad (nosniff, no se deja enmarcar) | ✅ ⚠️ sin Content-Security-Policy |
+| M9 | Un nombre que empieza con «=» no se vuelve fórmula al exportar a Excel | ✅ |
+| M10 | CORS: otro sitio no puede usar la API con la sesión | ✅ |
+| M11 | Empresa B con los ids de la empresa A en las 65 rutas con id (ver, editar, borrar, abonos, pagos) | ✅ todas 404/403/400 y los datos de A quedaron iguales |
 
 ## N. Pantallas
 

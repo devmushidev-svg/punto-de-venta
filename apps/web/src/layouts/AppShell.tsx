@@ -981,7 +981,8 @@ export function AppShell({ children }: { children?: ReactNode }) {
       }
     } catch (e) {
       // El servidor responde 401 (o 400 si va vacía) a una clave que no es la del usuario.
-      setLockErr(e instanceof ApiError && (e.status === 401 || e.status === 400) ? "Contraseña incorrecta." : "No se pudo verificar.");
+      if (e instanceof ApiError && e.status === 429) setLockErr(e.message);
+      else setLockErr(e instanceof ApiError && (e.status === 401 || e.status === 400) ? "Contraseña incorrecta." : "No se pudo verificar.");
     } finally {
       setLockBusy(false);
     }
