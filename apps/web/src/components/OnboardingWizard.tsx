@@ -359,7 +359,7 @@ export function OnboardingWizard() {
         role="dialog"
         aria-modal="true"
         aria-labelledby="pf-ob-title"
-        className="pf-ob-panel relative flex h-[100dvh] w-full max-w-4xl flex-col overflow-hidden bg-pf-surface-elevated shadow-2xl sm:h-auto sm:max-h-[min(44rem,calc(100dvh-2rem))] sm:rounded-2xl md:grid md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]"
+        className="pf-ob-panel relative flex h-[100dvh] w-full max-w-4xl flex-col overflow-hidden bg-pf-surface-elevated shadow-2xl sm:h-auto sm:max-h-[min(44rem,calc(100dvh-2rem))] sm:rounded-2xl md:grid md:min-h-[min(30rem,calc(100dvh-2rem))] md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]"
       >
         <div className="relative h-60 shrink-0 overflow-hidden bg-pf-primary-soft sm:h-64 md:h-auto">
           <div key={step} className="pf-ob-art absolute inset-0 flex items-center justify-center p-5">
@@ -507,7 +507,7 @@ function StepBody({
         <>
           {heading("Configuremos tu caja")}
           {lead("Primero eliges tu usuario y contraseña para entrar. Luego unas preguntas para que la caja funcione como trabaja tu negocio, creas a tus cajeros y descargas el programa. Toma unos 3 minutos.")}
-          <p className="mt-4 text-sm leading-6 text-pf-text-tertiary">A la izquierda verás en cada pregunta cómo se comporta la caja con lo que elijas.</p>
+          <p className="mt-4 text-sm leading-6 text-pf-text-tertiary">En cada pregunta verás en la imagen cómo se comporta la caja con lo que elijas.</p>
           <p className="mt-4 text-xs text-pf-muted">Todo se puede cambiar después en Configuración.</p>
         </>
       );
@@ -956,16 +956,16 @@ function TicketPreview({ draft, businessName, symbol }: { draft: Draft; business
 function WelcomeArt() {
   const items = ["Tu usuario y contraseña", "Datos del ticket", "Lector de código de barras", "Producto agotado", "Formas de pago", "Usuarios", "Programa para Windows"];
   return (
-    <div className="w-full max-w-[16rem]" aria-hidden>
-      <p className="mb-3 text-[11px] font-semibold uppercase tracking-wide text-pf-primary-hover">Vas a configurar</p>
-      <ol className="space-y-2">
+    <div className="w-full max-w-[22rem] md:max-w-[16rem]" aria-hidden>
+      <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-wide text-pf-primary-hover">Vas a configurar</p>
+      <ol className="grid grid-cols-2 gap-1.5 md:grid-cols-1">
         {items.map((text, i) => (
           <li
             key={text}
-            className="pf-ob-rise flex items-center gap-3 rounded-xl border border-pf-border bg-pf-surface-elevated px-3 py-2.5 text-sm font-semibold text-pf-text shadow-sm"
+            className="pf-ob-rise flex min-w-0 items-center gap-2 rounded-lg border border-pf-border bg-pf-surface-elevated px-2.5 py-1.5 text-xs font-semibold leading-tight text-pf-text shadow-sm md:gap-2.5 md:px-3 md:text-[13px]"
             style={{ animationDelay: `${120 + i * 110}ms` }}
           >
-            <span className="grid size-6 shrink-0 place-items-center rounded-full bg-pf-primary text-xs font-bold text-[color:var(--pf-primary-foreground)]">{i + 1}</span>
+            <span className="grid size-5 shrink-0 place-items-center rounded-full bg-pf-primary text-[11px] font-bold text-[color:var(--pf-primary-foreground)]">{i + 1}</span>
             {text}
           </li>
         ))}
@@ -1257,7 +1257,7 @@ export function OnboardingReminder({ className = "" }: { className?: string }) {
     >
       <div>
         <p className="text-sm font-semibold text-pf-text">Tu caja todavía no está configurada</p>
-        <p className="mt-0.5 text-sm text-pf-text-tertiary">Responde 4 preguntas (unos 2 minutos) para que funcione como tu negocio.</p>
+        <p className="mt-0.5 text-sm text-pf-text-tertiary">Elige tu usuario y contraseña y responde unas preguntas (unos 3 minutos) para que funcione como tu negocio.</p>
       </div>
       <button
         type="button"
