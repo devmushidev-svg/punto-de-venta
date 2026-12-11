@@ -96,7 +96,7 @@ function extraKeys(row: UserRow): PermissionKey[] {
 }
 
 export function UsersPage() {
-  const { token, user, organization, refreshMe } = useAuth();
+  const { token, user, organization, refreshMe, login } = useAuth();
   const orgId = organization?.id ?? "";
   const [list, setList] = useState<UserRow[]>([]);
   const [modal, setModal] = useState<"new" | "edit" | null>(null);
@@ -202,12 +202,28 @@ export function UsersPage() {
         localStorage.setItem(templateKey(orgId), JSON.stringify({ role, allow: permAllow, deny: permDeny } satisfies PermTemplate));
       } else if (editing) {
         const body: Record<string, unknown> = { displayName, role, active, permissionsJson };
+        const newUsername = username.trim();
+        const usernameChanged = newUsername.toUpperCase() !== editing.username.toUpperCase();
+        const isSelf = editing.id === user?.id;
+        if (isSelf && usernameChanged && !password) {
+          setErr("Para cambiar su propio usuario escriba también su contraseña (puede ser la misma).");
+          return;
+        }
+        if (usernameChanged) body.username = newUsername;
         if (password) body.password = password;
         await apiFetch(`/api/users/${editing.id}`, {
           method: "PATCH",
           body: JSON.stringify(body),
           token,
         });
+        // Cambiar el propio usuario o clave cierra la sesión anterior: se entra de nuevo con los datos nuevos.
+        if (isSelf && password && organization) {
+          await login({ organizationSlug: organization.slug, username: newUsername, password });
+          setNotice("Cambios guardados. Desde ahora entra con el usuario «" + newUsername.toLowerCase() + "».");
+          setModal(null);
+          load();
+          return;
+        }
       }
       setNotice(modal === "new" ? "Usuario creado." : "Cambios guardados.");
       setModal(null);
@@ -314,7 +330,7 @@ export function UsersPage() {
             </Field>
           ) : (
             <Field label="Usuario">
-              <Input value={username} readOnly className="bg-pf-surface" />
+              <Input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} required />
             </Field>
           )}
           <Field label="Nombre para mostrar">
