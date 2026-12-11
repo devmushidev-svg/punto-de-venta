@@ -28,7 +28,6 @@ export const AUTHORIZATION_MANIFEST: Record<string, string> = {
   "GET /api/sync/test": "auth",
   "POST /api/sync/push": "auth",
   "POST /api/sync/pull": "auth",
-  "POST /api/onboarding/complete": "admin",
   "PATCH /api/organizations/current": "admin",
   "POST /api/org/logo": "admin",
   "GET /api/users": "admin",

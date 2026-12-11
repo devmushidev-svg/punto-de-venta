@@ -205,7 +205,7 @@ export function LoginPage() {
         password,
       });
       rememberCompany(org.slug);
-      navigate(org.onboardingPending ? "/bienvenida" : "/", { replace: true });
+      navigate("/", { replace: true });
     } catch (err) {
       if (err instanceof ApiError && err.code === "ORGANIZATION_REQUIRED") {
         setAskCompany(true);

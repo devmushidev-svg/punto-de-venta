@@ -778,16 +778,6 @@ async function sessionResponse(user: SessionUser, deviceId: string) {
   const localContext = await ensureDefaultBranchDevice(user.organizationId);
   const effectivePermissions = effectivePermissionList(user.role, user.permissionsJson);
   await writeAudit(user.organizationId, user.id, { action: "Inició sesión", entityType: "sesion", summary: `Inició sesión como ${user.username}` });
-  const settings = await prisma.organizationSettings.findUnique({
-    where: { organizationId: user.organizationId },
-    select: { generalJson: true },
-  });
-  let onboardingPending = false;
-  try {
-    onboardingPending = user.role === "admin" && JSON.parse(settings?.generalJson || "{}")?.onboardingPending === true;
-  } catch {
-    onboardingPending = false;
-  }
   const token = signToken({
     sub: user.id,
     orgId: user.organizationId,
@@ -797,7 +787,6 @@ async function sessionResponse(user: SessionUser, deviceId: string) {
   });
   return {
     token,
-    onboardingPending,
     // Se renueva en cada entrada correcta: el equipo queda marcado como de la tienda un año más.
     trustedDevice: signTrustedDevice(user.organizationId, deviceId),
     user: {
@@ -1215,25 +1204,6 @@ api.post("/sync/pull", async (c) => {
     });
     return c.json({ batch: failed, error: msg }, msg === "SUPABASE_NOT_CONFIGURED" ? 400 : 502);
   }
-});
-
-/** Fin del asistente de bienvenida: no vuelve a aparecer al entrar. */
-api.post("/onboarding/complete", requireAdmin, async (c) => {
-  const jwt = c.get("jwt");
-  const current = await prisma.organizationSettings.findUnique({ where: { organizationId: jwt.orgId }, select: { generalJson: true } });
-  let general: Record<string, unknown> = {};
-  try {
-    general = JSON.parse(current?.generalJson || "{}") as Record<string, unknown>;
-  } catch {
-    general = {};
-  }
-  delete general.onboardingPending;
-  await prisma.organizationSettings.upsert({
-    where: { organizationId: jwt.orgId },
-    update: { generalJson: JSON.stringify(general) },
-    create: { organizationId: jwt.orgId, generalJson: JSON.stringify(general) },
-  });
-  return c.json({ ok: true });
 });
 
 api.patch("/organizations/current", requireAdmin, async (c) => {

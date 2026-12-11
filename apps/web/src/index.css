@@ -1690,18 +1690,9 @@ body {
 
 }
 
-/* Asistente de bienvenida: cada paso entra deslizándose, la tarjeta aparece suave. */
+/* Entrada directa tras crear la empresa: tarjeta suave y rueda de espera. */
 .pf-welcome-card {
   animation: pf-welcome-rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-.pf-welcome-step-next {
-  animation: pf-welcome-slide-next 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-.pf-welcome-step-back {
-  animation: pf-welcome-slide-back 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-.pf-welcome-pop {
-  animation: pf-welcome-pop 0.4s cubic-bezier(0.3, 1.4, 0.5, 1) both;
 }
 .pf-welcome-spinner {
   width: 1.1rem;
@@ -1715,52 +1706,13 @@ body {
   from { opacity: 0; transform: translateY(18px) scale(0.98); }
   to { opacity: 1; transform: none; }
 }
-@keyframes pf-welcome-slide-next {
-  from { opacity: 0; transform: translateX(36px); }
-  to { opacity: 1; transform: none; }
-}
-@keyframes pf-welcome-slide-back {
-  from { opacity: 0; transform: translateX(-36px); }
-  to { opacity: 1; transform: none; }
-}
-@keyframes pf-welcome-pop {
-  from { opacity: 0; transform: scale(0.85); }
-  to { opacity: 1; transform: none; }
-}
 @keyframes pf-welcome-spin {
   to { transform: rotate(360deg); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pf-welcome-card,
-  .pf-welcome-step-next,
-  .pf-welcome-step-back,
-  .pf-welcome-pop {
+  .pf-welcome-card {
     animation: none;
   }
-/* ── Asistente de inicio ─────────────────────────────────────────────
-   Solo se animan transform y opacity. Las demos se repiten cada 5 s en 3 tiempos:
-   p1 (0–36 %), p2 (40–64 %), p3 (68–96 %). Con movimiento reducido quedan en el resultado final. */
-@keyframes pf-ob-fade { from { opacity: 0; } to { opacity: 1; } }
-@keyframes pf-ob-sheet { from { opacity: 0; transform: translateY(24px) scale(0.98); } to { opacity: 1; transform: none; } }
-@keyframes pf-ob-in-forward { from { opacity: 0; transform: translateX(18px); } to { opacity: 1; transform: none; } }
-@keyframes pf-ob-in-back { from { opacity: 0; transform: translateX(-18px); } to { opacity: 1; transform: none; } }
-@keyframes pf-ob-art-in { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
-@keyframes pf-ob-rise-kf { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-@keyframes pf-ob-pop-kf { 0% { opacity: 0; transform: scale(0.7); } 70% { opacity: 1; transform: scale(1.04); } 100% { transform: scale(1); } }
-@keyframes pf-ob-check-kf { from { stroke-dashoffset: 70; } to { stroke-dashoffset: 0; } }
-
-@keyframes pf-ob-k1 { 0% { opacity: 0; } 3%, 34% { opacity: 1; } 38%, 100% { opacity: 0; } }
-@keyframes pf-ob-k12 { 0% { opacity: 0; } 3%, 63% { opacity: 1; } 67%, 100% { opacity: 0; } }
-@keyframes pf-ob-k2 { 0%, 37% { opacity: 0; transform: translateY(-4px); } 41%, 63% { opacity: 1; transform: none; } 67%, 100% { opacity: 0; } }
-@keyframes pf-ob-k23 { 0%, 37% { opacity: 0; transform: translateY(-4px); } 41%, 95% { opacity: 1; transform: none; } 99%, 100% { opacity: 0; } }
-@keyframes pf-ob-k3 { 0%, 65% { opacity: 0; transform: translateY(-4px); } 69%, 95% { opacity: 1; transform: none; } 99%, 100% { opacity: 0; } }
-@keyframes pf-ob-k3shake {
-  0%, 65% { opacity: 0; transform: none; }
-  69% { opacity: 1; transform: translateX(-5px); }
-  72% { transform: translateX(5px); }
-  75% { transform: translateX(-3px); }
-  78%, 95% { opacity: 1; transform: none; }
-  99%, 100% { opacity: 0; }
 }
 @keyframes pf-ob-beam-kf { 0% { opacity: 0; transform: translateY(0); } 4% { opacity: 1; } 32% { opacity: 1; transform: translateY(34px); } 36%, 100% { opacity: 0; transform: translateY(34px); } }
 @keyframes pf-ob-t1-kf { 0%, 5% { opacity: 0; } 6%, 95% { opacity: 1; } 99%, 100% { opacity: 0; } }

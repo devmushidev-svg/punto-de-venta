@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Check } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Download, Monitor, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { apiFetch } from "../api/client";
@@ -12,6 +12,11 @@ import {
   shouldAutoOpenOnboarding,
 } from "../lib/onboarding";
 import { parsePosBehavior, type PosBehavior } from "../lib/posBehavior";
+import { WINDOWS_APP_URL } from "../lib/companyAccess";
+import { getDesktop } from "../lib/desktop";
+
+/** Cajero nuevo en el paso de usuarios (se crea al pulsar Siguiente). */
+type NewCashier = { key: number; displayName: string; username: string; password: string };
 
 type Draft = {
   name: string;
@@ -30,7 +35,7 @@ type Loaded = {
   org: { name: string; taxId: string; phone: string; address: string };
 };
 
-const STEP_IDS = ["bienvenida", "negocio", "vender", "inventario", "cobro", "listo"] as const;
+const STEP_IDS = ["bienvenida", "negocio", "vender", "inventario", "cobro", "usuarios", "descargar", "listo"] as const;
 type StepId = (typeof STEP_IDS)[number];
 /** Pasos con progreso (sin la bienvenida ni el cierre). */
 const PROGRESS_STEPS = STEP_IDS.slice(1, -1);
@@ -78,6 +83,10 @@ export function OnboardingWizard() {
   const [error, setError] = useState("");
   const headingRef = useRef<HTMLHeadingElement>(null);
   const autoChecked = useRef(false);
+  const [adminName, setAdminName] = useState("");
+  const [adminPassword, setAdminPassword] = useState("");
+  const [cashiers, setCashiers] = useState<NewCashier[]>([]);
+  const cashierKey = useRef(1);
 
   const load = useCallback(async (): Promise<Loaded | null> => {
     if (!token) return null;
@@ -96,8 +105,14 @@ export function OnboardingWizard() {
     };
     setLoaded(next);
     setDraft(draftFrom(next));
+    setAdminPassword("");
+    setCashiers([]);
     return next;
   }, [token]);
+
+  useEffect(() => {
+    if (user) setAdminName(user.displayName === "Administrador" ? "" : user.displayName);
+  }, [user]);
 
   const start = useCallback(async () => {
     setError("");
@@ -234,9 +249,51 @@ export function OnboardingWizard() {
         general: { ...loaded.general, onboarding: { version: ONBOARDING_VERSION, completedAt: new Date().toISOString() } },
       });
       setDirection("forward");
-      setStepIndex(STEP_IDS.indexOf("listo"));
+      setStepIndex(STEP_IDS.indexOf("usuarios"));
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Administrador (nombre y, si quiere, contraseña nueva) y los cajeros que van a usar la caja. */
+  async function saveUsers() {
+    if (!token || !user) return;
+    if (adminPassword && adminPassword.length < 6) {
+      setError("La contraseña del administrador debe tener al menos 6 caracteres.");
+      return;
+    }
+    const pending = cashiers.filter((c) => c.displayName.trim() || c.username.trim() || c.password);
+    if (pending.some((c) => !c.displayName.trim() || !c.username.trim() || c.password.length < 6)) {
+      setError("Cada cajero necesita nombre, usuario y una contraseña de al menos 6 caracteres.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const name = adminName.trim();
+      if (adminPassword || (name && name !== user.displayName)) {
+        await apiFetch(`/api/users/${user.id}`, {
+          method: "PATCH",
+          token,
+          body: JSON.stringify({ ...(name ? { displayName: name } : {}), ...(adminPassword ? { password: adminPassword } : {}) }),
+        });
+      }
+      for (const c of pending) {
+        await apiFetch("/api/users", {
+          method: "POST",
+          token,
+          body: JSON.stringify({ displayName: c.displayName.trim(), username: c.username.trim(), password: c.password, role: "cajero" }),
+        });
+        // Ya creado: si otro falla y se reintenta, no se duplica.
+        setCashiers((list) => list.filter((x) => x.key !== c.key));
+      }
+      setAdminPassword("");
+      void refreshMe();
+      go(1);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudieron guardar los usuarios.");
     } finally {
       setBusy(false);
     }
@@ -296,14 +353,31 @@ export function OnboardingWizard() {
               e.preventDefault();
               if (busy) return;
               if (step === "cobro") void finish();
+              else if (step === "usuarios") void saveUsers();
               else if (step !== "listo") go(1);
             }}
           >
             <div key={step} className={`pf-ob-step min-h-0 flex-1 overflow-y-auto px-5 pb-4 pt-4 sm:px-7 ${direction === "back" ? "pf-ob-back" : ""}`}>
               {progressIndex >= 0 ? (
-                <p className="text-xs font-semibold text-pf-primary-hover">Pregunta {progressIndex + 1} de {PROGRESS_STEPS.length}</p>
+                <p className="text-xs font-semibold text-pf-primary-hover">Paso {progressIndex + 1} de {PROGRESS_STEPS.length}</p>
               ) : null}
-              <StepBody step={step} draft={draft} set={set} headingRef={headingRef} goTo={goTo} />
+              {step === "usuarios" ? (
+                <UsersStep
+                  headingRef={headingRef}
+                  username={user?.username ?? "admin"}
+                  adminName={adminName}
+                  setAdminName={setAdminName}
+                  adminPassword={adminPassword}
+                  setAdminPassword={setAdminPassword}
+                  cashiers={cashiers}
+                  setCashiers={setCashiers}
+                  addCashier={() => setCashiers((l) => [...l, { key: cashierKey.current++, displayName: "", username: "", password: "" }])}
+                />
+              ) : step === "descargar" ? (
+                <DownloadStep headingRef={headingRef} />
+              ) : (
+                <StepBody step={step} draft={draft} set={set} headingRef={headingRef} goTo={goTo} />
+              )}
               {error ? (
                 <p role="alert" className="mt-4 rounded-lg border border-pf-danger/35 bg-pf-danger-soft px-3 py-2 text-sm font-medium text-pf-danger">
                   {error}
@@ -338,7 +412,7 @@ export function OnboardingWizard() {
                   disabled={busy}
                   className="pf-btn-primary-gradient inline-flex min-h-11 items-center gap-2 rounded-lg px-5 text-sm font-semibold disabled:opacity-60"
                 >
-                  {step === "bienvenida" ? "Empezar" : step === "cobro" ? (busy ? "Guardando…" : "Guardar") : "Siguiente"}
+                  {step === "bienvenida" ? "Empezar" : busy ? "Guardando…" : step === "descargar" ? "Terminar" : "Siguiente"}
                   <ArrowRight className="size-4" aria-hidden />
                 </button>
               )}
@@ -380,7 +454,7 @@ function StepBody({
       return (
         <>
           {heading("Configuremos tu caja")}
-          {lead("Responde 4 preguntas y la caja quedará funcionando como trabaja tu negocio. Toma unos 2 minutos.")}
+          {lead("Responde unas preguntas y la caja quedará funcionando como trabaja tu negocio. Al final creas a tus cajeros y descargas el programa. Toma unos 3 minutos.")}
           <p className="mt-4 text-sm leading-6 text-pf-text-tertiary">A la izquierda verás en cada pregunta cómo se comporta la caja con lo que elijas.</p>
           <p className="mt-4 text-xs text-pf-muted">Todo se puede cambiar después en Configuración.</p>
         </>
@@ -495,6 +569,10 @@ function StepBody({
           </div>
         </>
       );
+
+    case "usuarios":
+    case "descargar":
+      return null;
 
     case "listo":
       return (
@@ -613,6 +691,10 @@ function Illustration({ step, draft, symbol, businessName }: { step: StepId; dra
       return <StockDemo allowNegative={draft.allowNegative} key={String(draft.allowNegative)} />;
     case "cobro":
       return <CheckoutPreview draft={draft} symbol={symbol} />;
+    case "usuarios":
+      return <UsersArt />;
+    case "descargar":
+      return <DownloadArt />;
     case "listo":
       return <DoneArt />;
   }
@@ -813,7 +895,7 @@ function TicketPreview({ draft, businessName, symbol }: { draft: Draft; business
 }
 
 function WelcomeArt() {
-  const items = ["Datos del ticket", "Lector de código de barras", "Producto agotado", "Formas de pago"];
+  const items = ["Datos del ticket", "Lector de código de barras", "Producto agotado", "Formas de pago", "Usuarios", "Programa para Windows"];
   return (
     <div className="w-full max-w-[16rem]" aria-hidden>
       <p className="mb-3 text-[11px] font-semibold uppercase tracking-wide text-pf-primary-hover">Vas a configurar</p>
@@ -841,6 +923,167 @@ function DoneArt() {
         <path d="M28 49 L42 63 L68 35" fill="none" stroke="white" strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" className="pf-ob-check" />
       </svg>
       <p className="mt-3 text-sm font-semibold text-pf-text">Configuración guardada</p>
+    </div>
+  );
+}
+
+function UsersStep({
+  headingRef,
+  username,
+  adminName,
+  setAdminName,
+  adminPassword,
+  setAdminPassword,
+  cashiers,
+  setCashiers,
+  addCashier,
+}: {
+  headingRef: RefObject<HTMLHeadingElement | null>;
+  username: string;
+  adminName: string;
+  setAdminName: (v: string) => void;
+  adminPassword: string;
+  setAdminPassword: (v: string) => void;
+  cashiers: NewCashier[];
+  setCashiers: (fn: (list: NewCashier[]) => NewCashier[]) => void;
+  addCashier: () => void;
+}) {
+  const patch = (key: number, field: keyof Omit<NewCashier, "key">, value: string) =>
+    setCashiers((list) => list.map((c) => (c.key === key ? { ...c, [field]: value } : c)));
+  return (
+    <>
+      <h2 id="pf-ob-title" ref={headingRef} tabIndex={-1} className="mt-1 text-2xl font-semibold tracking-tight text-pf-text outline-none">
+        ¿Quién va a usar la caja?
+      </h2>
+      <p className="mt-2 text-sm leading-6 text-pf-text-tertiary">
+        Tú eres el administrador. Agrega a tus cajeros: cada uno entra con su usuario y contraseña, y las ventas quedan a su nombre.
+      </p>
+      <div className="mt-4 rounded-xl border border-pf-primary/40 bg-pf-primary-soft/60 p-3.5">
+        <p className="text-xs font-semibold text-pf-primary-hover">Administrador · usuario <span className="font-mono">{username}</span> o tu correo</p>
+        <div className="mt-2 grid gap-3 sm:grid-cols-2">
+          <label className="text-sm font-medium text-pf-text">
+            Tu nombre
+            <input className={inputClass} value={adminName} onChange={(e) => setAdminName(e.target.value)} maxLength={100} placeholder="Ej. María López" autoComplete="name" />
+          </label>
+          <label className="text-sm font-medium text-pf-text">
+            Contraseña <span className="font-normal text-pf-muted">(vacía = la del registro)</span>
+            <input className={inputClass} type="password" value={adminPassword} onChange={(e) => setAdminPassword(e.target.value)} autoComplete="new-password" />
+          </label>
+        </div>
+      </div>
+      {cashiers.map((c, i) => (
+        <div key={c.key} className="pf-ob-rise mt-3 rounded-xl border border-pf-border bg-pf-surface p-3.5">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold text-pf-text-secondary">Cajero {i + 1}</p>
+            <button
+              type="button"
+              onClick={() => setCashiers((list) => list.filter((x) => x.key !== c.key))}
+              className="rounded-lg p-1.5 text-pf-muted hover:bg-pf-danger-soft hover:text-pf-danger"
+              aria-label={`Quitar cajero ${i + 1}`}
+            >
+              <Trash2 className="size-4" aria-hidden />
+            </button>
+          </div>
+          <div className="mt-1 grid gap-3 sm:grid-cols-3">
+            <label className="text-sm font-medium text-pf-text">
+              Nombre
+              <input className={inputClass} value={c.displayName} onChange={(e) => patch(c.key, "displayName", e.target.value)} maxLength={100} />
+            </label>
+            <label className="text-sm font-medium text-pf-text">
+              Usuario
+              <input className={inputClass} value={c.username} onChange={(e) => patch(c.key, "username", e.target.value)} maxLength={64} autoCapitalize="none" spellCheck={false} />
+            </label>
+            <label className="text-sm font-medium text-pf-text">
+              Contraseña
+              <input className={inputClass} type="password" value={c.password} onChange={(e) => patch(c.key, "password", e.target.value)} autoComplete="new-password" />
+            </label>
+          </div>
+        </div>
+      ))}
+      <button
+        type="button"
+        onClick={addCashier}
+        className="mt-3 inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-dashed border-pf-border-strong px-3.5 text-sm font-semibold text-pf-text-secondary hover:border-pf-primary hover:text-pf-text"
+      >
+        <Plus className="size-4" aria-hidden /> Agregar cajero
+      </button>
+      <p className="mt-3 text-xs text-pf-muted">Puedes agregar más después en Usuarios.</p>
+    </>
+  );
+}
+
+function DownloadStep({ headingRef }: { headingRef: RefObject<HTMLHeadingElement | null> }) {
+  const inDesktop = Boolean(getDesktop());
+  return (
+    <>
+      <h2 id="pf-ob-title" ref={headingRef} tabIndex={-1} className="mt-1 text-2xl font-semibold tracking-tight text-pf-text outline-none">
+        {inDesktop ? "Ya tienes MultiPOS para Windows" : "Descarga MultiPOS para Windows"}
+      </h2>
+      {inDesktop ? (
+        <p className="mt-2 text-sm leading-6 text-pf-text-tertiary">Estás usando el programa: imprime tickets directo, sin ventanas de impresión.</p>
+      ) : (
+        <>
+          <p className="mt-2 text-sm leading-6 text-pf-text-tertiary">
+            Instálalo en las computadoras de tu negocio: imprime los tickets directo, sin ventanas de impresión.
+          </p>
+          <a
+            href={WINDOWS_APP_URL}
+            download
+            className="pf-btn-primary-gradient mt-4 inline-flex min-h-11 items-center gap-2 rounded-lg px-5 text-sm font-semibold"
+          >
+            <Download className="size-4" aria-hidden /> Descargar MultiPOS
+          </a>
+          <ol className="mt-5 space-y-2 text-sm text-pf-text-secondary">
+            <li>1. Abre el archivo descargado e instálalo.</li>
+            <li>2. Entra con tu correo (o usuario) y contraseña.</li>
+            <li>3. Esa computadora queda en tu empresa, con todos tus datos.</li>
+          </ol>
+        </>
+      )}
+    </>
+  );
+}
+
+function UsersArt() {
+  const people = [
+    { initials: "AD", name: "Administrador", role: "Todo el sistema" },
+    { initials: "C1", name: "Cajero", role: "Vende y cobra" },
+    { initials: "C2", name: "Cajero", role: "Vende y cobra" },
+  ];
+  return (
+    <div className="w-full max-w-[16rem]" aria-hidden>
+      <p className="mb-3 text-[11px] font-semibold uppercase tracking-wide text-pf-primary-hover">Cada quien con su usuario</p>
+      <ul className="space-y-2">
+        {people.map((p, i) => (
+          <li
+            key={p.initials}
+            className="pf-ob-rise flex items-center gap-3 rounded-xl border border-pf-border bg-pf-surface-elevated px-3 py-2.5 shadow-sm"
+            style={{ animationDelay: `${120 + i * 140}ms` }}
+          >
+            <span className={`grid size-8 shrink-0 place-items-center rounded-full text-xs font-bold ${i === 0 ? "bg-pf-primary text-[color:var(--pf-primary-foreground)]" : "bg-pf-primary-soft text-pf-primary-hover"}`}>
+              {p.initials}
+            </span>
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold text-pf-text">{p.name}</span>
+              <span className="block text-xs text-pf-text-tertiary">{p.role}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function DownloadArt() {
+  return (
+    <div className="flex flex-col items-center" aria-hidden>
+      <div className="pf-ob-pop relative grid size-28 place-items-center rounded-3xl border border-pf-border bg-pf-surface-elevated shadow-[var(--pf-shadow-card)] md:size-32">
+        <Monitor className="size-14 text-pf-primary" strokeWidth={1.5} />
+        <span className="pf-ob-rise absolute -bottom-3 -right-3 grid size-11 place-items-center rounded-full bg-pf-primary text-[color:var(--pf-primary-foreground)] shadow-lg" style={{ animationDelay: "260ms" }}>
+          <Download className="size-5" />
+        </span>
+      </div>
+      <p className="mt-5 text-sm font-semibold text-pf-text">MultiPOS para Windows</p>
     </div>
   );
 }

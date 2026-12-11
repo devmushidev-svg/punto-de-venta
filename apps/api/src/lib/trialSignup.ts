@@ -57,8 +57,7 @@ export async function createOrganizationTrial(db: PrismaClient, input: unknown) 
     const organization = await tx.organization.create({
       data: {
         slug, name: business, email, city: city || null, phone: phone || null,
-        // La primera entrada lleva al asistente de bienvenida (negocio, usuarios, descarga).
-        settings: { create: { generalJson: JSON.stringify({ onboardingPending: true }) } },
+        settings: { create: {} },
         trial: { create: { contactEmail: email, expiresAt, plan: registerCount > 1 ? "varias_cajas" : "una_caja" } },
       },
       select: { id: true, slug: true, name: true },

@@ -40,7 +40,7 @@ export function CreateCompanyPage() {
       });
       rememberCompany(created.organization.slug);
       await loginWithSetupToken(created.setupToken);
-      navigate("/bienvenida", { replace: true });
+      navigate("/", { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo crear la empresa.");
     } finally {

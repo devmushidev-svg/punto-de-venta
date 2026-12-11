@@ -20,13 +20,10 @@ export type OrgInfo = {
   name: string;
   currencySymbol: string;
   country?: string;
-  /** Solo al entrar: empresa recién creada que aún no pasó por el asistente de bienvenida. */
-  onboardingPending?: boolean;
 };
 
 type LoginResponse = {
   token: string;
-  onboardingPending?: boolean;
   trustedDevice?: string;
   user: UserInfo;
   organization: OrgInfo;
@@ -173,7 +170,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         displayName: res.user.displayName,
         role: res.user.role,
       });
-      return { ...res.organization, onboardingPending: res.onboardingPending === true };
+      return res.organization;
     },
     []
   );
