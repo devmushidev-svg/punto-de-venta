@@ -13,6 +13,7 @@ export type ProductMovementRow = {
 const TYPE_LABELS: Record<string, string> = {
   VENTA: "Venta",
   VENTA_ELIMINADA: "Devolución por venta eliminada",
+  DEVOLUCION: "Devolución de cliente",
   COMPRA: "Compra / ingreso",
   TRASLADO_ENVIO: "Traslado (envío)",
   TRASLADO_RECEPCION: "Traslado (recepción)",
@@ -44,6 +45,8 @@ export async function getProductMovements(
             invoiceNumber: true,
             saleDate: true,
             organizationId: true,
+            status: true,
+            notes: true,
             deletedAt: true,
             deletedReason: true,
             deletedBy: { select: { displayName: true } },
@@ -111,7 +114,8 @@ export async function getProductMovements(
     if (sl.sale.organizationId !== orgId) continue;
     const pt = sl.product.productType;
     if (pt === "SERVICIO" || pt === "KIT") continue;
-    const type = "VENTA";
+    // Una devolución es una venta en negativo: la línea suma al inventario.
+    const type = sl.sale.status === "DEVOLUCION" ? "DEVOLUCION" : "VENTA";
     const ref = String(sl.sale.invoiceNumber ?? sl.saleId);
     movements.push({
       at: sl.sale.saleDate.toISOString(),
@@ -119,7 +123,7 @@ export async function getProductMovements(
       typeLabel: TYPE_LABELS[type],
       qtyDelta: -sl.qty,
       ref,
-      detail: `Factura ${ref}`,
+      detail: type === "DEVOLUCION" ? (sl.sale.notes ?? "Devolución") : `Factura ${ref}`,
       userName: sl.sale.user.displayName,
     });
     if (sl.sale.deletedAt) {

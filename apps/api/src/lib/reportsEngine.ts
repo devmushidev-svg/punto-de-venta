@@ -510,6 +510,11 @@ export const REPORT_MAP = new Map<ReportId, ReportDefinition>(REPORT_CATALOG.map
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
+/** Facturas emitidas: las devoluciones restan en los montos, pero no son una factura más. */
+function invoiceCount(sales: { status?: string | null }[]): number {
+  return sales.filter((x) => x.status !== "DEVOLUCION").length;
+}
+
 function round2(n: number): number {
   return Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 }
@@ -780,7 +785,7 @@ export async function runReport(
       where.sellerName = filters.seller;
     }
     if (filters.term) where.terms = normalizeSaleTerms(filters.term);
-    return prisma.sale.findMany({
+    const sales = await prisma.sale.findMany({
       where,
       include: {
         customer: { select: { id: true, name: true, taxId: true } },
@@ -806,6 +811,25 @@ export async function runReport(
       orderBy: { saleDate: "asc" },
       take: 3000,
     });
+    // Una devolución no tiene número propio: se muestra con el de la venta que devuelve.
+    const originals = [...new Set(sales.map((x) => x.returnOfSaleId).filter((id): id is string => !!id))];
+    const originalNumber = new Map(
+      originals.length
+        ? (
+            await prisma.sale.findMany({
+              where: { organizationId: orgId, id: { in: originals } },
+              select: { id: true, invoiceNumber: true },
+            })
+          ).map((o) => [o.id, o.invoiceNumber ?? o.id.slice(0, 8)])
+        : [],
+    );
+    return sales.map((x) => ({
+      ...x,
+      docRef:
+        x.status === "DEVOLUCION"
+          ? `Devolución de ${originalNumber.get(x.returnOfSaleId ?? "") ?? "venta"}`
+          : (x.invoiceNumber ?? x.id.slice(0, 8)),
+    }));
   };
 
   // Helper to fetch purchases with common filters (excluye borradores SIN_RECIBIR y eliminadas)
@@ -873,7 +897,7 @@ export async function runReport(
           fecha: formatHnDateShort(s.saleDate),
           cliente: s.customer?.name ?? "CONSUMIDOR FINAL",
           rtn: s.customer?.taxId?.trim() || "",
-          factura: s.invoiceNumber ?? s.id.slice(0, 8),
+          factura: s.docRef,
           subtotal,
           exento: round2(exento),
           exonerado: round2(exonerado),
@@ -891,7 +915,7 @@ export async function runReport(
     const totals = sumFields(allRows, sumCols);
     return finish(
       [
-        { label: "Facturas", value: sales.length, format: "number" },
+        { label: "Facturas", value: invoiceCount(sales), format: "number" },
         { label: "Subtotal", value: totals.subtotal, format: "money" },
         { label: "ISV total (15% + 18%)", value: round2(totals.isv15 + totals.isv18), format: "money" },
         { label: "Total vendido", value: totals.total, format: "money", tone: "primary" },
@@ -928,7 +952,7 @@ export async function runReport(
       const margin = netSale > 0 ? round2((profit / netSale) * 100) : 0;
       return {
         fecha: formatHnDateShort(s.saleDate),
-        factura: s.invoiceNumber ?? s.id.slice(0, 8),
+        factura: s.docRef,
         cliente: s.customer?.name ?? "Consumidor final",
         terminos: termPretty(s.terms),
         subtotal: netSale,
@@ -943,7 +967,7 @@ export async function runReport(
     const marginGlobal = totals.subtotal > 0 ? round2((totals.utilidad / totals.subtotal) * 100) : 0;
     return finish(
       [
-        { label: "Venta neta (sin ISV)", value: totals.subtotal, format: "money", hint: `${sales.length} facturas` },
+        { label: "Venta neta (sin ISV)", value: totals.subtotal, format: "money", hint: `${invoiceCount(sales)} facturas` },
         { label: "Costo de mercancía", value: totals.costo, format: "money" },
         { label: "Utilidad bruta", value: totals.utilidad, format: "money", tone: totals.utilidad >= 0 ? "success" : "danger" },
         { label: "Margen bruto", value: marginGlobal, format: "percent", tone: "primary" },
@@ -986,7 +1010,7 @@ export async function runReport(
       const balance = round2(Math.max(0, s.total + sur - s.paid));
       return {
         fecha: formatHnDateShort(s.saleDate),
-        factura: s.invoiceNumber ?? s.id.slice(0, 8),
+        factura: s.docRef,
         cliente: s.customer?.name ?? "Consumidor final",
         terminos: termPretty(s.terms),
         referencia: s.paymentReference?.trim() || "—",
@@ -1021,7 +1045,7 @@ export async function runReport(
     ];
     return finish(
       [
-        { label: "Facturas", value: rows.length, format: "number" },
+        { label: "Facturas", value: invoiceCount(filtered), format: "number" },
         { label: "Subtotal", value: totals.subtotal, format: "money" },
         { label: "Impuesto (ISV)", value: totals.isv, format: "money" },
         {
@@ -1052,7 +1076,7 @@ export async function runReport(
         total: round2(l.lineTotal),
       }));
       return {
-        groupTitle: `Factura ${s.invoiceNumber ?? s.id.slice(0, 8)} · ${formatHnDateShort(s.saleDate)} · ${s.customer?.name ?? "Consumidor final"} (${termPretty(s.terms)})`,
+        groupTitle: `Factura ${s.docRef} · ${formatHnDateShort(s.saleDate)} · ${s.customer?.name ?? "Consumidor final"} (${termPretty(s.terms)})`,
         rows,
         subtotals: sumFields(rows, ["qty", "total"]),
       };
@@ -1061,7 +1085,7 @@ export async function runReport(
     const totals = sumFields(allRows, ["qty", "total"]);
     return finish(
       [
-        { label: "Facturas", value: sales.length, format: "number" },
+        { label: "Facturas", value: invoiceCount(sales), format: "number" },
         { label: "Líneas vendidas", value: allRows.length, format: "number" },
         { label: "Unidades", value: totals.qty, format: "number" },
         { label: "Total general", value: totals.total, format: "money", tone: "primary" },
@@ -1236,7 +1260,7 @@ export async function runReport(
         const mora = dueMs && saldo > 0.005 && dueMs < now ? Math.floor((now - dueMs) / 86_400_000) : 0;
         return {
           fecha: formatHnDateShort(s.saleDate),
-          factura: s.invoiceNumber ?? s.id.slice(0, 8),
+          factura: s.docRef,
           cliente: s.customer?.name ?? "Sin cliente",
           terminos: termPretty(s.terms),
           vence: s.dueDate ? formatHnDateShort(s.dueDate) : "—",
@@ -1283,7 +1307,7 @@ export async function runReport(
         groupTitle: `Vendedor: ${seller}`,
         row: {
           fecha: formatHnDateShort(s.saleDate),
-          factura: s.invoiceNumber ?? s.id.slice(0, 8),
+          factura: s.docRef,
           cliente: s.customer?.name ?? "Consumidor final",
           terminos: termPretty(s.terms),
           subtotal: round2(s.subtotal),
@@ -1299,9 +1323,9 @@ export async function runReport(
     return finish(
       [
         { label: "Vendedores", value: sections.length, format: "number" },
-        { label: "Facturas", value: sales.length, format: "number" },
+        { label: "Facturas", value: invoiceCount(sales), format: "number" },
         { label: "Total vendido", value: totals.total, format: "money", tone: "primary" },
-        { label: "Ticket promedio", value: sales.length ? round2(totals.total / sales.length) : 0, format: "money" },
+        { label: "Ticket promedio", value: invoiceCount(sales) ? round2(totals.total / invoiceCount(sales)) : 0, format: "money" },
       ],
       [
         { key: "fecha", label: "Fecha", format: "date" },
@@ -1326,7 +1350,7 @@ export async function runReport(
         groupTitle: `Usuario: ${uName}`,
         row: {
           fecha: formatHnDateShort(s.saleDate),
-          factura: s.invoiceNumber ?? s.id.slice(0, 8),
+          factura: s.docRef,
           cliente: s.customer?.name ?? "Consumidor final",
           terminos: termPretty(s.terms),
           subtotal: round2(s.subtotal),
@@ -1342,7 +1366,7 @@ export async function runReport(
     return finish(
       [
         { label: "Usuarios activos", value: sections.length, format: "number" },
-        { label: "Facturas emitidas", value: sales.length, format: "number" },
+        { label: "Facturas emitidas", value: invoiceCount(sales), format: "number" },
         { label: "Total vendido", value: totals.total, format: "money", tone: "primary" },
       ],
       [
@@ -1641,7 +1665,7 @@ export async function runReport(
           groupTitle: `${l.product.sku} — ${l.product.name}`,
           row: {
             fecha: formatHnDateShort(s.saleDate),
-            factura: s.invoiceNumber ?? s.id.slice(0, 8),
+            factura: s.docRef,
             cliente: s.customer?.name ?? "Consumidor final",
             qty: round2(l.qty),
             precio: round2(l.unitPrice),

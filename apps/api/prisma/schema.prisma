@@ -676,6 +676,8 @@ model Sale {
   deletedBy            User?                 @relation("SaleDeletedBy", fields: [deletedById], references: [id], onDelete: SetNull)
   deletedReason        String?
   cashSessionId        String?
+  /// Devolución: venta en negativo que apunta a la venta original (status "DEVOLUCION").
+  returnOfSaleId       String?
   cashSession          CashSession?          @relation(fields: [cashSessionId], references: [id], onDelete: SetNull)
   lines                SaleLine[]
   receivableSurcharges ReceivableSurcharge[]
@@ -692,6 +694,7 @@ model Sale {
   @@index([syncStatus])
   @@index([deletedAt])
   @@index([cashSessionId])
+  @@index([returnOfSaleId])
 }
 
 /// Recargo sobre venta a crédito (aumenta lo que debe el cliente; no modifica líneas de la factura).

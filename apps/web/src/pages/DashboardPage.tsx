@@ -5,6 +5,7 @@ import { apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import type { DailySale } from "../components/SalesTrend";
 import { formatMoney } from "../lib/format";
+import { cashSessionSince } from "../lib/cashSessionAge";
 import { hasPermission, PERMISSION_KEYS } from "../lib/permissions";
 import type { ExpenseRow, PaginatedResponse, Sale } from "../types";
 
@@ -214,7 +215,7 @@ export function DashboardPage() {
                 </p>
                 <p className="mt-1 text-xs font-medium text-pf-text-tertiary">
                   {cashOpen && session
-                    ? `Desde ${timeFmt.format(new Date(session.openedAt))}`
+                    ? cashSessionSince(session.openedAt).label
                     : sessionLoaded
                       ? "Sin turno activo"
                       : ""}
