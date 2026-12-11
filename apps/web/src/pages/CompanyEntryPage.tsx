@@ -23,7 +23,7 @@ export function CompanyEntryPage() {
   const slug = parseCompanyInput(codigo);
   const navigate = useNavigate();
   const [company, setCompany] = useState<PublicCompany | null>(null);
-  const [status, setStatus] = useState<"loading" | "ok" | "missing" | "error">("loading");
+  const [status, setStatus] = useState<"loading" | "ok" | "missing" | "busy" | "error">("loading");
   const [copied, setCopied] = useState(false);
   const { canInstall, install } = useInstallPrompt();
   const installed = isRunningInstalled();
@@ -42,7 +42,15 @@ export function CompanyEntryPage() {
         setStatus("ok");
       })
       .catch((err: { status?: number }) => {
-        if (alive) setStatus(err?.status === 404 ? "missing" : "error");
+        if (!alive) return;
+        if (err?.status === 429) {
+          // La conexión quedó en pausa por intentos fallidos: el enlace igual se recuerda y
+          // las computadoras de la tienda pueden entrar (la API no las bloquea por eso).
+          rememberCompany(slug);
+          setStatus("busy");
+          return;
+        }
+        setStatus(err?.status === 404 ? "missing" : "error");
       });
     return () => {
       alive = false;
@@ -72,15 +80,21 @@ export function CompanyEntryPage() {
       <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-8 sm:px-6">
         {status === "loading" ? <p className="text-sm text-pf-muted">Buscando su empresa…</p> : null}
 
-        {status === "missing" || status === "error" ? (
+        {status === "missing" || status === "busy" || status === "error" ? (
           <div className="rounded-2xl border border-pf-border bg-pf-surface-elevated p-6">
             <h1 className="text-xl font-semibold">
-              {status === "missing" ? "Este enlace no corresponde a ninguna empresa" : "No se pudo abrir el enlace"}
+              {status === "missing"
+                ? "Este enlace no corresponde a ninguna empresa"
+                : status === "busy"
+                  ? "Demasiados intentos desde esta conexión"
+                  : "No se pudo abrir el enlace"}
             </h1>
             <p className="mt-2 text-sm text-pf-text-secondary">
               {status === "missing"
                 ? "Revise que el enlace esté completo o pídale el enlace correcto al administrador de su empresa."
-                : "Revise su conexión a internet e intente de nuevo."}
+                : status === "busy"
+                  ? "Por seguridad, esta red queda en pausa unos 15 minutos. Las computadoras donde ya se usa MultiPOS pueden entrar igual desde la pantalla de entrada."
+                  : "Revise su conexión a internet e intente de nuevo."}
             </p>
             <Link to="/login" className="mt-4 inline-block text-sm font-semibold text-pf-primary hover:underline">
               Ir a la pantalla de entrada

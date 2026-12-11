@@ -17,6 +17,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Link, useNavigate } from "react-router-dom";
 import { ApiError, apiFetch } from "../api/client";
 import { SaleCashOpening } from "../components/CashOpeningForm";
+import { defaultSaleCustomer } from "../lib/defaultCustomer";
 import { loadSaleCashSessions, type CashSessionOption } from "../lib/saleCashSessions";
 import { useAuth } from "../auth/AuthContext";
 import { useSaleDocumentToolbarSetter } from "../layouts/SaleDocumentToolbarContext";
@@ -181,7 +182,7 @@ export function TouchSalePage() {
     if (!token) return;
     apiFetch<Customer[]>("/api/customers", { token }).then((c) => {
       setCustomers(c);
-      const def = c.find((x) => /consumidor/i.test(x.name)) ?? c[0];
+      const def = defaultSaleCustomer(c);
       if (def) applyCustomer(def);
       else {
         setCustomerId("");
@@ -552,8 +553,16 @@ export function TouchSalePage() {
       if (token) {
         apiFetch<Customer[]>("/api/customers", { token }).then((list) => {
           setCustomers(list);
-          const def = list.find((x) => /consumidor/i.test(x.name)) ?? list[0];
+          const def = defaultSaleCustomer(list);
           if (def) applyCustomer(def);
+          else {
+            // Sin «Consumidor final» registrado: la siguiente venta va sin cliente, no al de la anterior.
+            setCustomerId("");
+            setCustomerName("");
+            setCustomerAddress("");
+            setCustomerPhone("");
+            setCustomerTaxId("");
+          }
         }).catch(() => {});
       }
     } catch (e) {

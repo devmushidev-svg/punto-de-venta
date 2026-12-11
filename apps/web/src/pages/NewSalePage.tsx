@@ -33,6 +33,7 @@ import { flushSync } from "react-dom";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { ApiError, apiFetch } from "../api/client";
 import { SaleCashOpening } from "../components/CashOpeningForm";
+import { defaultSaleCustomer } from "../lib/defaultCustomer";
 import { loadSaleCashSessions, type CashSessionOption } from "../lib/saleCashSessions";
 import { submitSale, isOfflineError } from "../lib/offlineSales";
 import { useAuth } from "../auth/AuthContext";
@@ -575,7 +576,7 @@ export function NewSalePage() {
     setLoadedInvoiceNumber(null);
     apiFetch<Customer[]>("/api/customers", { token }).then((list) => {
       setCustomerPickList(list);
-      const def = list.find((x) => /consumidor/i.test(x.name)) ?? list[0];
+      const def = defaultSaleCustomer(list);
       if (def) {
         setCustomerId(def.id);
         setCustomerName(def.name);
@@ -1848,7 +1849,7 @@ export function NewSalePage() {
           setDocumentSaleDate(new Date());
           saleDraftReadyRef.current = true;
 
-          const def = customerPickList.find((customer) => /consumidor/i.test(customer.name)) ?? customerPickList[0];
+          const def = defaultSaleCustomer(customerPickList);
           setCustomerId(def?.id ?? "");
           setCustomerName(def?.name ?? "");
           setCustomerAddress(def?.address ?? "");
