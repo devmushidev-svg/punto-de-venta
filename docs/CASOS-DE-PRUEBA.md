@@ -234,3 +234,15 @@ cuando el caso es de pantalla, también en el navegador.
 
 - Al recargar la página sin internet (o con el servidor caído) se cerraba la sesión. Ahora solo la cierra un 401/403 del servidor. 🔧
 - La lista de pedidos mostraba «Recibir» en pedidos ya recibidos. 🔧
+
+## Prueba en la app publicada (Vercel, empresa «Tienda Prueba Produccion»)
+
+| # | Caso | Estado |
+|---|------|--------|
+| P1 | Las 27 pantallas abren sin errores con la versión publicada | ✅ |
+| P2 | Los 41 reportes, sus PDF y Excel en el servidor real | ✅ menos de 350 ms cada uno |
+| P3 | Inyección SQL, tokens falsificados, ids como objeto, logo con `javascript:` | ✅ todo rechazado; `alg none` lo bloquea el firewall de Vercel |
+| P4 | Cabeceras de seguridad y CORS en la API y la web | ✅ incluye HSTS |
+| P5 | Envíos de más de 4.5 MB (respaldo o Excel grande) | ⚠️ Vercel los corta antes de la API 🔧 ahora el mensaje sale en español |
+| P6 | Gráfica «Tendencia» del inicio con el servidor en UTC | 🔧 las ventas después de las 6 p. m. caían en el día siguiente |
+| P7 | Sincronización con la nube | ⚠️ falta la tabla `punto_sync_events` en Supabase (correr `supabase/setup.sql`) |

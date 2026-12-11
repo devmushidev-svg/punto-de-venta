@@ -2201,6 +2201,13 @@ const cashCalendar = new Intl.DateTimeFormat("en-CA", {
   timeZoneName: "longOffset",
 });
 
+/** Día YYYY-MM-DD en Honduras. El servidor de Vercel corre en UTC: getDate() o toISOString()
+ *  ponían las ventas de después de las 6 p. m. en el día siguiente. */
+export function hnYmd(d: Date): string {
+  const { year, month, day } = Object.fromEntries(cashCalendar.formatToParts(d).map(({ type, value }) => [type, value]));
+  return `${year}-${month}-${day}`;
+}
+
 function currentDayStart(): Date {
   const { year, month, day, timeZoneName } = Object.fromEntries(
     cashCalendar.formatToParts(new Date()).map(({ type, value }) => [type, value]),
@@ -4075,7 +4082,7 @@ api.get("/cash-diary", async (c) => {
 
 api.get("/cash-diary/admin-summary", requireAdmin, async (c) => {
   const jwt = c.get("jwt");
-  const dateStr = c.req.query("date")?.trim() ?? new Date().toISOString().slice(0, 10);
+  const dateStr = c.req.query("date")?.trim() || hnYmd(new Date());
   const { start, end } = dayBounds(new Date(dateStr + "T12:00:00"));
   const sessions = await prisma.cashSession.findMany({
     where: {
@@ -4116,7 +4123,7 @@ api.get("/cash-diary/close-report.html", async (c) => {
     });
     if (me?.role !== "admin") return c.json({ error: "Solo administradores" }, 403);
   }
-  const dateStr = c.req.query("date")?.trim() ?? new Date().toISOString().slice(0, 10);
+  const dateStr = c.req.query("date")?.trim() || hnYmd(new Date());
   const day = new Date(dateStr + "T12:00:00");
   const { start, end } = dayBounds(day);
   const session = await prisma.cashSession.findFirst({
@@ -4324,32 +4331,24 @@ api.post("/auth/verify-admin-password", async (c) => {
   return (await adminApprover(jwt, body.password)) ? c.json({ ok: true }) : c.json({ ok: false }, 401);
 });
 
-/** Fecha local YYYY-MM-DD. toISOString() agruparia en UTC y moveria las ventas
- *  de la tarde al dia siguiente. */
-function ymdLocal(d: Date) {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
 /** Totales por dia para la tendencia del inicio. Agrupa en JS: son pocos dias. */
 api.get("/reports/sales-daily", requirePermission(PERMISSION_KEYS.REPORTS_VIEW), async (c) => {
   const jwt = c.get("jwt");
   const raw = Number(c.req.query("days"));
   const days = Number.isFinite(raw) ? Math.min(90, Math.max(2, Math.trunc(raw))) : 14;
-  const start = new Date();
-  start.setHours(0, 0, 0, 0);
-  start.setDate(start.getDate() - (days - 1));
+  // Honduras no cambia de horario: cada día dura 24 h exactas desde la medianoche de allá.
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const start = new Date(currentDayStart().getTime() - (days - 1) * DAY_MS);
   const sales = await prisma.sale.findMany({
     where: { organizationId: jwt.orgId, saleDate: { gte: start } },
     select: { saleDate: true, total: true },
   });
   const buckets = new Map<string, { total: number; count: number }>();
   for (let i = 0; i < days; i++) {
-    const d = new Date(start);
-    d.setDate(start.getDate() + i);
-    buckets.set(ymdLocal(d), { total: 0, count: 0 });
+    buckets.set(hnYmd(new Date(start.getTime() + i * DAY_MS + DAY_MS / 2)), { total: 0, count: 0 });
   }
   for (const s of sales) {
-    const key = ymdLocal(new Date(s.saleDate));
+    const key = hnYmd(new Date(s.saleDate));
     const b = buckets.get(key);
     if (b) {
       b.total += s.total;
