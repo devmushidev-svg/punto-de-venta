@@ -1358,6 +1358,7 @@ api.patch("/users/:id", requireAdmin, async (c) => {
   const id = c.req.param("id");
   const body = await c.req.json<{
     displayName?: string;
+    username?: string;
     role?: string;
     active?: boolean;
     password?: string;
@@ -1365,12 +1366,20 @@ api.patch("/users/:id", requireAdmin, async (c) => {
   }>();
   const data: {
     displayName?: string;
+    username?: string;
     role?: string;
     active?: boolean;
     passwordHash?: string;
     permissionsJson?: string;
   } = {};
   if (body.displayName !== undefined) data.displayName = String(body.displayName).trim();
+  if (body.username !== undefined) {
+    const username = normalizeUsername(body.username);
+    if (!username || username.includes("@")) {
+      return c.json({ error: "Usuario inválido: use letras, números, punto o guion, sin espacios." }, 400);
+    }
+    data.username = username;
+  }
   if (body.role !== undefined) {
     const role = String(body.role).toLowerCase();
     if (!["admin", "cajero", "vendedor"].includes(role)) return c.json({ error: "Rol inválido" }, 400);
@@ -1405,6 +1414,13 @@ api.patch("/users/:id", requireAdmin, async (c) => {
     if (!actor) return c.json(PERM_STALE_BODY, 401);
     const existing = await tx.user.findFirst({ where: { id, organizationId: jwt.orgId } });
     if (!existing) return c.json({ error: "No encontrado" }, 404);
+    if (data.username !== undefined && data.username !== existing.username) {
+      const taken = await tx.user.findFirst({
+        where: { organizationId: jwt.orgId, username: data.username, id: { not: id } },
+        select: { id: true },
+      });
+      if (taken) return c.json({ error: `El usuario «${data.username.toLowerCase()}» ya existe en la empresa. Elija otro.` }, 409);
+    }
     const losesAdmin =
       existing.role === "admin" && existing.active && ((data.role !== undefined && data.role !== "admin") || data.active === false);
     if (losesAdmin) {
@@ -1416,6 +1432,7 @@ api.patch("/users/:id", requireAdmin, async (c) => {
 
     const bumpPermRev =
       data.passwordHash !== undefined ||
+      (data.username !== undefined && data.username !== existing.username) ||
       (data.active !== undefined && data.active !== existing.active) ||
       (data.role !== undefined && data.role !== existing.role) ||
       (data.permissionsJson !== undefined && data.permissionsJson !== serializePermissionsPayload(parsePermissionsJson(existing.permissionsJson)));

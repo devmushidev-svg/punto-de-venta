@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Check, Download, Monitor, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Download, KeyRound, Monitor, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { apiFetch } from "../api/client";
@@ -35,7 +35,7 @@ type Loaded = {
   org: { name: string; taxId: string; phone: string; address: string };
 };
 
-const STEP_IDS = ["bienvenida", "negocio", "vender", "inventario", "cobro", "usuarios", "descargar", "listo"] as const;
+const STEP_IDS = ["bienvenida", "cuenta", "negocio", "vender", "inventario", "cobro", "usuarios", "descargar", "listo"] as const;
 type StepId = (typeof STEP_IDS)[number];
 /** Pasos con progreso (sin la bienvenida ni el cierre). */
 const PROGRESS_STEPS = STEP_IDS.slice(1, -1);
@@ -69,7 +69,7 @@ function draftFrom(loaded: Loaded): Draft {
  * si lo deja para después, Inicio muestra una tarjeta para retomarlo y Configuración un botón para abrirlo.
  */
 export function OnboardingWizard() {
-  const { token, user, organization, refreshMe } = useAuth();
+  const { token, user, organization, refreshMe, login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const isAdmin = user?.role === "admin";
@@ -84,7 +84,7 @@ export function OnboardingWizard() {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const autoChecked = useRef(false);
   const [adminName, setAdminName] = useState("");
-  const [adminPassword, setAdminPassword] = useState("");
+  const [account, setAccount] = useState<AccountDraft>({ username: "", password: "", confirm: "", noted: false });
   const [cashiers, setCashiers] = useState<NewCashier[]>([]);
   const cashierKey = useRef(1);
 
@@ -105,13 +105,15 @@ export function OnboardingWizard() {
     };
     setLoaded(next);
     setDraft(draftFrom(next));
-    setAdminPassword("");
+    setAccount((a) => ({ ...a, password: "", confirm: "", noted: false }));
     setCashiers([]);
     return next;
   }, [token]);
 
   useEffect(() => {
-    if (user) setAdminName(user.displayName === "Administrador" ? "" : user.displayName);
+    if (!user) return;
+    setAdminName(user.displayName === "Administrador" ? "" : user.displayName);
+    setAccount((a) => (a.username ? a : { ...a, username: user.username.toLowerCase() }));
   }, [user]);
 
   const start = useCallback(async () => {
@@ -164,6 +166,9 @@ export function OnboardingWizard() {
   }, [open, stepIndex]);
 
   const step: StepId = STEP_IDS[stepIndex];
+  /** Primera configuración: el administrador debe dejar su usuario y contraseña antes de poder salir. */
+  const accountRequired = !parseOnboarding(loaded?.general.onboarding)?.completedAt;
+  const mustStay = accountRequired && (step === "bienvenida" || step === "cuenta");
 
   const skip = useCallback(async () => {
     setOpen(false);
@@ -188,12 +193,13 @@ export function OnboardingWizard() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
+        if (mustStay) return;
         void (step === "listo" ? setOpen(false) : skip());
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, step, skip]);
+  }, [open, step, skip, mustStay]);
 
   if (!open || !draft || !loaded || !isAdmin) return null;
 
@@ -257,13 +263,62 @@ export function OnboardingWizard() {
     }
   }
 
-  /** Administrador (nombre y, si quiere, contraseña nueva) y los cajeros que van a usar la caja. */
-  async function saveUsers() {
-    if (!token || !user) return;
-    if (adminPassword && adminPassword.length < 6) {
-      setError("La contraseña del administrador debe tener al menos 6 caracteres.");
+  /**
+   * Usuario del administrador: lo elige el dueño y escribe su contraseña dos veces. Se guarda y se
+   * vuelve a entrar con esos mismos datos, así queda comprobado que funcionan antes de seguir.
+   */
+  async function saveAccount() {
+    if (!token || !user || !organization) return;
+    const username = account.username.trim();
+    const name = adminName.trim();
+    const usernameChanged = username.toUpperCase() !== user.username.toUpperCase();
+    if (!/^[A-Za-z0-9._-]{1,64}$/.test(username)) {
+      setError("El usuario solo puede tener letras, números, punto o guion, sin espacios.");
       return;
     }
+    const needsPassword = accountRequired || usernameChanged || Boolean(account.password);
+    if (needsPassword) {
+      if (account.password.length < 6) {
+        setError(accountRequired ? "Escribe tu contraseña (al menos 6 caracteres)." : "Para cambiar el usuario escribe tu contraseña (al menos 6 caracteres).");
+        return;
+      }
+      if (account.password !== account.confirm) {
+        setError("Las dos contraseñas no son iguales.");
+        return;
+      }
+    }
+    if (accountRequired && !account.noted) {
+      setError("Marca la casilla cuando hayas anotado tu usuario y contraseña.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const body: Record<string, string> = {};
+      if (usernameChanged) body.username = username;
+      if (name && name !== user.displayName) body.displayName = name;
+      if (needsPassword) body.password = account.password;
+      if (Object.keys(body).length) {
+        await apiFetch(`/api/users/${user.id}`, { method: "PATCH", token, body: JSON.stringify(body) });
+      }
+      if (needsPassword) {
+        // Entra de nuevo con los datos nuevos: la sesión anterior deja de valer al cambiar la clave.
+        await login({ organizationSlug: organization.slug, username, password: account.password });
+      } else if (body.displayName) {
+        void refreshMe();
+      }
+      setAccount((a) => ({ ...a, username, password: "", confirm: "" }));
+      go(1);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo guardar tu usuario.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Cajeros que van a usar la caja (el administrador ya se configuró en el paso «cuenta»). */
+  async function saveUsers() {
+    if (!token || !user) return;
     const pending = cashiers.filter((c) => c.displayName.trim() || c.username.trim() || c.password);
     if (pending.some((c) => !c.displayName.trim() || !c.username.trim() || c.password.length < 6)) {
       setError("Cada cajero necesita nombre, usuario y una contraseña de al menos 6 caracteres.");
@@ -272,14 +327,6 @@ export function OnboardingWizard() {
     setBusy(true);
     setError("");
     try {
-      const name = adminName.trim();
-      if (adminPassword || (name && name !== user.displayName)) {
-        await apiFetch(`/api/users/${user.id}`, {
-          method: "PATCH",
-          token,
-          body: JSON.stringify({ ...(name ? { displayName: name } : {}), ...(adminPassword ? { password: adminPassword } : {}) }),
-        });
-      }
       for (const c of pending) {
         await apiFetch("/api/users", {
           method: "POST",
@@ -289,8 +336,6 @@ export function OnboardingWizard() {
         // Ya creado: si otro falla y se reintenta, no se duplica.
         setCashiers((list) => list.filter((x) => x.key !== c.key));
       }
-      setAdminPassword("");
-      void refreshMe();
       go(1);
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudieron guardar los usuarios.");
@@ -336,7 +381,7 @@ export function OnboardingWizard() {
             ) : (
               <span className="flex-1" />
             )}
-            {step !== "listo" ? (
+            {step !== "listo" && !mustStay ? (
               <button
                 type="button"
                 onClick={() => void skip()}
@@ -352,7 +397,8 @@ export function OnboardingWizard() {
             onSubmit={(e) => {
               e.preventDefault();
               if (busy) return;
-              if (step === "cobro") void finish();
+              if (step === "cuenta") void saveAccount();
+              else if (step === "cobro") void finish();
               else if (step === "usuarios") void saveUsers();
               else if (step !== "listo") go(1);
             }}
@@ -361,14 +407,18 @@ export function OnboardingWizard() {
               {progressIndex >= 0 ? (
                 <p className="text-xs font-semibold text-pf-primary-hover">Paso {progressIndex + 1} de {PROGRESS_STEPS.length}</p>
               ) : null}
-              {step === "usuarios" ? (
-                <UsersStep
+              {step === "cuenta" ? (
+                <AccountStep
                   headingRef={headingRef}
-                  username={user?.username ?? "admin"}
+                  required={accountRequired}
+                  account={account}
+                  setAccount={setAccount}
                   adminName={adminName}
                   setAdminName={setAdminName}
-                  adminPassword={adminPassword}
-                  setAdminPassword={setAdminPassword}
+                />
+              ) : step === "usuarios" ? (
+                <UsersStep
+                  headingRef={headingRef}
                   cashiers={cashiers}
                   setCashiers={setCashiers}
                   addCashier={() => setCashiers((l) => [...l, { key: cashierKey.current++, displayName: "", username: "", password: "" }])}
@@ -376,7 +426,7 @@ export function OnboardingWizard() {
               ) : step === "descargar" ? (
                 <DownloadStep headingRef={headingRef} />
               ) : (
-                <StepBody step={step} draft={draft} set={set} headingRef={headingRef} goTo={goTo} />
+                <StepBody step={step} draft={draft} set={set} headingRef={headingRef} goTo={goTo} loginName={(user?.username ?? "admin").toLowerCase()} />
               )}
               {error ? (
                 <p role="alert" className="mt-4 rounded-lg border border-pf-danger/35 bg-pf-danger-soft px-3 py-2 text-sm font-medium text-pf-danger">
@@ -435,12 +485,14 @@ function StepBody({
   set,
   headingRef,
   goTo,
+  loginName,
 }: {
   step: StepId;
   draft: Draft;
   set: <K extends keyof Draft>(key: K, value: Draft[K]) => void;
   headingRef: RefObject<HTMLHeadingElement | null>;
   goTo: (path: string) => void;
+  loginName: string;
 }) {
   const heading = (text: string) => (
     <h2 id="pf-ob-title" ref={headingRef} tabIndex={-1} className="mt-1 text-2xl font-semibold tracking-tight text-pf-text outline-none">
@@ -454,7 +506,7 @@ function StepBody({
       return (
         <>
           {heading("Configuremos tu caja")}
-          {lead("Responde unas preguntas y la caja quedará funcionando como trabaja tu negocio. Al final creas a tus cajeros y descargas el programa. Toma unos 3 minutos.")}
+          {lead("Primero eliges tu usuario y contraseña para entrar. Luego unas preguntas para que la caja funcione como trabaja tu negocio, creas a tus cajeros y descargas el programa. Toma unos 3 minutos.")}
           <p className="mt-4 text-sm leading-6 text-pf-text-tertiary">A la izquierda verás en cada pregunta cómo se comporta la caja con lo que elijas.</p>
           <p className="mt-4 text-xs text-pf-muted">Todo se puede cambiar después en Configuración.</p>
         </>
@@ -463,8 +515,8 @@ function StepBody({
     case "negocio":
       return (
         <>
-          {heading("¿Cómo se llama tu negocio?")}
-          {lead("Estos datos salen impresos en cada ticket. Solo el nombre es obligatorio.")}
+          {heading("Confirma los datos de tu negocio")}
+          {lead("Ya pusimos el nombre que escribiste al crear la empresa. Revísalo y, si quieres que salgan en el ticket, agrega el RTN, el teléfono y la dirección.")}
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <label className="text-sm font-medium text-pf-text sm:col-span-2">
               Nombre del negocio
@@ -570,6 +622,7 @@ function StepBody({
         </>
       );
 
+    case "cuenta":
     case "usuarios":
     case "descargar":
       return null;
@@ -578,6 +631,10 @@ function StepBody({
       return (
         <>
           {heading("Tu caja ya está configurada")}
+          <p className="mt-3 flex items-center gap-2 rounded-lg border border-pf-primary/40 bg-pf-primary-soft/60 px-3.5 py-2.5 text-sm text-pf-text">
+            <KeyRound className="size-4 shrink-0 text-pf-primary-hover" aria-hidden />
+            <span>Para entrar: usuario <strong className="font-mono">{loginName}</strong> (o tu correo) y tu contraseña.</span>
+          </p>
           {lead("Para empezar a vender te falta esto:")}
           <ol className="mt-4 grid gap-2.5">
             <NextAction n={1} title="Agrega tus productos" text="Uno por uno o subiendo tu lista de Excel." onClick={() => goTo("/productos")} />
@@ -691,6 +748,8 @@ function Illustration({ step, draft, symbol, businessName }: { step: StepId; dra
       return <StockDemo allowNegative={draft.allowNegative} key={String(draft.allowNegative)} />;
     case "cobro":
       return <CheckoutPreview draft={draft} symbol={symbol} />;
+    case "cuenta":
+      return <AccountArt />;
     case "usuarios":
       return <UsersArt />;
     case "descargar":
@@ -895,7 +954,7 @@ function TicketPreview({ draft, businessName, symbol }: { draft: Draft; business
 }
 
 function WelcomeArt() {
-  const items = ["Datos del ticket", "Lector de código de barras", "Producto agotado", "Formas de pago", "Usuarios", "Programa para Windows"];
+  const items = ["Tu usuario y contraseña", "Datos del ticket", "Lector de código de barras", "Producto agotado", "Formas de pago", "Usuarios", "Programa para Windows"];
   return (
     <div className="w-full max-w-[16rem]" aria-hidden>
       <p className="mb-3 text-[11px] font-semibold uppercase tracking-wide text-pf-primary-hover">Vas a configurar</p>
@@ -927,23 +986,115 @@ function DoneArt() {
   );
 }
 
-function UsersStep({
+type AccountDraft = { username: string; password: string; confirm: string; noted: boolean };
+
+function AccountStep({
   headingRef,
-  username,
+  required,
+  account,
+  setAccount,
   adminName,
   setAdminName,
-  adminPassword,
-  setAdminPassword,
+}: {
+  headingRef: RefObject<HTMLHeadingElement | null>;
+  required: boolean;
+  account: AccountDraft;
+  setAccount: (fn: (a: AccountDraft) => AccountDraft) => void;
+  adminName: string;
+  setAdminName: (v: string) => void;
+}) {
+  const field = (key: "username" | "password" | "confirm") => (e: React.ChangeEvent<HTMLInputElement>) =>
+    setAccount((a) => ({ ...a, [key]: e.target.value }));
+  const shown = account.username.trim().toLowerCase() || "…";
+  return (
+    <>
+      <h2 id="pf-ob-title" ref={headingRef} tabIndex={-1} className="mt-1 text-2xl font-semibold tracking-tight text-pf-text outline-none">
+        Tu usuario para entrar
+      </h2>
+      <p className="mt-2 text-sm leading-6 text-pf-text-tertiary">
+        Tú eres el <strong className="text-pf-text">administrador</strong>: el dueño de esta caja. Con este usuario y contraseña entras a MultiPOS en
+        cualquier computadora, también en el programa de Windows.
+      </p>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <label className="text-sm font-medium text-pf-text">
+          Usuario
+          <input
+            className={`${inputClass} font-mono`}
+            value={account.username}
+            onChange={field("username")}
+            maxLength={64}
+            autoCapitalize="none"
+            autoComplete="username"
+            spellCheck={false}
+            required
+          />
+        </label>
+        <label className="text-sm font-medium text-pf-text">
+          Tu nombre
+          <input className={inputClass} value={adminName} onChange={(e) => setAdminName(e.target.value)} maxLength={100} placeholder="Ej. María López" autoComplete="name" />
+        </label>
+        <label className="text-sm font-medium text-pf-text">
+          Contraseña{required ? "" : <span className="font-normal text-pf-muted"> (vacía = sigue igual)</span>}
+          <input className={inputClass} type="password" value={account.password} onChange={field("password")} autoComplete="new-password" required={required} />
+        </label>
+        <label className="text-sm font-medium text-pf-text">
+          Repite la contraseña
+          <input className={inputClass} type="password" value={account.confirm} onChange={field("confirm")} autoComplete="new-password" required={required} />
+        </label>
+      </div>
+      <p className="mt-2 text-xs text-pf-muted">Puede ser la misma que pusiste al crear la empresa. Mínimo 6 caracteres.</p>
+      <div className="mt-4 rounded-xl border border-pf-primary/40 bg-pf-primary-soft/60 p-3.5 text-sm text-pf-text">
+        <p>
+          Para entrar escribirás: usuario <strong className="font-mono">{shown}</strong> (o tu correo) y esta contraseña.
+        </p>
+        {required ? (
+          <label className="mt-2.5 flex items-start gap-2.5 font-medium">
+            <input
+              type="checkbox"
+              className="mt-0.5 size-4 accent-[color:var(--pf-primary)]"
+              checked={account.noted}
+              onChange={(e) => setAccount((a) => ({ ...a, noted: e.target.checked }))}
+            />
+            Ya anoté mi usuario y contraseña en un lugar seguro.
+          </label>
+        ) : null}
+      </div>
+      <p className="mt-3 text-xs text-pf-muted">Al seguir, entramos de nuevo con estos datos para comprobar que funcionan.</p>
+    </>
+  );
+}
+
+function AccountArt() {
+  return (
+    <div className="w-full max-w-[16rem]" aria-hidden>
+      <div className="pf-ob-pop rounded-2xl border border-pf-border bg-pf-surface-elevated p-4 shadow-[var(--pf-shadow-card)]">
+        <div className="flex items-center gap-3">
+          <span className="grid size-10 place-items-center rounded-full bg-pf-primary text-[color:var(--pf-primary-foreground)]">
+            <KeyRound className="size-5" />
+          </span>
+          <span>
+            <span className="block text-sm font-semibold text-pf-text">Administrador</span>
+            <span className="block text-xs text-pf-text-tertiary">El dueño de la caja</span>
+          </span>
+        </div>
+        <div className="pf-ob-rise mt-4 rounded-lg border border-pf-border bg-pf-surface px-3 py-2 text-xs text-pf-text-tertiary" style={{ animationDelay: "160ms" }}>
+          Usuario <span className="ml-1 font-mono text-sm text-pf-text">admin</span>
+        </div>
+        <div className="pf-ob-rise mt-2 rounded-lg border border-pf-border bg-pf-surface px-3 py-2 text-xs text-pf-text-tertiary" style={{ animationDelay: "300ms" }}>
+          Contraseña <span className="ml-1 tracking-widest text-pf-text">••••••</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function UsersStep({
+  headingRef,
   cashiers,
   setCashiers,
   addCashier,
 }: {
   headingRef: RefObject<HTMLHeadingElement | null>;
-  username: string;
-  adminName: string;
-  setAdminName: (v: string) => void;
-  adminPassword: string;
-  setAdminPassword: (v: string) => void;
   cashiers: NewCashier[];
   setCashiers: (fn: (list: NewCashier[]) => NewCashier[]) => void;
   addCashier: () => void;
@@ -953,24 +1104,11 @@ function UsersStep({
   return (
     <>
       <h2 id="pf-ob-title" ref={headingRef} tabIndex={-1} className="mt-1 text-2xl font-semibold tracking-tight text-pf-text outline-none">
-        ¿Quién va a usar la caja?
+        ¿Quién más va a usar la caja?
       </h2>
       <p className="mt-2 text-sm leading-6 text-pf-text-tertiary">
-        Tú eres el administrador. Agrega a tus cajeros: cada uno entra con su usuario y contraseña, y las ventas quedan a su nombre.
+        Agrega a tus cajeros: cada uno entra con su propio usuario y contraseña, y las ventas quedan a su nombre. Si trabajas solo, sigue sin agregar a nadie.
       </p>
-      <div className="mt-4 rounded-xl border border-pf-primary/40 bg-pf-primary-soft/60 p-3.5">
-        <p className="text-xs font-semibold text-pf-primary-hover">Administrador · usuario <span className="font-mono">{username}</span> o tu correo</p>
-        <div className="mt-2 grid gap-3 sm:grid-cols-2">
-          <label className="text-sm font-medium text-pf-text">
-            Tu nombre
-            <input className={inputClass} value={adminName} onChange={(e) => setAdminName(e.target.value)} maxLength={100} placeholder="Ej. María López" autoComplete="name" />
-          </label>
-          <label className="text-sm font-medium text-pf-text">
-            Contraseña <span className="font-normal text-pf-muted">(vacía = la del registro)</span>
-            <input className={inputClass} type="password" value={adminPassword} onChange={(e) => setAdminPassword(e.target.value)} autoComplete="new-password" />
-          </label>
-        </div>
-      </div>
       {cashiers.map((c, i) => (
         <div key={c.key} className="pf-ob-rise mt-3 rounded-xl border border-pf-border bg-pf-surface p-3.5">
           <div className="flex items-center justify-between">

@@ -299,3 +299,8 @@ Una devolución se guarda como una venta en negativo que apunta a la original: l
 | PI9 | Una sesión normal usada como llave | ✅ 401 |
 | PI10 | «admin» con la misma clave en dos empresas | ✅ 409: pide el enlace de la empresa (no dice cuáles) |
 | PI11 | «Crear mi empresa» desde la pantalla de entrada del sistema | ⚠️ no completado en navegador: el límite de 3 altas por conexión lo frenó (mensaje correcto); usa el mismo camino que la landing (PI1) |
+| PI12 | Asistente, paso 1 «Tu usuario para entrar»: cambiar usuario, nombre y contraseña (dos veces) + casilla «Ya anoté…» | ✅ guarda, vuelve a entrar con los datos nuevos y sigue; «Hacerlo después» y Esc no aparecen hasta completarlo |
+| PI13 | Contraseñas distintas en el paso de cuenta | ✅ «Las dos contraseñas no son iguales» |
+| PI14 | Cambiar el usuario a uno que ya existe / con espacios | ✅ 409 «ya existe» / 400 |
+| PI15 | Después del cambio: entrar con el usuario nuevo (mayúsculas o minúsculas), con el correo y con el viejo | ✅ 200 / 200 / 401 |
+| PI16 | Usuarios → Editar: el usuario ya se puede cambiar (para el propio, pide la contraseña y vuelve a entrar) | ✅ |
