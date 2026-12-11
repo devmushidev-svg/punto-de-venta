@@ -22,6 +22,15 @@ export type OrgInfo = {
   country?: string;
 };
 
+type LoginResponse = {
+  token: string;
+  trustedDevice?: string;
+  user: UserInfo;
+  organization: OrgInfo;
+  branch?: BranchInfo;
+  device?: DeviceInfo;
+};
+
 export type BranchInfo = { id: string; code: string; name: string };
 export type DeviceInfo = { id: string; code: string; name: string; mode: string; invoiceSeries: string };
 
@@ -39,7 +48,9 @@ type AuthState = {
     organizationId?: string;
     username: string;
     password: string;
-  }) => Promise<void>;
+  }) => Promise<OrgInfo>;
+  /** Entrada directa con la llave de un solo uso que entrega el alta de la empresa. */
+  loginWithSetupToken: (setupToken: string) => Promise<OrgInfo>;
   logout: () => void;
   refreshMe: () => Promise<void>;
 };
@@ -140,21 +151,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [refreshMe]);
 
-  const login = useCallback(
-    async (p: { organizationSlug?: string; organizationId?: string; username: string; password: string }) => {
-      const apiBase = getApiBase();
-      const res = await apiFetch<{ token: string; trustedDevice?: string; user: UserInfo; organization: OrgInfo; branch?: BranchInfo; device?: DeviceInfo }>("/auth/login", {
-        method: "POST",
-        token: null,
-        body: JSON.stringify({
-          organizationSlug: p.organizationSlug,
-          organizationId: p.organizationId,
-          username: p.username,
-          password: p.password,
-          trustedDevice: trustedDeviceFor(p.organizationSlug),
-        }),
-      });
-      if (getApiBase() !== apiBase) throw new Error("La conexión cambió. Intenta iniciar sesión de nuevo.");
+  const applySession = useCallback(
+    (res: LoginResponse, apiBase: string) => {
       saveSessionToken(res.token, apiBase);
       saveTrustedDevice(res.organization.slug, res.trustedDevice);
       // Quien entra con su clave no hereda la pantalla bloqueada del turno anterior.
@@ -172,8 +170,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         displayName: res.user.displayName,
         role: res.user.role,
       });
+      return res.organization;
     },
     []
+  );
+
+  const login = useCallback(
+    async (p: { organizationSlug?: string; organizationId?: string; username: string; password: string }) => {
+      const apiBase = getApiBase();
+      const res = await apiFetch<LoginResponse>("/auth/login", {
+        method: "POST",
+        token: null,
+        body: JSON.stringify({
+          organizationSlug: p.organizationSlug,
+          organizationId: p.organizationId,
+          username: p.username,
+          password: p.password,
+          trustedDevice: trustedDeviceFor(p.organizationSlug),
+        }),
+      });
+      if (getApiBase() !== apiBase) throw new Error("La conexión cambió. Intenta iniciar sesión de nuevo.");
+      return applySession(res, apiBase);
+    },
+    [applySession]
+  );
+
+  const loginWithSetupToken = useCallback(
+    async (setupToken: string) => {
+      const apiBase = getApiBase();
+      const res = await apiFetch<LoginResponse>("/auth/setup-session", {
+        method: "POST",
+        token: null,
+        body: JSON.stringify({ token: setupToken }),
+      });
+      return applySession(res, apiBase);
+    },
+    [applySession]
   );
 
   const logout = useCallback(() => {
@@ -187,8 +219,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ token, user, organization, branch, device, loading, login, logout, refreshMe }),
-    [token, user, organization, branch, device, loading, login, logout, refreshMe]
+    () => ({ token, user, organization, branch, device, loading, login, loginWithSetupToken, logout, refreshMe }),
+    [token, user, organization, branch, device, loading, login, loginWithSetupToken, logout, refreshMe]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

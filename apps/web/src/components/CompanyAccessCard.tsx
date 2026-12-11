@@ -73,8 +73,7 @@ export function CompanyAccessCard({ slug, companyName }: { slug: string; company
             </a>
             <a
               href={WINDOWS_APP_URL}
-              target="_blank"
-              rel="noreferrer"
+              download
               className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-pf-border px-3 font-semibold text-pf-text hover:bg-pf-surface"
             >
               <Printer className="h-4 w-4" aria-hidden />

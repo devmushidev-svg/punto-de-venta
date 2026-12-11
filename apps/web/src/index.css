@@ -1689,3 +1689,70 @@ body {
   }
 
 }
+
+/* Entrada directa tras crear la empresa: tarjeta suave y rueda de espera. */
+.pf-welcome-card {
+  animation: pf-welcome-rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.pf-welcome-spinner {
+  width: 1.1rem;
+  height: 1.1rem;
+  border-radius: 9999px;
+  border: 2px solid color-mix(in srgb, var(--pf-primary) 25%, transparent);
+  border-top-color: var(--pf-primary);
+  animation: pf-welcome-spin 0.8s linear infinite;
+}
+@keyframes pf-welcome-rise {
+  from { opacity: 0; transform: translateY(18px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes pf-welcome-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pf-welcome-card {
+    animation: none;
+  }
+}
+@keyframes pf-ob-beam-kf { 0% { opacity: 0; transform: translateY(0); } 4% { opacity: 1; } 32% { opacity: 1; transform: translateY(34px); } 36%, 100% { opacity: 0; transform: translateY(34px); } }
+@keyframes pf-ob-t1-kf { 0%, 5% { opacity: 0; } 6%, 95% { opacity: 1; } 99%, 100% { opacity: 0; } }
+@keyframes pf-ob-t2-kf { 0%, 11% { opacity: 0; } 12%, 95% { opacity: 1; } 99%, 100% { opacity: 0; } }
+@keyframes pf-ob-t3-kf { 0%, 17% { opacity: 0; } 18%, 95% { opacity: 1; } 99%, 100% { opacity: 0; } }
+@keyframes pf-ob-t4-kf { 0%, 23% { opacity: 0; } 24%, 95% { opacity: 1; } 99%, 100% { opacity: 0; } }
+@keyframes pf-ob-caret-kf { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+@keyframes pf-ob-tap-kf { 0%, 54% { opacity: 0; transform: scale(0.4); } 58% { opacity: 1; transform: scale(1); } 64%, 100% { opacity: 0; transform: scale(1.5); } }
+@keyframes pf-ob-tap2-kf { 0%, 32% { opacity: 0; } 35% { opacity: 1; } 39%, 60% { opacity: 0; } 63% { opacity: 1; } 67%, 100% { opacity: 0; } }
+
+.pf-ob-backdrop { animation: pf-ob-fade 200ms ease-out both; }
+.pf-ob-panel { animation: pf-ob-sheet 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.pf-ob-step { animation: pf-ob-in-forward 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.pf-ob-step.pf-ob-back { animation-name: pf-ob-in-back; }
+.pf-ob-art { animation: pf-ob-art-in 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.pf-ob-rise { animation: pf-ob-rise-kf 340ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.pf-ob-pop { animation: pf-ob-pop-kf 380ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.pf-ob-check { stroke-dasharray: 70; animation: pf-ob-check-kf 520ms 180ms cubic-bezier(0.3, 0.8, 0.3, 1) both; }
+
+.pf-ob-p1 { animation: pf-ob-k1 5s ease-in-out infinite; }
+.pf-ob-p12 { animation: pf-ob-k12 5s ease-in-out infinite; }
+.pf-ob-p2 { animation: pf-ob-k2 5s ease-in-out infinite; }
+.pf-ob-p23 { animation: pf-ob-k23 5s ease-in-out infinite; }
+.pf-ob-p3 { animation: pf-ob-k3 5s ease-in-out infinite; }
+.pf-ob-p3.pf-ob-shake { animation-name: pf-ob-k3shake; }
+.pf-ob-beam { animation: pf-ob-beam-kf 5s ease-in-out infinite; }
+.pf-ob-t1 { animation: pf-ob-t1-kf 5s linear infinite; }
+.pf-ob-t2 { animation: pf-ob-t2-kf 5s linear infinite; }
+.pf-ob-t3 { animation: pf-ob-t3-kf 5s linear infinite; }
+.pf-ob-t4 { animation: pf-ob-t4-kf 5s linear infinite; }
+.pf-ob-caret { animation: pf-ob-caret-kf 1s steps(1) infinite; }
+.pf-ob-tap { animation: pf-ob-tap-kf 5s ease-out infinite; }
+.pf-ob-tap2 { animation: pf-ob-tap2-kf 5s ease-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pf-ob-backdrop, .pf-ob-panel, .pf-ob-step, .pf-ob-art, .pf-ob-rise, .pf-ob-pop, .pf-ob-check,
+  .pf-ob-p1, .pf-ob-p12, .pf-ob-p2, .pf-ob-p23, .pf-ob-p3, .pf-ob-beam,
+  .pf-ob-t1, .pf-ob-t2, .pf-ob-t3, .pf-ob-t4, .pf-ob-caret, .pf-ob-tap, .pf-ob-tap2 {
+    animation: none !important;
+  }
+  .pf-ob-p1, .pf-ob-p12, .pf-ob-p2, .pf-ob-beam, .pf-ob-tap, .pf-ob-tap2 { opacity: 0; }
+  .pf-ob-check { stroke-dashoffset: 0; }
+}

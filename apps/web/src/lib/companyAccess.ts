@@ -49,8 +49,12 @@ export function companyLogoSrc(url: string | null | undefined): string {
   return u.startsWith("/") ? apiUrl(u) : u;
 }
 
-/** Página de descargas de la app de Windows (siempre la última versión publicada). */
-export const WINDOWS_APP_URL = "https://github.com/devmushidev-svg/punto-de-venta/releases/latest";
+/**
+ * Descarga directa del instalador de Windows desde la dirección del propio sistema: el
+ * navegador baja el .exe sin abrir ninguna otra página. La redirección al archivo vive en
+ * apps/web/vercel.json (actualizarla al publicar una versión nueva del instalador).
+ */
+export const WINDOWS_APP_URL = "/descargar/windows";
 
 /**
  * Marca de «computadora de la tienda» que da la API al entrar bien (una por empresa).

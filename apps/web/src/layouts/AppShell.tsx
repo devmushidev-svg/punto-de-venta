@@ -45,6 +45,7 @@ import { hasPermission, PERMISSION_KEYS, type PermissionKey } from "../lib/permi
 import { BrandLockup } from "../components/BrandLogo";
 import { Button } from "../components/ui";
 import { OfflineBadge } from "../components/OfflineBadge";
+import { OnboardingWizard } from "../components/OnboardingWizard";
 import { AppAmbient } from "../components/AppAmbient";
 import { getDesktop } from "../lib/desktop";
 import { isScreenLockSaved, saveScreenLock, SCREEN_LOCK_KEY } from "../lib/screenLock";
@@ -1294,6 +1295,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
             </div>
           </div>
         ) : null}
+        {!hideChromeForPrint ? <OnboardingWizard /> : null}
       </div>
     </SaleDocumentToolbarSetterContext.Provider>
   );

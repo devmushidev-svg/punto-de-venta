@@ -127,6 +127,25 @@ export function signTrustedDevice(orgId: string, deviceId: string): string {
   return jwt.sign({ purpose: "device", org: orgId, dev: deviceId }, SECRET, { expiresIn: "365d", algorithm: TOKEN_ALGORITHM });
 }
 
+/**
+ * Llave de un solo uso para entrar al sistema justo después de crear la empresa en la página
+ * de ventas, sin volver a escribir la contraseña. Dura 15 minutos y no sirve como sesión.
+ */
+export function signSetupToken(userId: string, orgId: string, nonce: string): string {
+  return jwt.sign({ purpose: "setup", usr: userId, org: orgId, jti: nonce }, SECRET, { expiresIn: "15m", algorithm: TOKEN_ALGORITHM });
+}
+
+export function verifySetupToken(token: unknown): { userId: string; orgId: string; nonce: string } | null {
+  if (typeof token !== "string" || !token || token.length > 2000) return null;
+  try {
+    const d = jwt.verify(token, SECRET, { algorithms: [TOKEN_ALGORITHM] });
+    if (typeof d !== "object" || d.purpose !== "setup" || typeof d.usr !== "string" || typeof d.org !== "string" || typeof d.jti !== "string") return null;
+    return { userId: d.usr, orgId: d.org, nonce: d.jti };
+  } catch {
+    return null;
+  }
+}
+
 export function verifyTrustedDevice(token: unknown): { orgId: string; deviceId: string } | null {
   if (typeof token !== "string" || !token || token.length > 2000) return null;
   try {
