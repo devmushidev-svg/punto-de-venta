@@ -515,8 +515,8 @@ function StepBody({
     case "negocio":
       return (
         <>
-          {heading("¿Cómo se llama tu negocio?")}
-          {lead("Estos datos salen impresos en cada ticket. Solo el nombre es obligatorio.")}
+          {heading("Confirma los datos de tu negocio")}
+          {lead("Ya pusimos el nombre que escribiste al crear la empresa. Revísalo y, si quieres que salgan en el ticket, agrega el RTN, el teléfono y la dirección.")}
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <label className="text-sm font-medium text-pf-text sm:col-span-2">
               Nombre del negocio
