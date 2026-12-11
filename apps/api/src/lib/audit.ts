@@ -156,6 +156,12 @@ const RULES: Record<string, Rule> = {
     entityId: params.id,
     summary: `Eliminó la factura ${before ? invoiceOf(before) : params.id} por ${money(before?.total)}. Motivo: ${str(body.reason) || "—"}`,
   }),
+  "POST /api/sales/:id/returns": ({ res, body, params }) => ({
+    action: "Registró devolución",
+    entityType: "venta",
+    entityId: params.id,
+    summary: `Devolución de productos por ${money(res.amount)}. Motivo: ${str(body.reason) || "—"}`,
+  }),
   "POST /api/quotes/:id/convert-to-sale": ({ res, params }) => {
     const sale = obj(res.sale ?? res);
     return { action: "Convirtió cotización", entityType: "venta", entityId: str(sale.id) || params.id, summary: `Convirtió una cotización en la venta ${invoiceOf(sale)} por ${money(sale.total)}` };

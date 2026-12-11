@@ -88,3 +88,18 @@ export function parseGzipJsonBody(bytes: Uint8Array, maxBytes: number): GzipJson
   if (badId) return { ok: false, status: 400, error: `${badId} debe ser un identificador (texto)` };
   return { ok: true, value: parsed as Record<string, unknown> };
 }
+
+/** Correo con forma de correo: algo@dominio.tld, sin espacios ni caracteres que rompan un encabezado. */
+export function isValidEmail(value: string): boolean {
+  return value.length <= 200 && /^[^\s@<>"'(),;:\\]+@[^\s@<>"'(),;:\\]+\.[A-Za-z]{2,}$/.test(value);
+}
+
+/** RTN comparable: sin espacios ni guiones. «0801-1999-123456» y «08011999123456» son el mismo. */
+export function taxIdKey(value: unknown): string {
+  return typeof value === "string" ? value.replace(/[\s-]/g, "").toUpperCase() : "";
+}
+
+/** RTN que varios negocios usan para «cualquier cliente» (solo ceros o nueves): no cuenta como duplicado. */
+export function isGenericTaxId(key: string): boolean {
+  return key.length === 0 || /^(\d)\1*$/.test(key);
+}

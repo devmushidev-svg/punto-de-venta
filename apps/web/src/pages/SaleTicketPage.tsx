@@ -196,12 +196,15 @@ export function SaleTicketPage() {
   const creditSale = sale ? isCreditSaleTerm(sale.terms) : false;
   const plainStyle = ticket.receiptStyle === "plain";
   const copies = Array.from({ length: ticket.copies }, (_, i) => i);
-  const cai = sar.cai?.trim();
-  const rangeStart = sar.rangeStartLabel?.trim();
-  const rangeEnd = sar.rangeEndLabel?.trim();
+  // Una devolución es un documento interno: no lleva datos fiscales (CAI, rango autorizado).
+  const isReturn = sale?.status === "DEVOLUCION";
+  const cai = isReturn ? "" : sar.cai?.trim();
+  const rangeStart = isReturn ? "" : sar.rangeStartLabel?.trim();
+  const rangeEnd = isReturn ? "" : sar.rangeEndLabel?.trim();
   const exemptLabels = sar.exemptBuyerLabels ?? ["N. ORDEN DE COMPRA EXENTA:", "N. CONST. REGISTRO EXONERADO:", "N. REGISTRO SAG:"];
   const saleDateTime = sale ? ticketDateTime(sale.saleDate) : null;
-  const rangeValidUntilLabel = formatCalendarDate(sar.rangeValidUntil ?? "");
+  const rangeValidUntilLabel = isReturn ? "" : formatCalendarDate(sar.rangeValidUntil ?? "");
+  const footerSar = isReturn ? "" : (sar.footerSar ?? "");
 
   if (!sale) {
     return (
@@ -273,8 +276,18 @@ export function SaleTicketPage() {
 
         <div className="mt-3 text-center font-bold uppercase">
           {copies.length > 1 ? <p>{copy === 0 ? "ORIGINAL" : "COPIA"}</p> : null}
-          <p>{ticket.title.trim() || "FACTURA"}</p>
-          <p>{sale.invoiceNumber ?? sale.id.slice(0, 8)}</p>
+          {isReturn ? (
+            <>
+              <p>DEVOLUCIÓN</p>
+              <p>DE LA FACTURA {sale.returnOf?.invoiceNumber ?? "—"}</p>
+              <p className="font-normal normal-case">Comprobante interno, no es factura</p>
+            </>
+          ) : (
+            <>
+              <p>{ticket.title.trim() || "FACTURA"}</p>
+              <p>{sale.invoiceNumber ?? sale.id.slice(0, 8)}</p>
+            </>
+          )}
         </div>
         <div className="mt-2 flex justify-between gap-2">
           <span>FECHA: {saleDateTime?.date}</span>
@@ -400,13 +413,13 @@ export function SaleTicketPage() {
             ) : null}
             {cai ? <p className="mt-3 text-center [overflow-wrap:anywhere]">CAI: {cai}</p> : null}
             <p className="mt-2 text-center">ORIGINAL: CLIENTE / COPIA: EMISOR</p>
-            {rangeStart || rangeEnd || rangeValidUntilLabel || sar.footerSar ? (
+            {rangeStart || rangeEnd || rangeValidUntilLabel || footerSar ? (
               <p className="whitespace-pre-line text-center leading-snug">
                 {rangeStart && rangeEnd ? `RANGO AUTORIZADO:\n${rangeStart} AL ${rangeEnd}\n` : ""}
                 {rangeStart && !rangeEnd ? `NÚMERO INICIAL AUTORIZADO: ${rangeStart}\n` : ""}
                 {rangeEnd && !rangeStart ? `NÚMERO FINAL AUTORIZADO: ${rangeEnd}\n` : ""}
                 {rangeValidUntilLabel ? `FECHA LÍMITE DE EMISIÓN: ${rangeValidUntilLabel}\n` : ""}
-                {sar.footerSar?.trim() ?? ""}
+                {footerSar.trim()}
               </p>
             ) : null}
           </>

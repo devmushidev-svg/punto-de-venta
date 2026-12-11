@@ -23,6 +23,7 @@ export function cashMovementDelta(category: string, amount: number): number {
     case "GASTO":
     case "RETIRO":
     case "AJUSTE_TARJETA":
+    case "DEVOLUCION": // dinero devuelto a un cliente por productos devueltos
       return -a;
     default:
       return 0;

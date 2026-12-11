@@ -1,9 +1,10 @@
-import { Columns3, Eye, FileText, FilterX, History, Inbox, Pencil, Plus, Printer, RefreshCw, Trash2 } from "lucide-react";
+import { Columns3, Eye, FileText, FilterX, History, Inbox, Pencil, Plus, Printer, RefreshCw, Trash2, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { useSaleDocumentToolbarSetter } from "../layouts/SaleDocumentToolbarContext";
+import { SaleReturnModal } from "../components/SaleReturnModal";
 import { Button, Card, EmptyState, Input, Modal, PaginationBar, Select, Textarea } from "../components/ui";
 import { formatDateOnly, formatMoney, formatTimeOnly } from "../lib/format";
 import { hasPermission, PERMISSION_KEYS } from "../lib/permissions";
@@ -25,6 +26,7 @@ type DeletedSale = {
 };
 
 function saleStatus(s: Sale): string {
+  if (s.status === "DEVOLUCION") return "DEVOLUCIÓN";
   const balance = s.total - s.paid;
   if (balance > 0.009) {
     return isCreditSaleTerm(s.terms) ? "CRÉDITO" : "PENDIENTE";
@@ -74,6 +76,7 @@ export function SalesPage() {
   const searchRef = useRef<HTMLInputElement | null>(null);
 
   const selectedSale = list.find((s) => s.id === selectedSaleId) ?? null;
+  const selectedIsReturn = selectedSale?.status === "DEVOLUCION";
   const [auditOpen, setAuditOpen] = useState(false);
   const [audit, setAudit] = useState<DeletedSale[] | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -81,6 +84,7 @@ export function SalesPage() {
   const [adminPassword, setAdminPassword] = useState("");
   const [deleteErr, setDeleteErr] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const [returnOpen, setReturnOpen] = useState(false);
 
   const [colVis, setColVis] = useState<Record<SalesColKey, boolean>>(SALES_LIST_COL_DEFAULT);
   const [colsOpen, setColsOpen] = useState(false);
@@ -181,7 +185,9 @@ export function SalesPage() {
   }
 
   function openSale(saleId: string) {
-    navigate(canEditSales ? `/ventas/${saleId}/editar` : `/ventas/${saleId}/ticket`);
+    // Una devolución no se edita: se abre su comprobante.
+    const editable = canEditSales && list.find((x) => x.id === saleId)?.status !== "DEVOLUCION";
+    navigate(editable ? `/ventas/${saleId}/editar` : `/ventas/${saleId}/ticket`);
   }
 
   useLayoutEffect(() => {
@@ -205,14 +211,14 @@ export function SalesPage() {
       } else if (e.key === "p" || e.key === "P") {
         e.preventDefault();
         triggerDirectPrint(selectedSaleId, "ticket");
-      } else if ((e.key === "e" || e.key === "E") && canEditSales) {
+      } else if ((e.key === "e" || e.key === "E") && canEditSales && !selectedIsReturn) {
         e.preventDefault();
         navigate(`/ventas/${selectedSaleId}/editar`);
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [canEditSales, load, navigate, selectedSaleId, triggerDirectPrint]);
+  }, [canEditSales, load, navigate, selectedIsReturn, selectedSaleId, triggerDirectPrint]);
 
   return (
     <div className="flex min-h-0 flex-col gap-4 pf-safe-page">
@@ -464,7 +470,7 @@ export function SalesPage() {
                   type="button"
                   variant="secondary"
                   className="min-h-8 px-2.5 text-xs"
-                  disabled={!selectedSaleId}
+                  disabled={!selectedSaleId || selectedIsReturn}
                   onClick={() => selectedSaleId && navigate(`/ventas/${selectedSaleId}/editar`)}
                   title="Editar venta (E)"
                 >
@@ -494,6 +500,19 @@ export function SalesPage() {
                 <FileText className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
                 Comprobante
               </Button>
+              {canDeleteSales ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="min-h-8 px-2.5 text-xs"
+                  disabled={!selectedSaleId || selectedIsReturn}
+                  onClick={() => selectedSaleId && setReturnOpen(true)}
+                  title="Devolver algunos productos de esta venta"
+                >
+                  <Undo2 className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
+                  Devolver
+                </Button>
+              ) : null}
               {canDeleteSales ? (
                 <Button
                   type="button"
@@ -546,9 +565,10 @@ export function SalesPage() {
               const balance = s.total - s.paid;
               const selected = selectedSaleId === s.id;
               const status = saleStatus(s);
-              const invoice = s.invoiceNumber ?? "Venta sin factura";
-              const ActionIcon = canEditSales ? Pencil : Eye;
-              const actionLabel = canEditSales ? "Editar" : "Ver ticket";
+              const invoice = s.status === "DEVOLUCION" ? "Devolución" : (s.invoiceNumber ?? "Venta sin factura");
+              const editable = canEditSales && s.status !== "DEVOLUCION";
+              const ActionIcon = editable ? Pencil : Eye;
+              const actionLabel = editable ? "Editar" : "Ver ticket";
 
               return (
                 <article
@@ -697,7 +717,9 @@ export function SalesPage() {
                       }}
                     >
                       {colVis.date ? <td className="p-2 whitespace-nowrap">{formatDateOnly(s.saleDate)}</td> : null}
-                      {colVis.invoice ? <td className="p-2 font-mono text-xs">{s.invoiceNumber ?? "—"}</td> : null}
+                      {colVis.invoice ? (
+                        <td className="p-2 font-mono text-xs">{s.status === "DEVOLUCION" ? "Devolución" : (s.invoiceNumber ?? "—")}</td>
+                      ) : null}
                       {colVis.customer ? (
                         <td className="p-2 truncate max-w-[180px]">{s.customer?.name ?? "Consumidor final"}</td>
                       ) : null}
@@ -732,7 +754,9 @@ export function SalesPage() {
                             className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                               saleStatus(s) === "PAGADA"
                                 ? "bg-pf-success-soft text-pf-success"
-                                : saleStatus(s) === "CRÉDITO"
+                                : saleStatus(s) === "DEVOLUCIÓN"
+                                  ? "bg-pf-danger-soft text-pf-danger"
+                                  : saleStatus(s) === "CRÉDITO"
                                   ? "bg-pf-warning-soft text-pf-warning"
                                   : "bg-pf-surface text-pf-text-soft"
                             }`}
@@ -768,7 +792,7 @@ export function SalesPage() {
                           >
                             <FileText className="h-4 w-4" strokeWidth={2} aria-hidden />
                           </button>
-                          {canEditSales ? (
+                          {canEditSales && s.status !== "DEVOLUCION" ? (
                             <button
                               type="button"
                               onClick={() => navigate(`/ventas/${s.id}/editar`)}
@@ -870,6 +894,15 @@ export function SalesPage() {
           </Button>
         </div>
       </Modal>
+
+      <SaleReturnModal
+        open={returnOpen}
+        saleId={selectedSaleId}
+        token={token}
+        sym={sym}
+        onClose={() => setReturnOpen(false)}
+        onDone={() => void load()}
+      />
 
       <Modal open={auditOpen} title="Ventas eliminadas" onClose={() => setAuditOpen(false)} wide>
         {audit === null ? (

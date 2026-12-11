@@ -62,6 +62,7 @@ export const AUTHORIZATION_MANIFEST: Record<string, string> = {
   "GET /api/sales/eliminadas": "admin",
   "GET /api/sales/:id": "auth",
   "DELETE /api/sales/:id": "perm:SALES_DELETE",
+  "POST /api/sales/:id/returns": "perm:SALES_DELETE",
   "PATCH /api/sales/:id": "admin",
   "GET /api/sales/:saleId/comprobante.pdf": "auth",
   "POST /api/purchases": "perm:PURCHASES_RECORD",

@@ -2,6 +2,9 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 import {
   findNonScalarId,
   parseGzipJsonBody,
+  isGenericTaxId,
+  isValidEmail,
+  taxIdKey,
   isAllowedLogoUrl,
   maxBodyBytesFor,
   MAX_BACKUP_IMPORT_BYTES,
@@ -54,6 +57,7 @@ import {
   resolveSalePaid,
   saleDueDate,
 } from "./lib/saleTerms.js";
+import { planSaleReturn, ReturnError, splitCreditRefund } from "./lib/saleReturn.js";
 import {
   assertKitSaleStock,
   decrementStockForKitSale,
@@ -1237,6 +1241,11 @@ api.patch("/organizations/current", requireAdmin, async (c) => {
   }
   if (data.name !== undefined && !data.name) return c.json({ error: "El nombre de la empresa es obligatorio" }, 400);
   if (data.currencySymbol !== undefined && !data.currencySymbol) return c.json({ error: "El símbolo de moneda es obligatorio" }, 400);
+  for (const k of ["email", "recoveryEmail"] as const) {
+    if (data[k] && !isValidEmail(data[k])) {
+      return c.json({ error: `${k === "email" ? "Correo de la empresa" : "Correo de recuperación"} inválido. Ejemplo: tienda@gmail.com` }, 400);
+    }
+  }
   // El logo sale en la pantalla pública de entrada y en los documentos: imagen subida aquí o
   // dirección web de una imagen; nunca "javascript:", "data:text/html" ni comillas que rompan el HTML.
   if (data.logoUrl && !isAllowedLogoUrl(data.logoUrl)) {
@@ -2032,8 +2041,10 @@ api.post("/customers", async (c) => {
     body.defaultPriceTier == null
       ? null
       : Math.min(4, Math.max(1, Math.trunc(Number(body.defaultPriceTier))));
-  const creditLimit =
-    body.creditLimit == null ? 0 : Math.max(0, Number.isFinite(Number(body.creditLimit)) ? Number(body.creditLimit) : 0);
+  const creditLimit = parseCreditLimit(body.creditLimit);
+  if (creditLimit === null) return c.json({ error: "El límite de crédito debe ser un número mayor o igual a cero." }, 400);
+  const custDup = await findTaxIdOwner("customer", jwt.orgId, body.taxId);
+  if (custDup) return c.json({ error: duplicateTaxIdError("customer", custDup.name) }, 409);
   const defaultTerms = body.defaultTerms ? normalizeSaleTerms(body.defaultTerms) : "CONTADO";
   const cust = await prisma.customer.create({
     data: {
@@ -2053,6 +2064,27 @@ api.post("/customers", async (c) => {
   });
   return c.json(cust, 201);
 });
+
+/** Límite de crédito: número mayor o igual a cero. Antes un negativo se guardaba como 0 sin avisar. */
+function parseCreditLimit(raw: unknown): number | null {
+  if (raw == null || raw === "") return 0;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+/** Otro cliente o proveedor de la empresa con el mismo RTN (sin contar guiones ni espacios). */
+async function findTaxIdOwner(kind: "customer" | "supplier", orgId: string, raw: unknown, exceptId?: string) {
+  const key = taxIdKey(raw);
+  if (isGenericTaxId(key)) return null;
+  const where = { organizationId: orgId, taxId: { contains: key.slice(-4) }, ...(exceptId ? { id: { not: exceptId } } : {}) };
+  const select = { id: true, name: true, taxId: true };
+  const rows = kind === "customer" ? await prisma.customer.findMany({ where, select }) : await prisma.supplier.findMany({ where, select });
+  return rows.find((r) => taxIdKey(r.taxId) === key) ?? null;
+}
+
+function duplicateTaxIdError(kind: "customer" | "supplier", name: string) {
+  return `Ya existe ${kind === "customer" ? "un cliente" : "un proveedor"} con ese RTN: «${name}».`;
+}
 
 async function restoreStockForSaleLine(
   tx: Prisma.TransactionClient,
@@ -2084,6 +2116,10 @@ api.patch("/customers/:id", async (c) => {
   }
   if (data.name !== undefined && !strOrEmpty(data.name)) return c.json({ error: "Nombre requerido" }, 400);
   if (strOrEmpty(data.name).length > 150) return c.json({ error: "El nombre admite hasta 150 caracteres" }, 400);
+  if (data.taxId) {
+    const dup = await findTaxIdOwner("customer", jwt.orgId, data.taxId, id);
+    if (dup) return c.json({ error: duplicateTaxIdError("customer", dup.name) }, 409);
+  }
   if (body.defaultPriceTier !== undefined) {
     const t = body.defaultPriceTier;
     if (t !== null && !Number.isFinite(Number(t))) return c.json({ error: "Lista de precios inválida" }, 400);
@@ -2178,15 +2214,19 @@ api.post("/suppliers", requireAdmin, async (c) => {
   }>();
   if (!strOrEmpty(body.name)) return c.json({ error: "Nombre requerido" }, 400);
   if (strOrEmpty(body.name).length > 150) return c.json({ error: "El nombre admite hasta 150 caracteres" }, 400);
-  const creditLimit =
-    body.creditLimit == null ? 0 : Math.max(0, Number.isFinite(Number(body.creditLimit)) ? Number(body.creditLimit) : 0);
+  const creditLimit = parseCreditLimit(body.creditLimit);
+  if (creditLimit === null) return c.json({ error: "El límite de crédito debe ser un número mayor o igual a cero." }, 400);
+  const supEmail = strOrEmpty(body.email);
+  if (supEmail && !isValidEmail(supEmail)) return c.json({ error: "Correo inválido. Ejemplo: ventas@proveedor.com" }, 400);
+  const supDup = await findTaxIdOwner("supplier", jwt.orgId, body.taxId);
+  if (supDup) return c.json({ error: duplicateTaxIdError("supplier", supDup.name) }, 409);
   const defaultTerms = body.defaultTerms ? normalizeSaleTerms(body.defaultTerms) : "CONTADO";
   const s = await prisma.supplier.create({
     data: {
       organizationId: jwt.orgId,
       name: body.name.trim(),
       phone: body.phone,
-      email: body.email,
+      email: supEmail || null,
       taxId: body.taxId,
       address: body.address,
       creditLimit,
@@ -2203,7 +2243,17 @@ api.patch("/suppliers/:id", requireAdmin, async (c) => {
   const body = await c.req.json<Record<string, unknown>>();
   const data: Record<string, unknown> = {};
   for (const k of ["name", "phone", "email", "taxId", "address"]) {
-    if (body[k] !== undefined) data[k] = body[k];
+    if (body[k] === undefined) continue;
+    if (body[k] !== null && typeof body[k] !== "string") return c.json({ error: `${k} debe ser texto` }, 400);
+    data[k] = body[k];
+  }
+  if (typeof data.email === "string") {
+    data.email = data.email.trim() || null;
+    if (data.email && !isValidEmail(data.email as string)) return c.json({ error: "Correo inválido. Ejemplo: ventas@proveedor.com" }, 400);
+  }
+  if (data.taxId) {
+    const dup = await findTaxIdOwner("supplier", jwt.orgId, data.taxId, id);
+    if (dup) return c.json({ error: duplicateTaxIdError("supplier", dup.name) }, 409);
   }
   if (data.name !== undefined && !strOrEmpty(data.name)) return c.json({ error: "Nombre requerido" }, 400);
   if (strOrEmpty(data.name).length > 150) return c.json({ error: "El nombre admite hasta 150 caracteres" }, 400);
@@ -2298,7 +2348,9 @@ async function requireOpenCashSession(
   requestedSessionId?: string | null,
   allowAnyOpenForAdmin = false,
 ) {
-  const dayScope = { closedAt: null, openedAt: { gte: currentDayStart() } };
+  // La caja sigue abierta hasta que el cajero la cierra, aunque pase la medianoche: antes se
+  // cerraba sola al cambiar el día y un negocio que trabaja de noche perdía su turno.
+  const dayScope = { closedAt: null };
   // Sin selector explicito, el admin cobra en SU caja si la tiene abierta.
   // Antes tomaba la primera caja abierta de la empresa: sus ventas caian en la
   // caja del cajero y el cierre del cajero no cuadraba.
@@ -2800,9 +2852,16 @@ api.get("/reports/sales-by-seller", requirePermission(PERMISSION_KEYS.REPORTS_VI
   const to = c.req.query("to")?.trim();
   const where: Prisma.SaleWhereInput = { organizationId: jwt.orgId };
   if (from || to) where.saleDate = { ...(from ? { gte: hnDayStart(from) } : {}), ...(to ? { lte: hnDayEnd(to) } : {}) };
-  const groups = await prisma.sale.groupBy({ by: ["sellerName"], where, _count: { _all: true }, _sum: { total: true } });
+  const groups = await prisma.sale.groupBy({ by: ["sellerName", "status"], where, _count: { _all: true }, _sum: { total: true } });
   return c.json({
-    rows: summarizeBySeller(groups.map((g) => ({ sellerName: g.sellerName, count: g._count._all, total: g._sum.total ?? 0 }))),
+    rows: summarizeBySeller(
+      groups.map((g) => ({
+        sellerName: g.sellerName,
+        // Una devolución resta del total del vendedor, pero no cuenta como venta.
+        count: g.status === "DEVOLUCION" ? 0 : g._count._all,
+        total: g._sum.total ?? 0,
+      })),
+    ),
   });
 });
 
@@ -2929,7 +2988,19 @@ api.get("/sales/:id", async (c) => {
     },
   });
   if (!s) return c.json({ error: "No encontrado" }, 404);
-  return c.json(s);
+  // Lo ya devuelto, para mostrar cuánto queda por devolver de cada producto.
+  const returns = await prisma.sale.findMany({
+    where: { organizationId: jwt.orgId, returnOfSaleId: s.id },
+    select: { id: true, total: true, saleDate: true, notes: true, lines: { select: { productId: true, qty: true } } },
+    orderBy: { saleDate: "asc" },
+  });
+  const returnOf = s.returnOfSaleId
+    ? await prisma.sale.findFirst({
+        where: { id: s.returnOfSaleId, organizationId: jwt.orgId },
+        select: { id: true, invoiceNumber: true },
+      })
+    : null;
+  return c.json({ ...s, returns, returnOf });
 });
 
 api.patch("/sales/:id", requireAdmin, async (c) => {
@@ -2952,6 +3023,14 @@ api.patch("/sales/:id", requireAdmin, async (c) => {
     adminPassword?: string;
     lines: { productId: string; qty: number; unitPrice?: number; discountPercent?: number }[];
   }>();
+  // Editar cambiaría lo que ya se devolvió (inventario y dinero); se revisa antes que el resto.
+  const editTarget = await prisma.sale.findFirst({ where: { id: saleId, organizationId: jwt.orgId }, select: { status: true } });
+  if (
+    editTarget?.status === "DEVOLUCION" ||
+    (await prisma.sale.count({ where: { organizationId: jwt.orgId, returnOfSaleId: saleId } })) > 0
+  ) {
+    return c.json({ error: "Una venta con devoluciones (o una devolución) no se puede editar." }, 400);
+  }
   if (!Array.isArray(body.lines) || !body.lines.length) return c.json({ error: "Agregue líneas" }, 400);
   if (body.lines.some((line) => !Number.isFinite(Number(line.qty)) || Number(line.qty) <= 0)) {
     return c.json({ error: "Todas las líneas deben tener una cantidad mayor que cero" }, 400);
@@ -3233,6 +3312,10 @@ api.delete("/sales/:id", requirePermission(PERMISSION_KEYS.SALES_DELETE), async 
         include: { lines: true, receivableSurcharges: true, _count: { select: { receivablePayments: true } } },
       });
       if (!venta) throw new Error("SALE_NOT_FOUND");
+      // Una devolución no se borra (dejaría el dinero sin volver a sacar el inventario), y una
+      // venta con devoluciones tampoco (devolvería otra vez lo ya devuelto al inventario).
+      if (venta.status === "DEVOLUCION") throw new Error("RETURN_NOT_DELETABLE");
+      if (await tx.sale.count({ where: { organizationId: jwt.orgId, returnOfSaleId: venta.id } })) throw new Error("SALE_HAS_RETURNS");
       const saleSettings = await tx.organizationSettings.findUnique({ where: { organizationId: jwt.orgId }, select: { generalJson: true } });
       const saleGeneral = JSON.parse(saleSettings?.generalJson || "{}") as Record<string, unknown>;
       const salePosBehavior = saleGeneral.posBehavior as Record<string, unknown> | undefined;
@@ -3262,6 +3345,8 @@ api.delete("/sales/:id", requirePermission(PERMISSION_KEYS.SALES_DELETE), async 
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
     if (msg === "SALE_NOT_FOUND") return c.json({ error: "Venta no encontrada" }, 404);
+    if (msg === "RETURN_NOT_DELETABLE") return c.json({ error: "Una devolución no se puede eliminar." }, 400);
+    if (msg === "SALE_HAS_RETURNS") return c.json({ error: "No se puede eliminar una venta que tiene devoluciones." }, 400);
     if (msg === "SALE_HAS_SURCHARGES") {
       return c.json(
         { error: "No se puede eliminar una venta con recargos en cuentas por cobrar. Quite los recargos primero." },
@@ -3277,6 +3362,136 @@ api.delete("/sales/:id", requirePermission(PERMISSION_KEYS.SALES_DELETE), async 
     if (msg === "PRODUCT_NOT_FOUND") {
       return c.json({ error: "Un producto de la venta ya no existe; no se puede devolver su inventario." }, 400);
     }
+    throw e;
+  }
+});
+
+/**
+ * Devolución parcial: el cliente devuelve parte de lo que compró. Se guarda como una venta en
+ * negativo (status "DEVOLUCION") que apunta a la original: reportes, ganancias y cierre de caja
+ * la restan solos. El inventario vuelve. El dinero sale como se cobró: efectivo de la caja abierta,
+ * o tarjeta/transferencia fuera de la gaveta; a crédito, primero baja lo que el cliente debe.
+ */
+api.post("/sales/:id/returns", requirePermission(PERMISSION_KEYS.SALES_DELETE), async (c) => {
+  const jwt = c.get("jwt");
+  const saleId = c.req.param("id");
+  const body = await c.req
+    .json<{ lines?: { saleLineId: string; qty: number }[]; reason?: string; adminPassword?: string }>()
+    .catch(() => ({}) as { lines?: undefined; reason?: undefined; adminPassword?: undefined });
+  const reason = strOrEmpty(body.reason);
+  if (reason.length < 4) return c.json({ error: "Indique el motivo de la devolución (mínimo 4 caracteres)." }, 400);
+  if (!Array.isArray(body.lines)) return c.json({ error: "Indique qué productos se devuelven." }, 400);
+  if (!(await adminApprover(jwt, body.adminPassword))) {
+    const error = body.adminPassword
+      ? "Contraseña de administrador incorrecta."
+      : "Se requiere la contraseña de un administrador para registrar la devolución.";
+    return c.json({ error }, 403);
+  }
+
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      // Dos devoluciones simultáneas de la misma venta podían pasar las dos el tope de cantidad.
+      await lockRows(tx, "Sale", [saleId]);
+      const venta = await tx.sale.findFirst({
+        where: { id: saleId, organizationId: jwt.orgId },
+        include: { lines: { include: { product: { select: { name: true } } } }, receivableSurcharges: true },
+      });
+      if (!venta) throw new Error("SALE_NOT_FOUND");
+      if (venta.status === "DEVOLUCION") throw new ReturnError("Una devolución no se puede devolver otra vez.");
+      const settings = await tx.organizationSettings.findUnique({ where: { organizationId: jwt.orgId }, select: { generalJson: true } });
+      const posBehavior = (JSON.parse(settings?.generalJson || "{}") as Record<string, unknown>).posBehavior as
+        | Record<string, unknown>
+        | undefined;
+      if (posBehavior?.returnsRequireInvoice !== false && !venta.invoiceNumber) throw new Error("RETURN_REQUIRES_INVOICE");
+
+      const previous = await tx.saleLine.findMany({
+        where: { sale: { organizationId: jwt.orgId, returnOfSaleId: venta.id } },
+        select: { productId: true, qty: true },
+      });
+      const names = new Map(venta.lines.map((l) => [l.productId, l.product.name]));
+      const plan = planSaleReturn(venta, previous, body.lines ?? [], (id) => names.get(id) ?? "producto");
+
+      const session = await requireSaleCashSession(tx, jwt);
+      const credit = isCreditSaleTerm(venta.terms);
+      const balance = venta.total + venta.receivableSurcharges.reduce((a, x) => a + x.amount, 0) - venta.paid;
+      const { creditApplied, cashRefund } = credit
+        ? splitCreditRefund(plan.amount, balance)
+        : { creditApplied: 0, cashRefund: plan.amount };
+      const terms = normalizeSaleTerms(venta.terms);
+      // Solo el efectivo sale de la gaveta: tarjeta y transferencia se devuelven por su medio.
+      const drawerOut = credit || !["TARJETA", "TRANSFERENCIA", "DEPOSITO", "CHEQUE"].includes(terms) ? cashRefund : 0;
+      if (drawerOut > 0) {
+        const { efectivoCajaSugerido } = await buildCashDiaryForSession(jwt.orgId, session.userId, session, new Date(), tx);
+        if (efectivoCajaSugerido + 0.005 < drawerOut) throw new Error("CASH_INSUFFICIENT");
+      }
+
+      const ref = venta.invoiceNumber ?? venta.id.slice(0, 8);
+      const devolucion = await tx.sale.create({
+        data: {
+          organizationId: jwt.orgId,
+          userId: jwt.sub,
+          customerId: venta.customerId,
+          branchId: venta.branchId,
+          deviceId: venta.deviceId,
+          sellerName: venta.sellerName,
+          cashSessionId: session.id,
+          terms: venta.terms,
+          status: "DEVOLUCION",
+          returnOfSaleId: venta.id,
+          priceTier: venta.priceTier,
+          taxExempt: venta.taxExempt,
+          notes: `Devolución de ${ref}: ${reason.slice(0, 280)}`,
+          subtotal: -plan.subtotal,
+          tax: -plan.tax,
+          discount: -plan.discount,
+          total: -plan.amount,
+          // Pagada por completo: no deja saldo pendiente en cuentas por cobrar.
+          paid: -plan.amount,
+          lines: { create: plan.lines },
+        },
+        include: { lines: true },
+      });
+
+      for (const l of plan.lines) {
+        await restoreStockForSaleLine(tx, jwt.orgId, { productId: l.productId, qty: -l.qty });
+      }
+      if (creditApplied > 0) {
+        await tx.sale.update({ where: { id: venta.id }, data: { paid: { increment: creditApplied } } });
+        await tx.receivablePayment.create({
+          data: {
+            organizationId: jwt.orgId,
+            saleId: venta.id,
+            userId: jwt.sub,
+            amount: creditApplied,
+            paymentMethod: "DEVOLUCION",
+            notes: `Productos devueltos (${reason.slice(0, 200)})`,
+          },
+        });
+      }
+      // A crédito el efectivo no pasa por la venta: sale como movimiento de caja.
+      if (credit && cashRefund > 0) {
+        await tx.cashMovement.create({
+          data: {
+            organizationId: jwt.orgId,
+            sessionId: session.id,
+            userId: jwt.sub,
+            category: "DEVOLUCION",
+            amount: cashRefund,
+            note: `Devolución de ${ref}`,
+          },
+        });
+      }
+      return { devolucion, amount: plan.amount, creditApplied, cashRefund, refundMethod: credit ? "CREDITO" : terms };
+    });
+    return c.json(result, 201);
+  } catch (e) {
+    if (e instanceof ReturnError) return c.json({ error: e.message }, 400);
+    const msg = e instanceof Error ? e.message : "";
+    if (msg === "SALE_NOT_FOUND") return c.json({ error: "Venta no encontrada" }, 404);
+    if (msg === "RETURN_REQUIRES_INVOICE") return c.json({ error: "La devolución requiere una factura con número de documento" }, 400);
+    if (msg === "CASH_SESSION_REQUIRED") return c.json({ error: "Abra la caja para registrar la devolución." }, 400);
+    if (msg === "CASH_INSUFFICIENT") return c.json({ error: "No hay suficiente efectivo en la caja para devolver ese monto." }, 400);
+    if (msg === "PRODUCT_NOT_FOUND") return c.json({ error: "Un producto de la venta ya no existe; no se puede devolver al inventario." }, 400);
     throw e;
   }
 });
@@ -3305,8 +3520,11 @@ api.get("/sales/:saleId/comprobante.pdf", async (c) => {
     rawFormat === "letter" || rawFormat === "half_letter" || rawFormat === "preprinted"
       ? normalizeComprobantePaperFormat(rawFormat)
       : undefined;
-  const buf = await buildSaleComprobantePdf(org, sale, invoice, formatOverride);
-  const raw = (sale.invoiceNumber ?? sale.id.slice(0, 8)).replace(/[^\w.\-]+/g, "_");
+  const returnOf = sale.returnOfSaleId
+    ? await prisma.sale.findFirst({ where: { id: sale.returnOfSaleId, organizationId: jwt.orgId }, select: { invoiceNumber: true } })
+    : null;
+  const buf = await buildSaleComprobantePdf(org, { ...sale, returnOfInvoiceNumber: returnOf?.invoiceNumber ?? null }, invoice, formatOverride);
+  const raw = (sale.status === "DEVOLUCION" ? `devolucion-${sale.id.slice(0, 8)}` : (sale.invoiceNumber ?? sale.id.slice(0, 8))).replace(/[^\w.\-]+/g, "_");
   const fname = `comprobante-${raw}.pdf`;
   c.header("Content-Type", "application/pdf");
   c.header("Content-Disposition", `attachment; filename="${fname}"`);
@@ -3800,25 +4018,13 @@ api.post("/cash-sessions/open", async (c) => {
   const result = await prisma.$transaction(async (tx) => {
     // Sin una caja todavía, la fila de usuario serializa las aperturas del mismo cajero.
     await lockRows(tx, "User", [jwt.sub]);
-    const today = currentDayStart();
+    // Una caja abierta (de hoy o de antes) se sigue usando hasta que el cajero la cierre.
+    // Antes se cerraba sola al día siguiente dando por bueno el efectivo, sin contarlo.
     const open = await tx.cashSession.findFirst({
       where: { organizationId: jwt.orgId, userId: jwt.sub, closedAt: null },
       orderBy: { openedAt: "desc" },
     });
-    if (open && open.openedAt >= today) return { session: open, created: false };
-    if (open) {
-      const yesterdayEnd = new Date(today.getTime() - 1);
-      const diary = await buildCashDiaryForSession(jwt.orgId, jwt.sub, open, yesterdayEnd, tx);
-      await tx.cashSession.update({
-        where: { id: open.id },
-        data: {
-          closedAt: yesterdayEnd,
-          expectedCash: diary.efectivoCajaSugerido,
-          closingCash: diary.efectivoCajaSugerido,
-          notes: open.notes ? `${open.notes}\nCierre automático por cambio de día.` : "Cierre automático por cambio de día.",
-        },
-      });
-    }
+    if (open) return { session: open, created: false };
     const session = await tx.cashSession.create({
       data: { organizationId: jwt.orgId, userId: jwt.sub, openingCash },
     });
@@ -3850,7 +4056,6 @@ api.get("/cash-sessions/open", async (c) => {
     where: {
       organizationId: jwt.orgId,
       closedAt: null,
-      openedAt: { gte: currentDayStart() },
       ...(isAdminJwt(jwt) ? {} : { userId: jwt.sub }),
     },
     include: { user: { select: { id: true, displayName: true, username: true } } },
@@ -3862,7 +4067,7 @@ api.get("/cash-sessions/open", async (c) => {
 api.get("/cash-sessions/current", async (c) => {
   const jwt = c.get("jwt");
   const session = await prisma.cashSession.findFirst({
-    where: { organizationId: jwt.orgId, userId: jwt.sub, closedAt: null, openedAt: { gte: currentDayStart() } },
+    where: { organizationId: jwt.orgId, userId: jwt.sub, closedAt: null },
   });
   return c.json(session);
 });
@@ -3957,7 +4162,7 @@ async function buildCashDiaryForSession(
         { cashSessionId: null, userId, saleDate: { gte: session.openedAt, lte: end } },
       ],
     },
-    select: { id: true, total: true, paid: true, terms: true, saleDate: true, invoiceNumber: true },
+    select: { id: true, total: true, paid: true, terms: true, saleDate: true, invoiceNumber: true, status: true },
     orderBy: { saleDate: "asc" },
   });
 
@@ -4062,7 +4267,8 @@ async function buildCashDiaryForSession(
       closingCash: session.closingCash,
       expectedCash: session.expectedCash ?? null,
     },
-    saleCount: sales.length,
+    // Las devoluciones restan en los montos, pero no cuentan como una venta más.
+    saleCount: sales.filter((s) => s.status !== "DEVOLUCION").length,
     contadoTotal,
     tarjetaTotal,
     transferenciaTotal,
@@ -4087,7 +4293,7 @@ async function buildCashDiaryForSession(
 api.get("/cash-sessions/current/diary", async (c) => {
   const jwt = c.get("jwt");
   const session = await prisma.cashSession.findFirst({
-    where: { organizationId: jwt.orgId, userId: jwt.sub, closedAt: null, openedAt: { gte: currentDayStart() } },
+    where: { organizationId: jwt.orgId, userId: jwt.sub, closedAt: null },
   });
   if (!session) {
     return c.json(emptyCashDiary());
@@ -4417,7 +4623,7 @@ api.get("/reports/sales-daily", requirePermission(PERMISSION_KEYS.REPORTS_VIEW),
   const start = new Date(currentDayStart().getTime() - (days - 1) * DAY_MS);
   const sales = await prisma.sale.findMany({
     where: { organizationId: jwt.orgId, saleDate: { gte: start } },
-    select: { saleDate: true, total: true },
+    select: { saleDate: true, total: true, status: true },
   });
   const buckets = new Map<string, { total: number; count: number }>();
   for (let i = 0; i < days; i++) {
@@ -4428,7 +4634,7 @@ api.get("/reports/sales-daily", requirePermission(PERMISSION_KEYS.REPORTS_VIEW),
     const b = buckets.get(key);
     if (b) {
       b.total += s.total;
-      b.count += 1;
+      if (s.status !== "DEVOLUCION") b.count += 1;
     }
   }
   return c.json({
@@ -4448,13 +4654,13 @@ api.get("/reports/sales-summary", requirePermission(PERMISSION_KEYS.REPORTS_VIEW
       where.saleDate.lte = hnDayEnd(to);
     }
   }
-  const agg = await prisma.sale.aggregate({
-    where,
-    _sum: { total: true, tax: true, subtotal: true },
-    _count: true,
-  });
+  const [agg, count] = await Promise.all([
+    prisma.sale.aggregate({ where, _sum: { total: true, tax: true, subtotal: true } }),
+    // Las devoluciones restan en los montos, pero no son una venta más.
+    prisma.sale.count({ where: { ...where, status: { not: "DEVOLUCION" } } }),
+  ]);
   return c.json({
-    count: agg._count,
+    count,
     subtotal: agg._sum.subtotal ?? 0,
     tax: agg._sum.tax ?? 0,
     total: agg._sum.total ?? 0,
@@ -4803,6 +5009,7 @@ api.patch("/accounts/receivable/payments/:paymentId", requirePermission(PERMISSI
         include: { sale: { include: { receivableSurcharges: true } } },
       });
       if (!existing) throw new Error("PAYMENT_NOT_FOUND");
+      if (existing.paymentMethod === "DEVOLUCION") throw new Error("RETURN_PAYMENT_LOCKED");
       await lockRows(tx, "Sale", [existing.saleId]);
       const freshSale = await tx.sale.findFirst({
         where: { id: existing.saleId, organizationId: jwt.orgId },
@@ -4851,6 +5058,9 @@ api.patch("/accounts/receivable/payments/:paymentId", requirePermission(PERMISSI
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
     if (msg === "PAYMENT_NOT_FOUND") return c.json({ error: "Abono no encontrado" }, 404);
+    if (msg === "RETURN_PAYMENT_LOCKED") {
+      return c.json({ error: "Este abono viene de una devolución de productos y no se puede modificar." }, 400);
+    }
     if (msg === "SALE_NOT_FOUND") return c.json({ error: "Venta no encontrada" }, 404);
     if (msg === "INVALID_AMOUNT") return c.json({ error: "Monto inválido" }, 400);
     if (msg === "EXCEEDS_BALANCE") return c.json({ error: "El nuevo monto excede el saldo pendiente" }, 400);
@@ -4867,6 +5077,7 @@ api.delete("/accounts/receivable/payments/:paymentId", requirePermission(PERMISS
         where: { id: paymentId, organizationId: jwt.orgId },
       });
       if (!existing) throw new Error("PAYMENT_NOT_FOUND");
+      if (existing.paymentMethod === "DEVOLUCION") throw new Error("RETURN_PAYMENT_LOCKED");
       await lockRows(tx, "Sale", [existing.saleId]);
       const freshSale = await tx.sale.findFirst({ where: { id: existing.saleId, organizationId: jwt.orgId } });
       if (freshSale) {
@@ -4883,6 +5094,9 @@ api.delete("/accounts/receivable/payments/:paymentId", requirePermission(PERMISS
     return c.json({ ok: true });
   } catch (e) {
     if (e instanceof Error && e.message === "PAYMENT_NOT_FOUND") return c.json({ error: "Abono no encontrado" }, 404);
+    if (e instanceof Error && e.message === "RETURN_PAYMENT_LOCKED") {
+      return c.json({ error: "Este abono viene de una devolución de productos y no se puede modificar." }, 400);
+    }
     throw e;
   }
 });
@@ -7096,6 +7310,7 @@ api.post("/employees", requireAdmin, async (c) => {
     active?: boolean;
   }>();
   if (!strOrEmpty(body.name)) return c.json({ error: "Indique el nombre" }, 400);
+  if (strOrEmpty(body.email) && !isValidEmail(strOrEmpty(body.email))) return c.json({ error: "Correo inválido. Ejemplo: nombre@gmail.com" }, 400);
   const code = strOrEmpty(body.employeeCode) || null;
   if (code) {
     const dup = await prisma.employee.findFirst({
@@ -7135,6 +7350,9 @@ api.patch("/employees/:id", requireAdmin, async (c) => {
     notes?: string | null;
     active?: boolean;
   }>();
+  if (body.email !== undefined && strOrEmpty(body.email) && !isValidEmail(strOrEmpty(body.email))) {
+    return c.json({ error: "Correo inválido. Ejemplo: nombre@gmail.com" }, 400);
+  }
   const cur = await prisma.employee.findFirst({ where: { id, organizationId: jwt.orgId } });
   if (!cur) return c.json({ error: "No encontrado" }, 404);
   const code = body.employeeCode !== undefined ? (strOrEmpty(body.employeeCode) || null) : undefined;
@@ -7477,7 +7695,7 @@ api.post("/employee-advances", requireAdmin, async (c) => {
       let createdMovementId: string | null = null;
       if (body.recordInCash && paymentMethod === "EFECTIVO") {
         const sess = await tx.cashSession.findFirst({
-          where: { organizationId: jwt.orgId, userId: jwt.sub, closedAt: null, openedAt: { gte: currentDayStart() } },
+          where: { organizationId: jwt.orgId, userId: jwt.sub, closedAt: null },
         });
         if (!sess) throw new Error("CASH_SESSION_REQUIRED");
         const { efectivoCajaSugerido } = await buildCashDiaryForSession(jwt.orgId, jwt.sub, sess, new Date(), tx);

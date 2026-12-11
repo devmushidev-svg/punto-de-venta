@@ -68,6 +68,8 @@ function methodLabel(m: string): string {
       return "Depósito";
     case "CHEQUE":
       return "Cheque";
+    case "DEVOLUCION":
+      return "Productos devueltos";
     default:
       return "Efectivo";
   }
@@ -1144,24 +1146,29 @@ export function AccountsReceivablePage() {
                             >
                               <FileText className="h-4 w-4" strokeWidth={2} aria-hidden />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => startEditPayment(p)}
-                              title="Editar abono"
-                              aria-label="Editar abono"
-                              className="flex h-8 w-8 items-center justify-center rounded-lg text-pf-text-secondary hover:bg-pf-surface-muted hover:text-pf-text"
-                            >
-                              <Pencil className="h-4 w-4" strokeWidth={2} aria-hidden />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setDeletePayTarget(p)}
-                              title="Eliminar abono y revertir saldo"
-                              aria-label="Eliminar abono"
-                              className="flex h-8 w-8 items-center justify-center rounded-lg text-pf-danger hover:bg-pf-danger-soft"
-                            >
-                              <Trash2 className="h-4 w-4" strokeWidth={2} aria-hidden />
-                            </button>
+                            {/* Un abono que viene de una devolución no se edita ni se borra: lo cuadra la devolución. */}
+                            {p.paymentMethod !== "DEVOLUCION" ? (
+                              <>
+                              <button
+                                type="button"
+                                onClick={() => startEditPayment(p)}
+                                title="Editar abono"
+                                aria-label="Editar abono"
+                                className="flex h-8 w-8 items-center justify-center rounded-lg text-pf-text-secondary hover:bg-pf-surface-muted hover:text-pf-text"
+                              >
+                                <Pencil className="h-4 w-4" strokeWidth={2} aria-hidden />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDeletePayTarget(p)}
+                                title="Eliminar abono y revertir saldo"
+                                aria-label="Eliminar abono"
+                                className="flex h-8 w-8 items-center justify-center rounded-lg text-pf-danger hover:bg-pf-danger-soft"
+                              >
+                                <Trash2 className="h-4 w-4" strokeWidth={2} aria-hidden />
+                              </button>
+                              </>
+                            ) : null}
                           </div>
                         </td>
                       </tr>

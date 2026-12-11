@@ -19,6 +19,7 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Button, Card, Field, Input, Modal, Select } from "../components/ui";
 import { formatMoney } from "../lib/format";
 import type { Product, StockAdjustmentRow } from "../types";
+import { openPrintWindow } from "../lib/printWindow";
 
 type DraftLine = { productId: string; product: Product; qtyDelta: string };
 
@@ -131,12 +132,8 @@ function openCountSheetPrint(audit: AuditDetail, orgName: string, sym: string) {
     <div class="sig">Realizado por</div>
     <div class="sig">Supervisado / Aprobado por</div>
   </div>
-  <script>addEventListener("load", () => setTimeout(() => window.print(), 180));</script>
 </body></html>`;
-  const blob = new Blob([html], { type: "text/html;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  window.open(url, "_blank", "noopener,noreferrer");
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  openPrintWindow(html);
 }
 
 export function InventoryAuditPage() {
