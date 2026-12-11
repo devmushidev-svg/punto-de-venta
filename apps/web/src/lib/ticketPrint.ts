@@ -41,6 +41,11 @@ export function printPaymentReceiptInHiddenFrame(opts: {
   previousBalance: number;
   newBalance: number;
   symbol: string;
+  /** N° del recibo (REC-00001): con él se encuentra el abono en el sistema. */
+  receiptNumber?: string;
+  /** Forma de pago ya en palabras (Efectivo, Transferencia…). */
+  methodLabel?: string;
+  reference?: string;
 }): void {
   const iframe = document.createElement("iframe");
   iframe.setAttribute("title", "Recibo de abono");
@@ -79,6 +84,7 @@ export function printPaymentReceiptInHiddenFrame(opts: {
 </style></head><body>
   <h1>${esc(opts.orgName || "MultiPOS")}</h1>
   <p class="center bold">RECIBO DE ABONO</p>
+  ${opts.receiptNumber ? `<p class="center bold">${esc(opts.receiptNumber)}</p>` : ""}
   <p class="center">${esc(nowStr)}</p>
   <div class="line"></div>
   <p><span class="bold">Cliente:</span> ${esc(opts.customerName)}</p>
@@ -86,6 +92,8 @@ export function printPaymentReceiptInHiddenFrame(opts: {
   <div class="line"></div>
   <div class="row"><span>Saldo anterior:</span><span>${esc(money(opts.previousBalance))}</span></div>
   <div class="row bold"><span>Abono recibido:</span><span>${esc(money(opts.amount))}</span></div>
+  ${opts.methodLabel ? `<div class="row"><span>Forma de pago:</span><span>${esc(opts.methodLabel)}</span></div>` : ""}
+  ${opts.reference ? `<div class="row"><span>Referencia:</span><span>${esc(opts.reference)}</span></div>` : ""}
   <div class="row bold"><span>Saldo pendiente:</span><span>${esc(money(Math.max(0, opts.newBalance)))}</span></div>
   <div class="line"></div>
   <p class="center">Gracias por su pago</p>

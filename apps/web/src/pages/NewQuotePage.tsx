@@ -12,6 +12,7 @@ import { hasPermission, PERMISSION_KEYS } from "../lib/permissions";
 import { resolveProductUnitPrice } from "../lib/volumePrice";
 import type { Customer, Product } from "../types";
 import { getDesktop } from "../lib/desktop";
+import { defaultSaleCustomer } from "../lib/defaultCustomer";
 
 type Line = {
   productId: string;
@@ -117,7 +118,8 @@ export function NewQuotePage({
     apiFetch<Customer[]>("/api/customers", { token }).then((c) => {
       setCustomers(c);
       if (!isEdit) {
-        const def = c.find((x) => x.name.includes("CONSUMIDOR")) ?? c[0];
+        // Sin «Consumidor final» registrado queda sin cliente, no el primero de la lista.
+        const def = defaultSaleCustomer(c);
         if (def) setCustomerId(def.id);
         else setCustomerId("");
       }

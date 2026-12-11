@@ -31,3 +31,34 @@ export function filterExactPosProductMatches<T extends ProductCodeCandidate>(
       matchesExactProductCode(product, rawCode),
   );
 }
+
+type CodeOwner = { sku: string; name: string };
+
+/**
+ * Códigos (SKU, código de barras, código rápido) ya usados por productos activos.
+ * Las importaciones de Excel no revisaban: un código de barras repetido hacía que
+ * el escáner agregara cualquiera de los dos productos.
+ */
+export function createProductCodeRegistry(
+  products: { sku: string; name: string; barcode?: string | null; quickCode?: string | null; active?: boolean }[],
+) {
+  const owners = new Map<string, CodeOwner>();
+  for (const p of products) {
+    if (p.active === false) continue;
+    for (const value of [p.sku, p.barcode, p.quickCode]) {
+      const key = normalizeLookupCode(value);
+      if (key && !owners.has(key)) owners.set(key, { sku: p.sku, name: p.name });
+    }
+  }
+  return {
+    /** Si otro producto ya usa el código devuelve su nombre; si no, lo reserva para este SKU y devuelve null. */
+    claim(code: string | null | undefined, sku: string, name: string): string | null {
+      const key = normalizeLookupCode(code);
+      if (!key) return null;
+      const owner = owners.get(key);
+      if (owner && owner.sku !== sku) return owner.name;
+      owners.set(key, { sku, name });
+      return null;
+    },
+  };
+}

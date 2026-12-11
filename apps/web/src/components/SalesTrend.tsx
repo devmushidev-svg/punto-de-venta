@@ -12,16 +12,20 @@ function parseDay(iso: string) {
   return new Date(y, (m ?? 1) - 1, d ?? 1);
 }
 
+/** Sin decimales largos: 3.3333 -> "3.3", 1500 -> "1.5k". */
 function compact(value: number) {
-  if (value >= 1_000_000) return `${value / 1_000_000}M`;
-  if (value >= 1_000) return `${value / 1_000}k`;
-  return String(value);
+  const short = (n: number) => String(Math.round(n * 10) / 10);
+  if (value >= 1_000_000) return `${short(value / 1_000_000)}M`;
+  if (value >= 1_000) return `${short(value / 1_000)}k`;
+  return short(value);
 }
 
 /** Techo "redondo" divisible en 3 pasos, para que el eje diga 0/600/1200/1800. */
 function niceMax(max: number) {
-  if (max <= 0) return 10;
-  const base = Math.pow(10, Math.floor(Math.log10(max / 3)));
+  // Sin ventas (empresa nueva) el eje queda 0/10/20/30, no 3.333…
+  if (max <= 0) return 30;
+  // Paso mínimo de 1: montos chicos no dan marcas como 0.8000000000000002.
+  const base = Math.max(1, Math.pow(10, Math.floor(Math.log10(max / 3))));
   for (const m of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) {
     if (base * m * 3 >= max) return base * m * 3;
   }

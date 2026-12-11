@@ -1,0 +1,236 @@
+# Casos de prueba de MultiPOS
+
+Lista completa de lo que hay que probar, por módulo. Estado:
+✅ probado y correcto · 🔧 tenía falla, corregida · ⚠️ observación o decisión pendiente · ⬜ falta probar.
+
+Rondas 1 a 3 se hicieron en el navegador; desde la ronda 4 cada caso se prueba en la API y,
+cuando el caso es de pantalla, también en el navegador.
+
+## A. Acceso, sesión y empresas
+
+| # | Caso | Estado |
+|---|------|--------|
+| A1 | Entrar con usuario y clave correctos | ✅ |
+| A2 | Clave equivocada muestra mensaje claro | ✅ |
+| A3 | Demasiados intentos de entrar se bloquean un rato | ✅ |
+| A4 | Usuario desactivado no puede entrar | ✅ |
+| A5 | Prueba vencida no entra y no cuenta como intento fallido | ✅ ⚠️ el mensaje no dice a quién escribir |
+| A6 | Empresa que no existe en `/auth/empresas/:slug` | ✅ 404; la búsqueda pública solo da nombre, slug y logo |
+| A7 | «Olvidé mi clave»: no revela si el usuario existe | ✅ misma respuesta exista o no |
+| A8 | Restablecer clave con enlace falso o vencido | ✅ 400; un token de sesión tampoco sirve |
+| A9 | Token alterado, vencido o sin token → 401 | ✅ 401: `alg none`, firma con otra clave, otro usuario, otra empresa, cajero que se pone «admin» |
+| A10 | Un usuario de la empresa A no ve ni cambia nada de la empresa B (ventas, productos, clientes, compras por id) | ✅ 404/400 en ventas, productos, clientes, CxC y PDF |
+| A11 | Crear empresa de prueba desde la página principal | ✅ |
+| A12 | Cerrar sesión | ✅ |
+| A13 | Bloqueo de pantalla (recarga, teclas, otra pestaña) | 🔧 |
+| A14 | Entrar a otra empresa con una sesión abierta | 🔧 |
+| A15 | Cajero sin permiso recibe 403 en cada ruta de administrador de la API | ✅ 403 en 23 rutas |
+| A16 | Cambiar permisos o clave cierra la sesión abierta del usuario | ✅ también al desactivar el usuario |
+| A17 | Dos sesiones del mismo usuario en dos equipos a la vez | ✅ ambos venden en la misma caja |
+
+## B. Caja
+
+| # | Caso | Estado |
+|---|------|--------|
+| B1 | Abrir caja con fondo inicial | ✅ |
+| B2 | El mismo usuario no puede abrir dos cajas | ✅ devuelve la misma caja |
+| B3 | Vender sin caja abierta | ✅ 400 |
+| B4 | Entrada y salida de efectivo; monto 0 o negativo rechazado | ✅ 0, negativo y texto rechazados |
+| B5 | Salida de efectivo mayor a lo que hay en caja | ✅ 400 |
+| B6 | Cierre con faltante | ✅ |
+| B7 | Cierre con sobrante | ✅ +20 guardado |
+| B8 | Cerrar dos veces la misma caja | ✅ 404 |
+| B9 | Vender con el id de una caja ya cerrada | ✅ rechazado |
+| B10 | Cajero intenta cerrar la caja de otro | ✅ |
+| B11 | Reporte de cierre (HTML) cuadra con los movimientos | ✅ 100 / 135 / 155 / +20 |
+| B12 | Pasar una salida de caja a gasto | ✅ admin sí, cajero sin permiso 403; dos veces → 409 |
+| B13 | Efectivo esperado = fondo + ventas en efectivo + abonos en efectivo − salidas | ✅ |
+
+## C. Ventas
+
+| # | Caso | Estado |
+|---|------|--------|
+| C1 | Venta de contado, cambio correcto | ✅ |
+| C2 | Fecha y hora de la venta = momento de cobrar | 🔧 |
+| C3 | Crédito con cliente; crédito sin cliente rechazado | 🔧 |
+| C4 | Tarjeta, transferencia (exige número), depósito, cheque | ✅ |
+| C5 | Venta exonerada exige orden de compra, va sin ISV | ✅ |
+| C6 | Stock insuficiente, cantidad 0 o negativa, venta sin líneas | ✅ |
+| C7 | Cambiar precio o dar descuento sin permiso → 403; con clave de admin sí | ✅ |
+| C8 | Descuento mayor a 100 % queda en 100 % | ✅ |
+| C9 | Precio negativo rechazado | ✅ |
+| C10 | Eliminar venta devuelve el stock y queda en «Eliminadas» | ✅ |
+| C11 | Eliminar venta con clave de admin equivocada | 🔧 |
+| C12 | Eliminar la misma venta dos veces | ✅ 404 y el stock vuelve una sola vez |
+| C13 | Eliminar venta a crédito que ya tiene abonos | 🔧 se podía eliminar; ahora pide anular los abonos primero |
+| C14 | Editar venta (admin): bajar cantidad devuelve stock, subir descuenta | ✅ stock y total correctos; cajero 403 |
+| C15 | Editar venta de una caja ya cerrada | ✅ rechazado |
+| C16 | Dos ventas al mismo tiempo no repiten número de factura | ✅ 8 ventas a la vez, números únicos |
+| C17 | Doble clic en cobrar no crea dos ventas | ✅ 3 envíos → 1 venta |
+| C18 | Producto con ISV 18 % y producto exento en la misma venta | ✅ total 154.50, ISV 17.29 |
+| C19 | Precio 2, 3 y 4 | ✅ |
+| C20 | Cantidad con decimales (producto a granel) y redondeo | ✅ L 15.00 exactos |
+| C21 | Rango de facturas (CAI) agotado o vencido | ✅ ver C30 |
+| C22 | Vender sin stock cuando la empresa lo permite | ✅ |
+| C23 | Comprobante PDF y ticket de una venta | ✅ PDF; venta borrada → 404 |
+| C24 | Venta táctil | ✅ cobro L 50, cambio L 50 |
+| C25 | Preventas (guardar y cobrar después) | ✅ guardar y cobrar desde la lista |
+| C26 | Borrador de venta por usuario | 🔧 |
+| C27 | Imprimir con F8 | ✅ |
+| C28 | Factura carta en impresora real | ⚠️ falta probar en el equipo real |
+| C29 | Límite de crédito del cliente | ⚠️ se guarda pero no se aplica |
+| C30 | Numeración SAR: consecutiva, se detiene al llegar al tope y con la fecha límite vencida | 🔧 una fecha SAR vencida bloqueaba ventas con la numeración SAR apagada |
+| C31 | «Pedir el vendedor en cada venta» activado: sin vendedor se rechaza | ✅ |
+| C32 | «Pedir contraseña de administrador para editar o cancelar» apagado y encendido | 🔧 la etiqueta decía «cancelar» pero eliminar siempre pide la clave; texto corregido |
+| C33 | Devolver un solo producto de una venta (devolución parcial) | ⚠️ no existe: solo se elimina la venta completa |
+
+## D. Productos
+
+| # | Caso | Estado |
+|---|------|--------|
+| D1 | Crear producto | ✅ |
+| D2 | SKU o código de barras repetido | 🔧 aceptaba código de barras repetido y SKU con otras mayúsculas (también al importar Excel) |
+| D3 | Precio o costo negativo, nombre vacío | ✅ |
+| D4 | Editar producto | ✅ 🔧 nombres de 5 MB aceptados; ahora con límite de largo |
+| D5 | Borrar producto con ventas | ✅ se desactiva |
+| D6 | Historial de movimientos cuadra con el stock | ✅ |
+| D7 | Buscar por código de barras | ✅ un solo resultado tras corregir D2 |
+| D8 | Etiquetas | ✅ el HTML se escapa |
+| D9 | Existencia por bodega | ✅ |
+
+## E. Inventario
+
+| # | Caso | Estado |
+|---|------|--------|
+| E1 | Ajuste de entrada y de salida | ✅ |
+| E2 | Ajuste que dejaría el stock negativo | ✅ rechazado |
+| E3 | Toma de inventario: contar, finalizar, el stock queda igual a lo contado | ✅ |
+| E4 | Finalizar la misma toma dos veces | ✅ |
+| E5 | Poner en cero lo no contado | ✅ |
+| E6 | Traslado: enviar descuenta del origen, recibir suma al destino | ✅ |
+| E7 | Recibir dos veces; cancelar después de recibido | ✅ ambos rechazados |
+| E8 | Traslado con más de lo que hay | ✅ rechazado |
+| E9 | Bodega con código repetido | ✅ sin importar mayúsculas |
+| E10 | Vender mientras hay una toma de inventario abierta | ⚠️ lo vendido durante la toma se vuelve a contar |
+
+## F. Compras, proveedores y cuentas por pagar
+
+| # | Caso | Estado |
+|---|------|--------|
+| F1 | Crear proveedor; repetido | ✅ ⚠️ acepta dos proveedores con el mismo nombre |
+| F2 | Borrar proveedor con compras | ✅ se desactiva |
+| F3 | Compra recibida suma stock y actualiza costo | ✅ +24 y costo 32 |
+| F4 | Recibir la misma compra dos veces | ✅ suma una sola vez |
+| F5 | Borrar compra recibida | ✅ |
+| F6 | Compra a crédito aparece en cuentas por pagar | ✅ |
+| F7 | Pago parcial; pago mayor al saldo | ✅ |
+| F8 | Borrar un pago devuelve el saldo | ✅ |
+| F9 | Recargo a una cuenta por pagar | ✅ |
+| F10 | Pedido a proveedor → compra; convertir dos veces | 🔧 se podía convertir dos veces o después de recibido (stock doble) |
+| F11 | Pedido sugerido | ✅ |
+| F12 | Actualizar precios desde la compra | 🔧 precio negativo daba error 500; ahora 400 |
+
+## G. Clientes y cuentas por cobrar
+
+| # | Caso | Estado |
+|---|------|--------|
+| G1 | Crear cliente; RTN repetido o mal escrito | ⚠️ el RTN no se valida y puede repetirse |
+| G2 | Borrar cliente con ventas | ✅ se desactiva |
+| G3 | Abono parcial, abono mayor al saldo | ✅ |
+| G4 | Recibo de abono con número y forma de pago | 🔧 |
+| G5 | Borrar un abono devuelve el saldo | ✅ |
+| G6 | Editar abono a un monto mayor al saldo | ✅ rechazado |
+| G7 | Dos abonos al mismo tiempo que juntos pasan el saldo | ✅ solo 2 de 3 |
+| G8 | Recargo a una cuenta por cobrar | ✅ |
+| G9 | Cajero sin permiso no entra a cuentas por cobrar | ✅ |
+| G10 | Referencia de transferencia: opcional en abonos, obligatoria en ventas | ⚠️ |
+| G11 | Recibo de abono en PDF | ✅ |
+
+## H. Cotizaciones
+
+| # | Caso | Estado |
+|---|------|--------|
+| H1 | Cotización nueva sin cliente elegido | 🔧 |
+| H2 | No descuenta inventario | ✅ |
+| H3 | Convertir a venta; crédito sin cliente rechazado | ✅ |
+| H4 | Cinco conversiones a la vez → una sola venta | ✅ |
+| H5 | Editar o borrar una cotización ya convertida | ✅ rechazado |
+| H6 | Duplicar cotización | ✅ queda en borrador |
+| H7 | Convertir cuando ya no hay stock | ✅ rechazado |
+| H8 | Convertir después de cambiar el precio del producto: ¿precio cotizado o actual? | ✅ usa el precio cotizado |
+| H9 | Convertir con un producto borrado o desactivado | 🔧 se vendía un producto desactivado; ahora se rechaza |
+
+## I. Gastos
+
+| # | Caso | Estado |
+|---|------|--------|
+| I1 | Crear libro y categoría | ✅ |
+| I2 | Gasto con monto 0 o negativo | ✅ rechazado |
+| I3 | Cajero sin permiso de gastos → 403 | ✅ 403 |
+
+## J. Empleados y planillas
+
+| # | Caso | Estado |
+|---|------|--------|
+| J1 | Crear empleado | ✅ código repetido rechazado |
+| J2 | Adelanto y que se descuente en la planilla | ✅ no se descuenta dos veces |
+| J3 | Planilla: crear y cerrar | ✅ cerrada no se edita; mes repetido 409 |
+
+## K. Reportes
+
+| # | Caso | Estado |
+|---|------|--------|
+| K1 | Libro de Ventas cuadra con la base | ✅ |
+| K2 | Los 41 reportes abren sin error (vista, Excel, PDF) | ✅ |
+| K3 | Resumen de ventas y valor de inventario cuadran con la base | ✅ 44 ventas, L 1,173.09 |
+| K4 | Cajero sin permiso de reportes → 403 | ✅ 403 |
+| K5 | Venta a las 11:30 p. m. (hora de Honduras) aparece en el día correcto | ✅ |
+| K6 | Exportar a Excel clientes, proveedores, cuentas y cotizaciones | ✅ |
+| K7 | Los números del inicio cuadran con la base | ✅ L 3,361 |
+| K8 | Utilidad usa el costo de cuando se vendió, no el de hoy | ✅ |
+
+## L. Configuración, usuarios, respaldo y bitácora
+
+| # | Caso | Estado |
+|---|------|--------|
+| L1 | Cajero no puede cambiar la configuración | ✅ 403 |
+| L2 | Logo: rechaza archivos que no son imagen | ✅ HTML y 700 KB rechazados |
+| L3 | Usuario con nombre repetido | ✅ 409, también si está desactivado |
+| L4 | Cajero no puede crear usuarios | ✅ 403 |
+| L5 | Clave mínima de 6 caracteres | ✅ |
+| L6 | Último administrador no puede quitarse el rol ni desactivarse | ✅ |
+| L7 | Respaldo: exportar | ✅ no trae datos de otras empresas |
+| L8 | La bitácora registra ventas eliminadas, cambios de precio y de usuarios | ✅ 17 tipos de acción |
+| L9 | Rutas `/admin/*` piden la clave del servidor | ✅ |
+| L10 | El impuesto predeterminado se aplica a productos nuevos | ✅ |
+| L11 | Sincronización: estado y enviar el mismo lote dos veces | ✅ |
+
+## M. Seguridad
+
+| # | Caso | Estado |
+|---|------|--------|
+| M1 | Nombre de producto o cliente con `<script>` no se ejecuta en pantalla, ticket ni reportes | ✅ 7 pantallas y 3 documentos del servidor 🔧 el logo aceptaba `javascript:` y HTML |
+| M2 | Búsquedas con comillas o SQL no rompen nada | ✅ 988 peticiones en las 76 rutas GET, sin datos filtrados ni `pg_sleep` 🔧 la bitácora daba 500 con fechas malas |
+| M3 | `/uploads/logos/../` no sale de la carpeta | ✅ |
+| M4 | Cuerpo de petición enorme | 🔧 aceptaba 30 MB; ahora 1 MB (más en importaciones, respaldo y sincronización) |
+| M5 | Operadores de Prisma (`{"not": ""}`) en el login y en ids del cuerpo | ✅ login 🔧 una cotización aceptaba `productId: {"in": [...]}`; ahora se rechaza en toda la API |
+| M6 | Asignación masiva: mandar `organizationId`, `role`, saldo o id propio | ✅ se ignoran; la existencia del catálogo sí se edita a propósito y queda como ajuste |
+| M7 | Probar claves sin parar (clave de admin y desbloqueo de pantalla) | ✅ admin 🔧 el desbloqueo no tenía límite; ahora 429 después de varios intentos |
+| M8 | Cabeceras de seguridad (nosniff, no se deja enmarcar) | ✅ ⚠️ sin Content-Security-Policy |
+| M9 | Un nombre que empieza con «=» no se vuelve fórmula al exportar a Excel | ✅ |
+| M10 | CORS: otro sitio no puede usar la API con la sesión | ✅ |
+| M11 | Empresa B con los ids de la empresa A en las 65 rutas con id (ver, editar, borrar, abonos, pagos) | ✅ todas 404/403/400 y los datos de A quedaron iguales |
+
+## N. Pantallas
+
+| # | Caso | Estado |
+|---|------|--------|
+| N1 | Las 33 pantallas abren sin errores en consola (admin) | ✅ 30 rutas sin errores |
+| N2 | Las pantallas que el cajero no puede usar lo mandan al inicio | ✅ 12 pantallas lo mandan al inicio; proveedores y empresa solo de lectura |
+| N3 | Página que no existe | ✅ manda al inicio |
+| N4 | Ancho de teléfono | ✅ ⚠️ se ven atajos de teclado |
+
+## Ronda 4: otras fallas encontradas
+
+- Al recargar la página sin internet (o con el servidor caído) se cerraba la sesión. Ahora solo la cierra un 401/403 del servidor. 🔧
+- La lista de pedidos mostraba «Recibir» en pedidos ya recibidos. 🔧

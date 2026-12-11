@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import { createProductCodeRegistry } from "./productLookup.js";
 import type { PrismaClient } from "@prisma/client";
 
 export type ImportTemplateKind = "products" | "customers" | "suppliers";
@@ -58,6 +59,12 @@ export async function importProductsFromExcel(
   if (!ws) return { imported: 0, errors: ["El archivo no tiene hojas."] };
   const errors: string[] = [];
   let imported = 0;
+  const codes = createProductCodeRegistry(
+    await prisma.product.findMany({
+      where: { organizationId: orgId },
+      select: { sku: true, name: true, barcode: true, quickCode: true, active: true },
+    }),
+  );
   for (let r = 2; r <= ws.rowCount; r++) {
     const row = ws.getRow(r);
     const sku = cellStr(row, 1);
@@ -71,11 +78,23 @@ export async function importProductsFromExcel(
     const cost = cellNum(row, 4, 0);
     const stock = cellNum(row, 5, 0);
     const minStock = cellNum(row, 6, 0);
-    const barcode = cellStr(row, 7) || null;
+    let barcode: string | null = cellStr(row, 7) || null;
     const category = cellStr(row, 8) || null;
     let productType = cellStr(row, 9).toUpperCase() || "PRODUCTO";
     if (!PRODUCT_TYPES.has(productType)) productType = "PRODUCTO";
     const taxPercent = cellNum(row, 10, 0);
+    const skuTakenBy = codes.claim(sku, sku, name);
+    if (skuTakenBy) {
+      errors.push(`Fila ${r}: el código ${sku} ya lo usa «${skuTakenBy}»; no se importó.`);
+      continue;
+    }
+    let keepBarcode = false;
+    const barcodeTakenBy = barcode ? codes.claim(barcode, sku, name) : null;
+    if (barcodeTakenBy) {
+      errors.push(`Fila ${r}: el código de barras ${barcode} ya lo usa «${barcodeTakenBy}»; no se asignó.`);
+      barcode = null;
+      keepBarcode = true;
+    }
     try {
       await prisma.product.upsert({
         where: { organizationId_sku: { organizationId: orgId, sku } },
@@ -100,7 +119,7 @@ export async function importProductsFromExcel(
           cost,
           stock,
           minStock,
-          barcode,
+          ...(keepBarcode ? {} : { barcode }),
           category,
           productType,
           taxPercent,

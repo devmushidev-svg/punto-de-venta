@@ -1,4 +1,12 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
+import {
+  findNonScalarId,
+  isAllowedLogoUrl,
+  maxBodyBytesFor,
+  MAX_BACKUP_IMPORT_BYTES,
+  MAX_EXCEL_IMPORT_BYTES,
+  MAX_TRANSFER_IMPORT_BYTES,
+} from "./lib/requestGuards.js";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
@@ -13,8 +21,10 @@ import {
   resolveSaleDate,
 } from "./lib/saleIntegrity.js";
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { createMiddleware } from "hono/factory";
+import { HTTPException } from "hono/http-exception";
 import { prisma } from "./lib/prisma.js";
 import { checkSchema } from "./lib/schemaCheck.js";
 import { reportError, sentryTunnelTarget, SENTRY_TUNNEL_MAX_BYTES } from "./lib/errorReport.js";
@@ -55,7 +65,7 @@ import { authorizedLinePrice } from "./lib/salePricing.js";
 import { ensureSalePaymentColumns, normalizePaymentMethod, resolveSalePayment } from "./lib/salePayment.js";
 import { DECLARED_ROUTES } from "./lib/authorizationManifest.js";
 import { getProductMovements } from "./lib/productMovements.js";
-import { filterExactPosProductMatches } from "./lib/productLookup.js";
+import { filterExactPosProductMatches, matchesExactProductCode } from "./lib/productLookup.js";
 import { buildSaleComprobantePdf, normalizeComprobantePaperFormat } from "./lib/saleComprobantePdf.js";
 import { summarizeInventoryAudit } from "./lib/inventoryAudit.js";
 import {
@@ -124,10 +134,7 @@ assertProductionConfig();
 
 const PRODUCT_TYPES = ["PRODUCTO", "SERVICIO", "INSUMO", "KIT"] as const;
 
-/** Importaciones están controladas en el borde para no entregar cuerpos arbitrarios a parsers. */
-const MAX_EXCEL_IMPORT_BYTES = 10 * 1024 * 1024;
-const MAX_BACKUP_IMPORT_BYTES = 20 * 1024 * 1024;
-const MAX_TRANSFER_IMPORT_BYTES = 2 * 1024 * 1024;
+
 
 function contentLengthExceeds(c: { req: { header(name: string): string | undefined } }, maxBytes: number): boolean {
   const raw = c.req.header("content-length");
@@ -260,6 +267,14 @@ app.use("*", async (c, next) => {
   c.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
 });
 
+app.use("*", async (c, next) => {
+  if (!["POST", "PATCH", "PUT", "DELETE"].includes(c.req.method)) return next();
+  return bodyLimit({
+    maxSize: maxBodyBytesFor(c.req.path),
+    onError: (ctx) => ctx.json({ error: "La solicitud es demasiado grande.", code: "PAYLOAD_TOO_LARGE" }, 413),
+  })(c, next);
+});
+
 /**
  * Cuerpo JSON malformado o que no es un objeto → 400. Antes `c.req.json()`
  * lanzaba dentro de cada ruta y el cliente recibia un 500 generico.
@@ -280,6 +295,8 @@ app.use("*", async (c, next) => {
       if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
         return c.json({ error: "El cuerpo de la solicitud debe ser un objeto JSON" }, 400);
       }
+      const badId = findNonScalarId(parsed);
+      if (badId) return c.json({ error: `${badId} debe ser un identificador (texto)` }, 400);
     }
   }
   await next();
@@ -862,7 +879,13 @@ api.get("/audit", requireAdmin, async (c) => {
   const page = Math.max(1, Number(q.page) || 1);
   const pageSize = Math.min(200, Math.max(10, Number(q.pageSize) || 50));
   const where: Prisma.AuditLogWhereInput = { organizationId: jwt.orgId };
-  if (q.from || q.to) where.createdAt = { ...(q.from ? { gte: hnDayStart(q.from) } : {}), ...(q.to ? { lte: hnDayEnd(q.to) } : {}) };
+  // Una fecha mal escrita daba error 500 (Prisma no acepta "Invalid Date").
+  const auditFrom = q.from ? hnDayStart(q.from) : null;
+  const auditTo = q.to ? hnDayEnd(q.to) : null;
+  if ((auditFrom && Number.isNaN(auditFrom.getTime())) || (auditTo && Number.isNaN(auditTo.getTime()))) {
+    return c.json({ error: "Fecha inválida; use el formato AAAA-MM-DD" }, 400);
+  }
+  if (auditFrom || auditTo) where.createdAt = { ...(auditFrom ? { gte: auditFrom } : {}), ...(auditTo ? { lte: auditTo } : {}) };
   if (q.userId) where.userId = q.userId;
   if (q.entityType) where.entityType = q.entityType;
   if (q.q?.trim()) where.summary = { contains: q.q.trim(), mode: "insensitive" };
@@ -1138,6 +1161,11 @@ api.patch("/organizations/current", requireAdmin, async (c) => {
   }
   if (data.name !== undefined && !data.name) return c.json({ error: "El nombre de la empresa es obligatorio" }, 400);
   if (data.currencySymbol !== undefined && !data.currencySymbol) return c.json({ error: "El símbolo de moneda es obligatorio" }, 400);
+  // El logo sale en la pantalla pública de entrada y en los documentos: imagen subida aquí o
+  // dirección web de una imagen; nunca "javascript:", "data:text/html" ni comillas que rompan el HTML.
+  if (data.logoUrl && !isAllowedLogoUrl(data.logoUrl)) {
+    return c.json({ error: "Logo inválido: suba una imagen PNG o JPEG, o pegue una dirección que empiece con https://" }, 400);
+  }
   const org = await prisma.organization.update({ where: { id: jwt.orgId }, data });
   return c.json(org);
 });
@@ -1501,6 +1529,59 @@ api.get("/products/:id", async (c) => {
   return c.json(p);
 });
 
+/**
+ * Un nombre de 5 MB se guardaba y viajaba en cada listado de productos de la caja.
+ * Devuelve el mensaje de error o null.
+ */
+function productTextTooLong(body: Record<string, unknown>): string | null {
+  const limits: [string, string, number][] = [
+    ["name", "El nombre", 200],
+    ["sku", "El SKU", 60],
+    ["barcode", "El código de barras", 60],
+    ["quickCode", "El código rápido", 30],
+    ["description", "La descripción", 2000],
+    ["category", "La categoría", 100],
+    ["brand", "La marca", 100],
+    ["location", "La ubicación", 100],
+    ["unit", "La unidad", 20],
+  ];
+  for (const [key, label, max] of limits) {
+    const v = body[key];
+    if (typeof v === "string" && v.trim().length > max) return `${label} admite hasta ${max} caracteres.`;
+  }
+  return null;
+}
+
+/**
+ * Un código (SKU, código de barras o código rápido) que ya usa otro producto
+ * activo hacía que el escáner agregara el primero por orden alfabético, sin
+ * avisar: se vendía el producto equivocado. Devuelve el mensaje de error o null.
+ */
+async function findProductCodeConflict(
+  db: Prisma.TransactionClient | typeof prisma,
+  orgId: string,
+  codes: unknown[],
+  excludeId?: string,
+): Promise<string | null> {
+  const list = [...new Set(codes.map((v) => (typeof v === "string" ? v.trim() : "")).filter(Boolean))];
+  if (!list.length) return null;
+  const hits = await db.product.findMany({
+    where: {
+      organizationId: orgId,
+      active: true,
+      ...(excludeId ? { id: { not: excludeId } } : {}),
+      OR: list.flatMap((code) => [{ sku: insEquals(code) }, { barcode: insEquals(code) }, { quickCode: insEquals(code) }]),
+    },
+    select: { name: true, sku: true, barcode: true, quickCode: true },
+    take: 10,
+  });
+  for (const code of list) {
+    const hit = hits.find((product) => matchesExactProductCode(product, code));
+    if (hit) return `El código «${code}» ya lo usa el producto «${hit.name}».`;
+  }
+  return null;
+}
+
 api.post("/products", requirePermission(PERMISSION_KEYS.PRODUCTS_EDIT), async (c) => {
   const jwt = c.get("jwt");
   const body = await c.req.json<{
@@ -1534,6 +1615,8 @@ api.post("/products", requirePermission(PERMISSION_KEYS.PRODUCTS_EDIT), async (c
   }>();
   const sku = strOrEmpty(body.sku);
   if (!sku || !strOrEmpty(body.name)) return c.json({ error: "SKU y nombre requeridos" }, 400);
+  const tooLong = productTextTooLong(body as Record<string, unknown>);
+  if (tooLong) return c.json({ error: tooLong }, 400);
   const productType = (body.productType ?? "PRODUCTO").toUpperCase();
   if (!isValidProductType(productType)) {
     return c.json({ error: "Tipo de producto inválido" }, 400);
@@ -1551,6 +1634,8 @@ api.post("/products", requirePermission(PERMISSION_KEYS.PRODUCTS_EDIT), async (c
   const minStockIn = optionalNonNegative(body.minStock, "El stock mínimo");
   const taxIn = optionalNonNegative(body.taxPercent, "El impuesto");
   if (taxIn != null && taxIn > 100) return c.json({ error: "El impuesto debe estar entre 0 y 100" }, 400);
+  const codeConflict = await findProductCodeConflict(prisma, jwt.orgId, [sku, body.barcode, body.quickCode]);
+  if (codeConflict) return c.json({ error: codeConflict }, 409);
   const localContext = await ensureDefaultBranchDevice(jwt.orgId);
   const productSettings = await prisma.organizationSettings.findUnique({ where: { organizationId: jwt.orgId }, select: { generalJson: true } });
   const productGeneral = JSON.parse(productSettings?.generalJson || "{}") as Record<string, unknown>;
@@ -1684,6 +1769,27 @@ api.patch("/products/:id", requirePermission(PERMISSION_KEYS.PRODUCTS_EDIT), asy
     if (!isValidProductType(pt)) return c.json({ error: "Tipo inválido" }, 400);
     data.productType = pt;
     if (pt === "KIT") data.stock = 0;
+  }
+  if (data.sku !== undefined && (typeof data.sku !== "string" || !data.sku.trim())) {
+    return c.json({ error: "El SKU es obligatorio" }, 400);
+  }
+  if (data.name !== undefined && (typeof data.name !== "string" || !data.name.trim())) {
+    return c.json({ error: "El nombre es obligatorio" }, 400);
+  }
+  const tooLongPatch = productTextTooLong(data);
+  if (tooLongPatch) return c.json({ error: tooLongPatch }, 400);
+  if (["sku", "barcode", "quickCode", "active"].some((k) => data[k] !== undefined)) {
+    const current = await prisma.product.findFirst({
+      where: { id, organizationId: jwt.orgId },
+      select: { sku: true, barcode: true, quickCode: true, active: true },
+    });
+    if (!current) return c.json({ error: "No encontrado" }, 404);
+    const pick = (k: "sku" | "barcode" | "quickCode") => (data[k] !== undefined ? data[k] : current[k]);
+    const stillActive = data.active !== undefined ? data.active === true : current.active;
+    if (stillActive) {
+      const conflict = await findProductCodeConflict(prisma, jwt.orgId, [pick("sku"), pick("barcode"), pick("quickCode")], id);
+      if (conflict) return c.json({ error: conflict }, 409);
+    }
   }
   const localContext = await ensureDefaultBranchDevice(jwt.orgId);
   data.branchId = data.branchId ?? localContext.branch.id;
@@ -2077,6 +2183,9 @@ function endOfYmdDate(ymd: string): Date | null {
 function assertSarRangeValidUntil(invParsed: Record<string, unknown>, saleDate: Date) {
   const sar = invParsed.sar as Record<string, unknown> | undefined;
   if (!sar || typeof sar !== "object") return;
+  // La fecha límite es de la autorización SAR (CAI y rango). Con la numeración SAR
+  // apagada la fecha vieja que quedó guardada bloqueaba todas las ventas.
+  if (sar.autoNumber !== true) return;
   const raw = sar.rangeValidUntil;
   if (typeof raw !== "string" || !raw.trim()) return;
   const limit = endOfYmdDate(raw);
@@ -2252,7 +2361,7 @@ api.post("/sales", async (c) => {
   // Sin permiso propio, un administrador puede autorizarlo escribiendo su clave en la caja.
   let priceApprovedBy: { id: string; name: string } | null = null;
   if (!canOverride && typeof body.adminPassword === "string" && body.adminPassword) {
-    priceApprovedBy = await adminApprover(jwt.orgId, body.adminPassword);
+    priceApprovedBy = await adminApprover(jwt, body.adminPassword);
     if (!priceApprovedBy) return c.json({ error: "La clave de administrador no es correcta.", code: "ADMIN_PASSWORD_INVALID" }, 403);
     canOverride = true;
   }
@@ -2315,6 +2424,8 @@ api.post("/sales", async (c) => {
     for (const line of normalizedLines) {
       const product = lockedProducts.get(line.productId);
       if (!product) throw new Error("PRODUCT_NOT_FOUND");
+      // La búsqueda ya ocultaba los desactivados, pero un borrador o preventa guardados los vendía igual.
+      if (product.active === false) throw new Error("PRODUCT_INACTIVE");
       const { unitPrice, discountPercent } = authorizedLinePrice({
         product,
         qty: line.qty,
@@ -2455,6 +2566,9 @@ api.post("/sales", async (c) => {
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
     if (msg === "PRODUCT_NOT_FOUND") return c.json({ error: "Producto no encontrado" }, 400);
+    if (msg === "PRODUCT_INACTIVE") {
+      return c.json({ error: "Un producto está desactivado. Actívelo en Productos o quítelo de la venta.", code: "PRODUCT_INACTIVE" }, 400);
+    }
     if (msg === "INVALID_QTY") return c.json({ error: "Todas las líneas deben tener una cantidad mayor que cero" }, 400);
     if (msg === "PRICE_OVERRIDE_FORBIDDEN")
       return c.json({ error: "No tiene permiso para vender a un precio distinto del catalogo ni aplicar descuentos." }, 403);
@@ -2486,15 +2600,29 @@ api.post("/sales", async (c) => {
 });
 
 /** Devuelve el administrador activo dueño de esa clave, o null. Sirve para autorizar sin cerrar sesión. */
-async function adminApprover(orgId: string, password: unknown): Promise<{ id: string; name: string } | null> {
+/**
+ * Administrador cuya clave se escribió, o null. Cada usuario tiene un tope de intentos fallidos
+ * (el mismo del login): sin él, una sesión de cajero podía probar claves de administrador sin fin.
+ */
+async function adminApprover(jwt: { orgId: string; sub: string }, password: unknown): Promise<{ id: string; name: string } | null> {
   if (typeof password !== "string" || !password) return null;
+  const attemptsKey = `adminpw:${jwt.orgId}:${jwt.sub}`;
+  if (await isLoginKeyBlocked(attemptsKey)) {
+    throw new HTTPException(429, {
+      res: Response.json({ error: "Demasiadas claves de administrador incorrectas. Espere unos 15 minutos." }, { status: 429 }),
+    });
+  }
   const admins = await prisma.user.findMany({
-    where: { organizationId: orgId, role: "admin", active: true },
+    where: { organizationId: jwt.orgId, role: "admin", active: true },
     select: { id: true, displayName: true, username: true, passwordHash: true },
   });
   for (const admin of admins) {
-    if (await verifyPassword(password, admin.passwordHash)) return { id: admin.id, name: admin.displayName || admin.username };
+    if (await verifyPassword(password, admin.passwordHash)) {
+      await clearLoginKeyFailures(attemptsKey);
+      return { id: admin.id, name: admin.displayName || admin.username };
+    }
   }
+  await registerLoginKeyFailure(attemptsKey);
   return null;
 }
 
@@ -2517,7 +2645,7 @@ async function saveSellerList(orgId: string, generalJson: string, list: Seller[]
 /** Cambiar la lista: administrador, o cualquier usuario que escriba la clave de un administrador. */
 async function sellerEditor(jwt: JwtPayload, adminPassword: unknown): Promise<{ ok: true; authorizedBy: string | null } | { ok: false }> {
   if (jwt.role === "admin") return { ok: true, authorizedBy: null };
-  const approver = await adminApprover(jwt.orgId, adminPassword);
+  const approver = await adminApprover(jwt, adminPassword);
   return approver ? { ok: true, authorizedBy: approver.name } : { ok: false };
 }
 
@@ -2764,15 +2892,7 @@ api.patch("/sales/:id", requireAdmin, async (c) => {
   const allowedSaleTermsPatch = resolveAllowedSaleTerms(posBehPatch);
   const requireAdminPasswordForSaleChanges = posBehPatch?.requireAdminPasswordForSaleChanges !== false;
   if (requireAdminPasswordForSaleChanges) {
-    const admins = await prisma.user.findMany({ where: { organizationId: jwt.orgId, role: "admin", active: true }, select: { passwordHash: true } });
-    let passwordOk = false;
-    for (const admin of admins) {
-      if (body.adminPassword && (await verifyPassword(body.adminPassword, admin.passwordHash))) {
-        passwordOk = true;
-        break;
-      }
-    }
-    if (!passwordOk) return c.json({ error: "Se requiere la contraseña de un administrador para editar la factura" }, 403);
+    if (!(await adminApprover(jwt, body.adminPassword))) return c.json({ error: "Se requiere la contraseña de un administrador para editar la factura" }, 403);
   }
   const creditRequiresCustomerPatch = posBehPatch?.creditRequiresCustomer !== false;
   const creditRequiresInitialPaymentPatch = posBehPatch?.creditRequiresInitialPayment === true;
@@ -3014,15 +3134,12 @@ api.delete("/sales/:id", requirePermission(PERMISSION_KEYS.SALES_DELETE), async 
   if (reason.length < 4) {
     return c.json({ error: "Indique el motivo de la eliminación (mínimo 4 caracteres)." }, 400);
   }
-  const admins = await prisma.user.findMany({ where: { organizationId: jwt.orgId, role: "admin", active: true }, select: { passwordHash: true } });
-  let adminPasswordOk = false;
-  for (const admin of admins) {
-    if (body.adminPassword && (await verifyPassword(body.adminPassword, admin.passwordHash))) {
-      adminPasswordOk = true;
-      break;
-    }
+  if (!(await adminApprover(jwt, body.adminPassword))) {
+    const error = body.adminPassword
+      ? "Contraseña de administrador incorrecta."
+      : "Se requiere la contraseña de un administrador para eliminar la venta.";
+    return c.json({ error }, 403);
   }
-  if (!adminPasswordOk) return c.json({ error: "Se requiere la contraseña de un administrador para cancelar la factura" }, 403);
 
   try {
     const resultado = await prisma.$transaction(async (tx) => {
@@ -3030,7 +3147,7 @@ api.delete("/sales/:id", requirePermission(PERMISSION_KEYS.SALES_DELETE), async 
       await lockRows(tx, "Sale", [saleId]);
       const venta = await tx.sale.findFirst({
         where: { id: saleId, organizationId: jwt.orgId },
-        include: { lines: true, receivableSurcharges: true },
+        include: { lines: true, receivableSurcharges: true, _count: { select: { receivablePayments: true } } },
       });
       if (!venta) throw new Error("SALE_NOT_FOUND");
       const saleSettings = await tx.organizationSettings.findUnique({ where: { organizationId: jwt.orgId }, select: { generalJson: true } });
@@ -3040,6 +3157,9 @@ api.delete("/sales/:id", requirePermission(PERMISSION_KEYS.SALES_DELETE), async 
         throw new Error("RETURN_REQUIRES_INVOICE");
       }
       if (venta.receivableSurcharges.length > 0) throw new Error("SALE_HAS_SURCHARGES");
+      // Antes se eliminaba igual: el abono quedaba sumando en la caja y el cliente
+      // sin registro de que se le devolvió. Primero se anulan los abonos.
+      if (venta._count.receivablePayments > 0) throw new Error("SALE_HAS_PAYMENTS");
 
       for (const linea of venta.lines) {
         await restoreStockForSaleLine(tx, jwt.orgId, { productId: linea.productId, qty: linea.qty });
@@ -3062,6 +3182,12 @@ api.delete("/sales/:id", requirePermission(PERMISSION_KEYS.SALES_DELETE), async 
     if (msg === "SALE_HAS_SURCHARGES") {
       return c.json(
         { error: "No se puede eliminar una venta con recargos en cuentas por cobrar. Quite los recargos primero." },
+        400
+      );
+    }
+    if (msg === "SALE_HAS_PAYMENTS") {
+      return c.json(
+        { error: "No se puede eliminar una venta que ya tiene abonos. Anule primero los abonos en Cuentas por cobrar." },
         400
       );
     }
@@ -3541,6 +3667,12 @@ api.post("/purchases/:id/update-prices", requirePermission(PERMISSION_KEYS.PRODU
   const p = await prisma.purchase.findFirst({ where: { id, organizationId: jwt.orgId }, select: { id: true } });
   if (!p) return c.json({ error: "Compra no encontrada" }, 404);
   if (!Array.isArray(body.items) || body.items.length === 0) return c.json({ error: "Indique al menos un producto" }, 400);
+  // Un precio negativo lanzaba INVALID_PRICE sin atrapar: respondía 500.
+  const badPrice = (v: unknown, required: boolean) =>
+    v === undefined || v === null ? required : !Number.isFinite(Number(v)) || Number(v) < 0;
+  if (body.items.some((item) => badPrice(item.price, true) || badPrice(item.price2, false) || badPrice(item.price3, false) || badPrice(item.price4, false))) {
+    return c.json({ error: "Los precios deben ser números mayores o iguales a cero." }, 400);
+  }
 
   let updatedCount = 0;
   await prisma.$transaction(async (tx) => {
@@ -4170,17 +4302,26 @@ api.post("/auth/verify-password", async (c) => {
   const body = await c.req.json<{ password: string }>();
   const pw = typeof body.password === "string" ? body.password : "";
   if (!pw) return c.json({ ok: false }, 400);
+  // Sin límite, quien tenga el equipo con la pantalla bloqueada podía probar claves sin parar.
+  const attemptsKey = `verify-password:${jwt.orgId}:${jwt.sub}`;
+  if (await isLoginKeyBlocked(attemptsKey)) {
+    return c.json({ ok: false, error: "Demasiadas contraseñas incorrectas. Espere unos 15 minutos." }, 429);
+  }
   const user = await prisma.user.findFirst({
     where: { id: jwt.sub, organizationId: jwt.orgId },
   });
-  if (!user || !(await verifyPassword(pw, user.passwordHash))) return c.json({ ok: false }, 401);
+  if (!user || !(await verifyPassword(pw, user.passwordHash))) {
+    await registerLoginKeyFailure(attemptsKey);
+    return c.json({ ok: false }, 401);
+  }
+  await clearLoginKeyFailures(attemptsKey);
   return c.json({ ok: true });
 });
 
 api.post("/auth/verify-admin-password", async (c) => {
   const jwt = c.get("jwt");
   const body = await c.req.json<{ password?: string }>();
-  return (await adminApprover(jwt.orgId, body.password)) ? c.json({ ok: true }) : c.json({ ok: false }, 401);
+  return (await adminApprover(jwt, body.password)) ? c.json({ ok: true }) : c.json({ ok: false }, 401);
 });
 
 /** Fecha local YYYY-MM-DD. toISOString() agruparia en UTC y moveria las ventas
@@ -5596,6 +5737,8 @@ api.post("/quotes/:id/convert-to-sale", async (c) => {
     if (fresh.lines.length === 0 || fresh.lines.some((l) => !(l.qty > 0) || !(l.unitPrice >= 0))) throw new Error("PRODUCT_NOT_FOUND");
 
     const lockedConvertProducts = await lockAndAssertSaleStock(tx, jwt.orgId, fresh.lines, convertAllowOversell);
+    // Igual que en POST /sales: un producto desactivado después de cotizar no se vende.
+    if (fresh.lines.some((l) => lockedConvertProducts.get(l.productId)?.active === false)) throw new Error("PRODUCT_INACTIVE");
     let subtotal = 0;
     let tax = 0;
     const saleLines: { productId: string; qty: number; unitPrice: number; unitCost: number; discountPercent: number; taxPercent: number; lineTotal: number }[] = [];
@@ -5672,6 +5815,9 @@ api.post("/quotes/:id/convert-to-sale", async (c) => {
     const msg = e instanceof Error ? e.message : "";
     if (msg === "QUOTE_ALREADY_CONVERTED") return c.json({ error: "Ya convertida" }, 400);
     if (msg === "QUOTE_NOT_FOUND") return c.json({ error: "No encontrado" }, 404);
+    if (msg === "PRODUCT_INACTIVE") {
+      return c.json({ error: "Un producto de la cotización está desactivado. Actívelo en Productos o quítelo antes de convertir.", code: "PRODUCT_INACTIVE" }, 400);
+    }
     if (msg === "INSUFFICIENT_STOCK") return c.json({ error: "Stock insuficiente" }, 400);
     if (msg === "CASH_SESSION_REQUIRED") return c.json({ error: "Abra su caja del día antes de generar la factura.", code: "CASH_SESSION_REQUIRED" }, 400);
     if (msg === "SAR_RANGE_EXHAUSTED") return c.json({ error: "Rango de facturación SAR agotado; actualice configuración" }, 400);
@@ -5965,12 +6111,16 @@ api.post("/orders/:id/convert-to-purchase", requirePermission(PERMISSION_KEYS.PU
 
   try {
     const purchase = await prisma.$transaction(async (tx) => {
+      // Dos clics en "Recibir" (o "Compra" sobre un pedido ya recibido) creaban
+      // dos compras y sumaban el inventario dos veces.
+      await lockRows(tx, "SupplierOrder", [id]);
       const order = await tx.supplierOrder.findFirst({
         where: { id, organizationId: jwt.orgId },
         include: { lines: { include: { product: true } } },
       });
       if (!order) throw new Error("ORDER_NOT_FOUND");
       if (order.status === "CANCELADO") throw new Error("ORDER_CANCELLED");
+      if (order.status === "RECIBIDO") throw new Error("ORDER_ALREADY_RECEIVED");
       if (order.lines.length === 0) throw new Error("ORDER_EMPTY");
 
       let subtotal = 0;
@@ -6051,6 +6201,9 @@ api.post("/orders/:id/convert-to-purchase", requirePermission(PERMISSION_KEYS.PU
     const msg = e instanceof Error ? e.message : "";
     if (msg === "ORDER_NOT_FOUND") return c.json({ error: "Pedido no encontrado" }, 404);
     if (msg === "ORDER_CANCELLED") return c.json({ error: "No se puede convertir un pedido cancelado." }, 400);
+    if (msg === "ORDER_ALREADY_RECEIVED") {
+      return c.json({ error: "Este pedido ya se ingresó como compra recibida. Para repetirlo use «Duplicar»." }, 400);
+    }
     if (msg === "ORDER_EMPTY") return c.json({ error: "El pedido no tiene líneas." }, 400);
     if (msg === "KIT_NOT_PURCHASABLE") return c.json({ error: "Un combo (KIT) no se ingresa por compra." }, 400);
     if (msg === "CASH_SESSION_REQUIRED") return c.json({ error: "Abra una caja antes de registrar compras pagadas." }, 400);
@@ -7870,7 +8023,9 @@ api.post("/import/excel", requireAdmin, async (c) => {
 
 app.route("/api", api);
 
-if (process.env.VERCEL !== "1") {
+// En las pruebas (Vitest) varios archivos importan este módulo a la vez: abrir el puerto en cada uno
+// chocaba con EADDRINUSE y hacía fallar CI aunque todas las pruebas pasaran. Usan app.request.
+if (process.env.VERCEL !== "1" && !process.env.VITEST) {
   const port = Number(process.env.PORT) || 3001;
   console.log(`API http://localhost:${port}`);
   serve({ fetch: app.fetch, port, hostname: process.env.HOST });

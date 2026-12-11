@@ -619,7 +619,7 @@ export function SettingsPage() {
                   <Toggle
                     checked={posBehavior.requireAdminPasswordForSaleChanges}
                     onChange={(v) => setPosBehavior({ ...posBehavior, requireAdminPasswordForSaleChanges: v })}
-                    label="Pedir contraseña de administrador para editar o cancelar facturas"
+                    label="Pedir contraseña de administrador para editar facturas (eliminar una factura siempre la pide)"
                   />
                   <Toggle
                     checked={posBehavior.requireSeller}

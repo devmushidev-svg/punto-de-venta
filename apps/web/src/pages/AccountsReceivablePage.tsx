@@ -347,6 +347,9 @@ export function AccountsReceivablePage() {
           previousBalance: targetRow.balance,
           newBalance: Math.max(0, targetRow.balance - amount),
           symbol: sym,
+          receiptNumber: res.payment?.receiptNumber ?? undefined,
+          methodLabel: methodLabel(payMethod),
+          reference: payRef.trim() || undefined,
         });
       }
       await load();

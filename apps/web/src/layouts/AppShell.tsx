@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { SaleDocumentToolbarSetterContext } from "./SaleDocumentToolbarContext";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -47,7 +47,8 @@ import { Button } from "../components/ui";
 import { OfflineBadge } from "../components/OfflineBadge";
 import { AppAmbient } from "../components/AppAmbient";
 import { getDesktop } from "../lib/desktop";
-import { apiFetch } from "../api/client";
+import { isScreenLockSaved, saveScreenLock, SCREEN_LOCK_KEY } from "../lib/screenLock";
+import { ApiError, apiFetch } from "../api/client";
 
 type NavItem = {
   to: string;
@@ -724,7 +725,33 @@ export function AppShell({ children }: { children?: ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [screenLocked, setScreenLocked] = useState(false);
+  const [screenLocked, setScreenLockedState] = useState(isScreenLockSaved);
+  const setScreenLocked = useCallback((locked: boolean) => {
+    saveScreenLock(locked);
+    setScreenLockedState(locked);
+  }, []);
+  useEffect(() => {
+    // Bloquear en una pestaña bloquea las demás de esta computadora.
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === SCREEN_LOCK_KEY) setScreenLockedState(e.newValue !== null);
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+  const lockBoxRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!screenLocked) return;
+    // Con la pantalla bloqueada, los atajos de la venta (F4, F5, F8…) seguían funcionando detrás.
+    const swallow = (e: KeyboardEvent) => {
+      const box = lockBoxRef.current;
+      if (box && e.target instanceof Node && box.contains(e.target)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      box?.querySelector("input")?.focus();
+    };
+    window.addEventListener("keydown", swallow, true);
+    return () => window.removeEventListener("keydown", swallow, true);
+  }, [screenLocked]);
   const [lockPw, setLockPw] = useState("");
   const [lockErr, setLockErr] = useState("");
   const [lockBusy, setLockBusy] = useState(false);
@@ -952,8 +979,10 @@ export function AppShell({ children }: { children?: ReactNode }) {
       } else {
         setLockErr("Contraseña incorrecta.");
       }
-    } catch {
-      setLockErr("No se pudo verificar.");
+    } catch (e) {
+      // El servidor responde 401 (o 400 si va vacía) a una clave que no es la del usuario.
+      if (e instanceof ApiError && e.status === 429) setLockErr(e.message);
+      else setLockErr(e instanceof ApiError && (e.status === 401 || e.status === 400) ? "Contraseña incorrecta." : "No se pudo verificar.");
     } finally {
       setLockBusy(false);
     }
@@ -1196,7 +1225,13 @@ export function AppShell({ children }: { children?: ReactNode }) {
 
         {screenLocked ? (
           <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[color:var(--pf-modal-scrim-from)] px-4 backdrop-blur-sm print:hidden">
-            <div className="w-full max-w-sm rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated p-6 shadow-[var(--pf-shadow-warm-xl)]">
+            <div
+              ref={lockBoxRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Pantalla bloqueada"
+              className="w-full max-w-sm rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated p-6 shadow-[var(--pf-shadow-warm-xl)]"
+            >
               <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-pf-primary-soft text-pf-primary-hover">
                 <Lock className="h-5 w-5" strokeWidth={2} aria-hidden />
               </div>
