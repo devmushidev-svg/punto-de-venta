@@ -205,10 +205,6 @@ export function UsersPage() {
         const newUsername = username.trim();
         const usernameChanged = newUsername.toUpperCase() !== editing.username.toUpperCase();
         const isSelf = editing.id === user?.id;
-        if (isSelf && usernameChanged && !password) {
-          setErr("Para cambiar su propio usuario escriba también su contraseña (puede ser la misma).");
-          return;
-        }
         if (usernameChanged) body.username = newUsername;
         if (password) body.password = password;
         await apiFetch(`/api/users/${editing.id}`, {

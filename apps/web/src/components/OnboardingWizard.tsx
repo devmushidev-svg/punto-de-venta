@@ -276,10 +276,11 @@ export function OnboardingWizard() {
       setError("El usuario solo puede tener letras, números, punto o guion, sin espacios.");
       return;
     }
-    const needsPassword = accountRequired || usernameChanged || Boolean(account.password);
+    // Contraseña opcional: vacía = sigue la que puso al crear la empresa.
+    const needsPassword = Boolean(account.password || account.confirm);
     if (needsPassword) {
       if (account.password.length < 6) {
-        setError(accountRequired ? "Escribe tu contraseña (al menos 6 caracteres)." : "Para cambiar el usuario escribe tu contraseña (al menos 6 caracteres).");
+        setError("La contraseña nueva debe tener al menos 6 caracteres.");
         return;
       }
       if (account.password !== account.confirm) {
@@ -304,8 +305,8 @@ export function OnboardingWizard() {
       if (needsPassword) {
         // Entra de nuevo con los datos nuevos: la sesión anterior deja de valer al cambiar la clave.
         await login({ organizationSlug: organization.slug, username, password: account.password });
-      } else if (body.displayName) {
-        void refreshMe();
+      } else if (Object.keys(body).length) {
+        await refreshMe();
       }
       setAccount((a) => ({ ...a, username, password: "", confirm: "" }));
       go(1);
@@ -363,7 +364,7 @@ export function OnboardingWizard() {
       >
         <div className="relative h-60 shrink-0 overflow-hidden bg-pf-primary-soft sm:h-64 md:h-auto">
           <div key={step} className="pf-ob-art absolute inset-0 flex items-center justify-center p-5">
-            <Illustration step={step} draft={draft} symbol={symbol} businessName={businessName} />
+            <Illustration step={step} draft={draft} symbol={symbol} businessName={businessName} loginName={account.username.trim().toLowerCase() || (user?.username ?? "admin").toLowerCase()} />
           </div>
         </div>
 
@@ -736,7 +737,7 @@ function money(symbol: string, n: number) {
   return `${symbol} ${n.toFixed(2)}`;
 }
 
-function Illustration({ step, draft, symbol, businessName }: { step: StepId; draft: Draft; symbol: string; businessName: string }) {
+function Illustration({ step, draft, symbol, businessName, loginName }: { step: StepId; draft: Draft; symbol: string; businessName: string; loginName: string }) {
   switch (step) {
     case "bienvenida":
       return <WelcomeArt />;
@@ -749,7 +750,7 @@ function Illustration({ step, draft, symbol, businessName }: { step: StepId; dra
     case "cobro":
       return <CheckoutPreview draft={draft} symbol={symbol} />;
     case "cuenta":
-      return <AccountArt />;
+      return <AccountArt username={loginName} />;
     case "usuarios":
       return <UsersArt />;
     case "descargar":
@@ -1034,18 +1035,18 @@ function AccountStep({
           <input className={inputClass} value={adminName} onChange={(e) => setAdminName(e.target.value)} maxLength={100} placeholder="Ej. María López" autoComplete="name" />
         </label>
         <label className="text-sm font-medium text-pf-text">
-          Contraseña{required ? "" : <span className="font-normal text-pf-muted"> (vacía = sigue igual)</span>}
-          <input className={inputClass} type="password" value={account.password} onChange={field("password")} autoComplete="new-password" required={required} />
+          Contraseña nueva <span className="font-normal text-pf-muted">(opcional)</span>
+          <input className={inputClass} type="password" value={account.password} onChange={field("password")} autoComplete="new-password" />
         </label>
         <label className="text-sm font-medium text-pf-text">
           Repite la contraseña
-          <input className={inputClass} type="password" value={account.confirm} onChange={field("confirm")} autoComplete="new-password" required={required} />
+          <input className={inputClass} type="password" value={account.confirm} onChange={field("confirm")} autoComplete="new-password" />
         </label>
       </div>
-      <p className="mt-2 text-xs text-pf-muted">Puede ser la misma que pusiste al crear la empresa. Mínimo 6 caracteres.</p>
+      <p className="mt-2 text-xs text-pf-muted">Si la dejas vacía, sigues entrando con la contraseña que pusiste al crear la empresa. Si escribes una nueva: mínimo 6 caracteres.</p>
       <div className="mt-4 rounded-xl border border-pf-primary/40 bg-pf-primary-soft/60 p-3.5 text-sm text-pf-text">
         <p>
-          Para entrar escribirás: usuario <strong className="font-mono">{shown}</strong> (o tu correo) y esta contraseña.
+          Para entrar escribirás: usuario <strong className="font-mono">{shown}</strong> (o tu correo) y {account.password ? "esta contraseña nueva" : "la contraseña con la que creaste la empresa"}.
         </p>
         {required ? (
           <label className="mt-2.5 flex items-start gap-2.5 font-medium">
@@ -1059,12 +1060,12 @@ function AccountStep({
           </label>
         ) : null}
       </div>
-      <p className="mt-3 text-xs text-pf-muted">Al seguir, entramos de nuevo con estos datos para comprobar que funcionan.</p>
+      {account.password ? <p className="mt-3 text-xs text-pf-muted">Al seguir, entramos de nuevo con la contraseña nueva para comprobar que funciona.</p> : null}
     </>
   );
 }
 
-function AccountArt() {
+function AccountArt({ username }: { username: string }) {
   return (
     <div className="w-full max-w-[16rem]" aria-hidden>
       <div className="pf-ob-pop rounded-2xl border border-pf-border bg-pf-surface-elevated p-4 shadow-[var(--pf-shadow-card)]">
@@ -1078,7 +1079,7 @@ function AccountArt() {
           </span>
         </div>
         <div className="pf-ob-rise mt-4 rounded-lg border border-pf-border bg-pf-surface px-3 py-2 text-xs text-pf-text-tertiary" style={{ animationDelay: "160ms" }}>
-          Usuario <span className="ml-1 font-mono text-sm text-pf-text">admin</span>
+          Usuario <span className="ml-1 font-mono text-sm text-pf-text">{username}</span>
         </div>
         <div className="pf-ob-rise mt-2 rounded-lg border border-pf-border bg-pf-surface px-3 py-2 text-xs text-pf-text-tertiary" style={{ animationDelay: "300ms" }}>
           Contraseña <span className="ml-1 tracking-widest text-pf-text">••••••</span>

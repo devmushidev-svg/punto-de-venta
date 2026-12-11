@@ -1432,7 +1432,6 @@ api.patch("/users/:id", requireAdmin, async (c) => {
 
     const bumpPermRev =
       data.passwordHash !== undefined ||
-      (data.username !== undefined && data.username !== existing.username) ||
       (data.active !== undefined && data.active !== existing.active) ||
       (data.role !== undefined && data.role !== existing.role) ||
       (data.permissionsJson !== undefined && data.permissionsJson !== serializePermissionsPayload(parsePermissionsJson(existing.permissionsJson)));
