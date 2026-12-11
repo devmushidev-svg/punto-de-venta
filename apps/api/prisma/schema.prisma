@@ -747,6 +747,9 @@ model SaleLine {
   discountPercent Float   @default(0)
   taxPercent      Float   @default(0)
   lineTotal       Float
+
+  @@index([saleId])
+  @@index([productId])
 }
 
 model Purchase {
@@ -841,6 +844,9 @@ model PurchaseLine {
   unitCost   Float
   taxPercent Float    @default(0)
   lineTotal  Float
+
+  @@index([purchaseId])
+  @@index([productId])
 }
 
 model CashSession {
@@ -966,6 +972,8 @@ model QuoteLine {
   discountPercent Float   @default(0)
   taxPercent      Float   @default(0)
   lineTotal       Float
+
+  @@index([quoteId])
 }
 
 model SupplierOrder {
@@ -998,6 +1006,8 @@ model SupplierOrderLine {
   qty       Float
   unitPrice Float?
   notes     String?
+
+  @@index([orderId])
 }
 
 /// Bitácora: quién hizo qué y cuándo (ventas, productos, caja, usuarios...).

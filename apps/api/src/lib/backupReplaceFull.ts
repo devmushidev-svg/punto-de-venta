@@ -12,6 +12,12 @@ export async function wipeOrganizationData(tx: Prisma.TransactionClient, orgId: 
   await tx.payrollLine.deleteMany({ where: { period: { organizationId: orgId } } });
   await tx.payrollPeriod.deleteMany({ where: { organizationId: orgId } });
 
+  // Conteos de inventario y adelantos apuntan a productos, empleados y usuarios: sin borrarlos
+  // antes, restaurar fallaba en cualquier empresa que hubiera hecho un conteo.
+  await tx.inventoryAudit.deleteMany({ where: { organizationId: orgId } });
+  await tx.employeeAdvance.deleteMany({ where: { organizationId: orgId } });
+  await tx.receivablePayment.deleteMany({ where: { organizationId: orgId } });
+  await tx.payablePayment.deleteMany({ where: { organizationId: orgId } });
   await tx.sale.deleteMany({ where: { organizationId: orgId } });
   await tx.purchase.deleteMany({ where: { organizationId: orgId } });
   await tx.quote.deleteMany({ where: { organizationId: orgId } });
@@ -42,6 +48,37 @@ function d(raw: unknown): Date {
   return new Date(String(raw));
 }
 
+const str = (v: unknown): string | null => (v != null ? String(v) : null);
+const rows = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter(isRecord) : []);
+
+/** Ids de una lista del respaldo: lo que una fila puede referenciar dentro de la misma empresa. */
+function idsOf(list: unknown): Set<string> {
+  return new Set(rows(list).map((r) => String(r.id)));
+}
+
+/** Una referencia fuera del respaldo uniría datos con otra empresa: se rechaza el archivo. */
+function ownRef(ids: Set<string>, raw: unknown): string {
+  const id = String(raw);
+  if (!ids.has(id)) throw new Error("INVALID_BACKUP");
+  return id;
+}
+
+/** Filas hijas (líneas) con el id de su documento. */
+function children(parents: Record<string, unknown>[], key: string, parentKey: string): Record<string, unknown>[] {
+  return parents.flatMap((p) => rows(p[key]).map((c): Record<string, unknown> => ({ ...c, [parentKey]: String(p.id) })));
+}
+
+/** Sucursal o caja opcional: se conserva si sigue existiendo en la empresa (no se borran al restaurar). */
+function optRef(ids: Set<string>, raw: unknown): string | null {
+  return raw != null && ids.has(String(raw)) ? String(raw) : null;
+}
+
+const BATCH = 1000;
+/** Insertar de mil en mil: fila por fila, 10 000 ventas pasaban del tiempo máximo de la restauración. */
+async function inBatches<T>(list: T[], insert: (chunk: T[]) => Promise<unknown>): Promise<void> {
+  for (let i = 0; i < list.length; i += BATCH) await insert(list.slice(i, i + BATCH));
+}
+
 /** Restaura desde JSON de exportación (misma org, mismos ids). Requiere `passwordHash` en usuarios del backup. */
 export async function restoreOrganizationFromBackupPayload(
   tx: Prisma.TransactionClient,
@@ -50,6 +87,8 @@ export async function restoreOrganizationFromBackupPayload(
 ): Promise<void> {
   const orgRaw = payload.organization;
   if (!isRecord(orgRaw) || String(orgRaw.id) !== orgId) throw new Error("BACKUP_ORG_MISMATCH");
+  const branchIds = new Set((await tx.branch.findMany({ where: { organizationId: orgId }, select: { id: true } })).map((b) => b.id));
+  const deviceIds = new Set((await tx.device.findMany({ where: { organizationId: orgId }, select: { id: true } })).map((x) => x.id));
 
   await tx.organization.update({
     where: { id: orgId },
@@ -118,6 +157,7 @@ export async function restoreOrganizationFromBackupPayload(
       data: {
         id: String(r.id),
         organizationId: orgId,
+        createdAt: r.createdAt ? d(r.createdAt) : undefined,
         code: String(r.code ?? ""),
         name: String(r.name ?? ""),
         active: r.active !== false,
@@ -133,6 +173,8 @@ export async function restoreOrganizationFromBackupPayload(
       data: {
         id: String(r.id),
         organizationId: orgId,
+        active: r.active !== false,
+        createdAt: r.createdAt ? d(r.createdAt) : undefined,
         name: String(r.name ?? ""),
         phone: r.phone != null ? String(r.phone) : null,
         email: r.email != null ? String(r.email) : null,
@@ -149,6 +191,8 @@ export async function restoreOrganizationFromBackupPayload(
       data: {
         id: String(r.id),
         organizationId: orgId,
+        active: r.active !== false,
+        createdAt: r.createdAt ? d(r.createdAt) : undefined,
         code: String(r.code ?? "0"),
         name: String(r.name ?? ""),
         address: r.address != null ? String(r.address) : null,
@@ -168,6 +212,9 @@ export async function restoreOrganizationFromBackupPayload(
       data: {
         id: String(r.id),
         organizationId: orgId,
+        createdAt: r.createdAt ? d(r.createdAt) : undefined,
+        branchId: optRef(branchIds, r.branchId),
+        originDeviceId: optRef(deviceIds, r.originDeviceId),
         sku: String(r.sku ?? ""),
         name: String(r.name ?? ""),
         description: r.description != null ? String(r.description) : null,
@@ -264,6 +311,7 @@ export async function restoreOrganizationFromBackupPayload(
       data: {
         id: String(r.id),
         organizationId: orgId,
+        createdAt: r.createdAt ? d(r.createdAt) : undefined,
         employeeCode: r.employeeCode != null ? String(r.employeeCode) : null,
         name: String(r.name ?? ""),
         idDocument: r.idDocument != null ? String(r.idDocument) : null,
@@ -284,6 +332,7 @@ export async function restoreOrganizationFromBackupPayload(
       data: {
         id: String(per.id),
         organizationId: orgId,
+        createdAt: per.createdAt ? d(per.createdAt) : undefined,
         userId: String(per.userId),
         year: Math.trunc(Number(per.year)) || new Date().getFullYear(),
         month: Math.trunc(Number(per.month)) || 1,
@@ -350,6 +399,7 @@ export async function restoreOrganizationFromBackupPayload(
       data: {
         id: String(r.id),
         organizationId: orgId,
+        linkedExpenseId: str(r.linkedExpenseId),
         sessionId: String(r.sessionId),
         userId: String(r.userId),
         category: String(r.category ?? "GASTO"),
@@ -361,27 +411,36 @@ export async function restoreOrganizationFromBackupPayload(
     });
   }
 
-  const sales = Array.isArray(payload.sales) ? payload.sales : [];
-  for (const s of sales) {
-    if (!isRecord(s)) continue;
-    const lines = Array.isArray(s.lines) ? s.lines : [];
-    const surcharges = Array.isArray(s.receivableSurcharges) ? s.receivableSurcharges : [];
-    await tx.sale.create({
-      data: {
+  const userIds = idsOf(payload.users);
+  const productIds = idsOf(payload.products);
+  const saleIds = idsOf(payload.sales);
+  const sales = rows(payload.sales);
+  await inBatches(sales, (chunk) =>
+    tx.sale.createMany({
+      data: chunk.map((s) => ({
         id: String(s.id),
         organizationId: orgId,
-        customerId: s.customerId != null ? String(s.customerId) : null,
-        userId: String(s.userId),
-        invoiceNumber: s.invoiceNumber != null ? String(s.invoiceNumber) : null,
-        clientRef: s.clientRef != null ? String(s.clientRef) : null,
-        cashSessionId: s.cashSessionId != null ? String(s.cashSessionId) : null,
+        customerId: str(s.customerId),
+        userId: ownRef(userIds, s.userId),
+        branchId: optRef(branchIds, s.branchId),
+        deviceId: optRef(deviceIds, s.deviceId),
+        originDeviceId: optRef(deviceIds, s.originDeviceId),
+        invoiceNumber: str(s.invoiceNumber),
+        clientRef: str(s.clientRef),
+        cashSessionId: str(s.cashSessionId),
         deletedAt: s.deletedAt ? d(s.deletedAt) : null,
-        deletedById: s.deletedById != null ? String(s.deletedById) : null,
-        deletedReason: s.deletedReason != null ? String(s.deletedReason) : null,
-        sellerName: s.sellerName != null ? String(s.sellerName) : null,
+        deletedById: str(s.deletedById),
+        deletedReason: str(s.deletedReason),
+        sellerName: str(s.sellerName),
+        paymentReference: str(s.paymentReference),
+        amountTendered: s.amountTendered != null ? Number(s.amountTendered) || 0 : null,
+        taxExempt: Boolean(s.taxExempt),
+        exemptOrderNumber: str(s.exemptOrderNumber),
+        exemptConstancyNumber: str(s.exemptConstancyNumber),
+        exemptSagNumber: str(s.exemptSagNumber),
         terms: String(s.terms ?? "CONTADO"),
         status: String(s.status ?? "COMPLETADA"),
-        notes: s.notes != null ? String(s.notes) : null,
+        notes: str(s.notes),
         priceTier: Math.trunc(Number(s.priceTier)) || 1,
         subtotal: Number(s.subtotal) || 0,
         tax: Number(s.tax) || 0,
@@ -390,34 +449,40 @@ export async function restoreOrganizationFromBackupPayload(
         paid: Number(s.paid) || 0,
         saleDate: d(s.saleDate),
         dueDate: s.dueDate ? d(s.dueDate) : null,
-        lines: {
-          create: lines
-            .filter(isRecord)
-            .map((l) => ({
-              id: String(l.id),
-              productId: String(l.productId),
-              qty: Number(l.qty) || 0,
-              unitPrice: Number(l.unitPrice) || 0,
-              discountPercent: Number(l.discountPercent) || 0,
-              taxPercent: Number(l.taxPercent) || 0,
-              lineTotal: Number(l.lineTotal) || 0,
-            })),
-        },
-        receivableSurcharges:
-          surcharges.length > 0
-            ? {
-                create: surcharges.filter(isRecord).map((x) => ({
-                  id: String(x.id),
-                  amount: Number(x.amount) || 0,
-                  note: x.note != null ? String(x.note) : null,
-                  userId: String(x.userId),
-                  createdAt: x.createdAt ? d(x.createdAt) : undefined,
-                })),
-              }
-            : undefined,
-      },
-    });
-  }
+        createdAt: s.createdAt ? d(s.createdAt) : undefined,
+      })),
+    })
+  );
+  const saleLines = children(sales, "lines", "saleId");
+  await inBatches(saleLines, (chunk) =>
+    tx.saleLine.createMany({
+      data: chunk.map((l) => ({
+        id: String(l.id),
+        saleId: String(l.saleId),
+        productId: ownRef(productIds, l.productId),
+        qty: Number(l.qty) || 0,
+        unitPrice: Number(l.unitPrice) || 0,
+        // Sin el costo, la ganancia de cada venta quedaba en cero después de restaurar.
+        unitCost: l.unitCost != null ? Number(l.unitCost) || 0 : null,
+        discountPercent: Number(l.discountPercent) || 0,
+        taxPercent: Number(l.taxPercent) || 0,
+        lineTotal: Number(l.lineTotal) || 0,
+      })),
+    })
+  );
+  const surcharges = children(sales, "receivableSurcharges", "saleId");
+  await inBatches(surcharges, (chunk) =>
+    tx.receivableSurcharge.createMany({
+      data: chunk.map((x) => ({
+        id: String(x.id),
+        saleId: String(x.saleId),
+        amount: Number(x.amount) || 0,
+        note: str(x.note),
+        userId: ownRef(userIds, x.userId),
+        createdAt: x.createdAt ? d(x.createdAt) : undefined,
+      })),
+    })
+  );
 
   const purchases = Array.isArray(payload.purchases) ? payload.purchases : [];
   for (const s of purchases) {
@@ -428,6 +493,9 @@ export async function restoreOrganizationFromBackupPayload(
       data: {
         id: String(s.id),
         organizationId: orgId,
+        status: String(s.status ?? "RECIBIDA"),
+        notes: str(s.notes),
+        createdAt: s.createdAt ? d(s.createdAt) : undefined,
         supplierId: s.supplierId != null ? String(s.supplierId) : null,
         userId: String(s.userId),
         reference: s.reference != null ? String(s.reference) : null,
@@ -473,6 +541,7 @@ export async function restoreOrganizationFromBackupPayload(
       data: {
         id: String(s.id),
         organizationId: orgId,
+        createdAt: s.createdAt ? d(s.createdAt) : undefined,
         customerId: s.customerId != null ? String(s.customerId) : null,
         userId: String(s.userId),
         quoteNumber: s.quoteNumber != null ? String(s.quoteNumber) : null,
@@ -507,6 +576,7 @@ export async function restoreOrganizationFromBackupPayload(
       data: {
         id: String(s.id),
         organizationId: orgId,
+        createdAt: s.createdAt ? d(s.createdAt) : undefined,
         supplierId: s.supplierId != null ? String(s.supplierId) : null,
         userId: String(s.userId),
         orderNumber: s.orderNumber != null ? String(s.orderNumber) : null,
@@ -536,6 +606,7 @@ export async function restoreOrganizationFromBackupPayload(
       data: {
         id: String(s.id),
         organizationId: orgId,
+        createdAt: s.createdAt ? d(s.createdAt) : undefined,
         userId: String(s.userId),
         transferNumber: s.transferNumber != null ? String(s.transferNumber) : null,
         fromLocationId: String(s.fromLocationId),
@@ -565,6 +636,7 @@ export async function restoreOrganizationFromBackupPayload(
       data: {
         id: String(s.id),
         organizationId: orgId,
+        createdAt: s.createdAt ? d(s.createdAt) : undefined,
         userId: String(s.userId),
         adjustmentNumber: s.adjustmentNumber != null ? String(s.adjustmentNumber) : null,
         reason: String(s.reason ?? ""),
@@ -589,6 +661,9 @@ export async function restoreOrganizationFromBackupPayload(
       data: {
         id: String(r.id),
         organizationId: orgId,
+        paymentMethod: String(r.paymentMethod ?? "EFECTIVO"),
+        fromCashMovement: Boolean(r.fromCashMovement),
+        createdAt: r.createdAt ? d(r.createdAt) : undefined,
         userId: String(r.userId),
         bookId: r.bookId != null ? String(r.bookId) : null,
         categoryId: r.categoryId != null ? String(r.categoryId) : null,
@@ -599,6 +674,86 @@ export async function restoreOrganizationFromBackupPayload(
       },
     });
   }
+
+  // Antes no venían en el respaldo: restaurar borraba los abonos de clientes y proveedores,
+  // los conteos de inventario y los adelantos de empleados.
+  const payment = (r: Record<string, unknown>) => ({
+    id: String(r.id),
+    organizationId: orgId,
+    userId: ownRef(userIds, r.userId),
+    cashSessionId: str(r.cashSessionId),
+    cashMovementId: str(r.cashMovementId),
+    receiptNumber: str(r.receiptNumber),
+    amount: Number(r.amount) || 0,
+    paymentMethod: String(r.paymentMethod ?? "EFECTIVO"),
+    reference: str(r.reference),
+    bankName: str(r.bankName),
+    checkNumber: str(r.checkNumber),
+    notes: str(r.notes),
+    paymentDate: d(r.paymentDate),
+    createdAt: r.createdAt ? d(r.createdAt) : undefined,
+  });
+  await inBatches(rows(payload.receivablePayments), (chunk) =>
+    tx.receivablePayment.createMany({ data: chunk.map((r) => ({ ...payment(r), saleId: ownRef(saleIds, r.saleId) })) })
+  );
+  const purchaseIds = idsOf(payload.purchases);
+  await inBatches(rows(payload.payablePayments), (chunk) =>
+    tx.payablePayment.createMany({ data: chunk.map((r) => ({ ...payment(r), purchaseId: ownRef(purchaseIds, r.purchaseId) })) })
+  );
+
+  const audits = rows(payload.inventoryAudits);
+  await inBatches(audits, (chunk) =>
+    tx.inventoryAudit.createMany({
+      data: chunk.map((r) => ({
+        id: String(r.id),
+        organizationId: orgId,
+        userId: ownRef(userIds, r.userId),
+        auditNumber: str(r.auditNumber),
+        title: String(r.title ?? "Conteo"),
+        categoryFilter: str(r.categoryFilter),
+        status: String(r.status ?? "EN_PROCESO"),
+        notes: str(r.notes),
+        adjustmentId: str(r.adjustmentId),
+        createdAt: r.createdAt ? d(r.createdAt) : undefined,
+        finalizedAt: r.finalizedAt ? d(r.finalizedAt) : null,
+      })),
+    })
+  );
+  const auditLines = children(audits, "lines", "auditId");
+  await inBatches(auditLines, (chunk) =>
+    tx.inventoryAuditLine.createMany({
+      data: chunk.map((l) => ({
+        id: String(l.id),
+        auditId: String(l.auditId),
+        productId: ownRef(productIds, l.productId),
+        systemStock: Number(l.systemStock) || 0,
+        countedStock: l.countedStock != null ? Number(l.countedStock) || 0 : null,
+        unitCost: Number(l.unitCost) || 0,
+        notes: str(l.notes),
+      })),
+    })
+  );
+
+  const employeeIds = idsOf(payload.employees);
+  const periodIds = idsOf(payload.payrollPeriods);
+  await inBatches(rows(payload.employeeAdvances), (chunk) =>
+    tx.employeeAdvance.createMany({
+      data: chunk.map((r) => ({
+        id: String(r.id),
+        organizationId: orgId,
+        employeeId: ownRef(employeeIds, r.employeeId),
+        userId: ownRef(userIds, r.userId),
+        cashMovementId: str(r.cashMovementId),
+        amount: Number(r.amount) || 0,
+        paymentMethod: String(r.paymentMethod ?? "EFECTIVO"),
+        status: String(r.status ?? "PENDIENTE"),
+        payrollPeriodId: r.payrollPeriodId != null ? ownRef(periodIds, r.payrollPeriodId) : null,
+        notes: str(r.notes),
+        advanceDate: d(r.advanceDate),
+        createdAt: r.createdAt ? d(r.createdAt) : undefined,
+      })),
+    })
+  );
 }
 
 export async function replaceFullOrganizationFromBackup(
