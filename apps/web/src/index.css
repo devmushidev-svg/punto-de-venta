@@ -1689,3 +1689,52 @@ body {
   }
 
 }
+
+/* Asistente de bienvenida: cada paso entra deslizándose, la tarjeta aparece suave. */
+.pf-welcome-card {
+  animation: pf-welcome-rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.pf-welcome-step-next {
+  animation: pf-welcome-slide-next 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.pf-welcome-step-back {
+  animation: pf-welcome-slide-back 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.pf-welcome-pop {
+  animation: pf-welcome-pop 0.4s cubic-bezier(0.3, 1.4, 0.5, 1) both;
+}
+.pf-welcome-spinner {
+  width: 1.1rem;
+  height: 1.1rem;
+  border-radius: 9999px;
+  border: 2px solid color-mix(in srgb, var(--pf-primary) 25%, transparent);
+  border-top-color: var(--pf-primary);
+  animation: pf-welcome-spin 0.8s linear infinite;
+}
+@keyframes pf-welcome-rise {
+  from { opacity: 0; transform: translateY(18px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes pf-welcome-slide-next {
+  from { opacity: 0; transform: translateX(36px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes pf-welcome-slide-back {
+  from { opacity: 0; transform: translateX(-36px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes pf-welcome-pop {
+  from { opacity: 0; transform: scale(0.85); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes pf-welcome-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pf-welcome-card,
+  .pf-welcome-step-next,
+  .pf-welcome-step-back,
+  .pf-welcome-pop {
+    animation: none;
+  }
+}

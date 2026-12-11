@@ -1,7 +1,7 @@
 import { ArrowRight, Cloud, Eye, EyeOff, HardDrive, HelpCircle, Keyboard, UserRound, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { getConnectionMode } from "../api/client";
+import { ApiError, getConnectionMode } from "../api/client";
 import { RecoveryDialog, type RecoveryKind } from "../components/RecoveryDialog";
 import { useAuth } from "../auth/AuthContext";
 import { BrandLockup } from "../components/BrandLogo";
@@ -52,6 +52,9 @@ export function LoginPage() {
   // Empresa reconocida: se muestra con su nombre y logo y la casilla del código se oculta.
   const [company, setCompany] = useState<PublicCompany | null>(null);
   const [checkingCompany, setCheckingCompany] = useState(false);
+  // El enlace de la empresa ya no hace falta: la empresa sale del usuario y la contraseña.
+  // La casilla solo aparece si la persona la pide o si su usuario está en varias empresas.
+  const [askCompany, setAskCompany] = useState(() => Boolean(new URLSearchParams(window.location.search).get("empresa")));
   const [recovery, setRecovery] = useState<RecoveryKind | null>(null);
   const [username, setUsername] = useState(
     () => (location.state as { username?: string } | null)?.username ?? "",
@@ -74,8 +77,8 @@ export function LoginPage() {
   const connectionMode = getConnectionMode();
 
   useEffect(() => {
-    if (!loading && token) navigate("/", { replace: true });
-  }, [loading, token, navigate]);
+    if (!loading && token && !busy) navigate("/", { replace: true });
+  }, [loading, token, busy, navigate]);
 
   // Al abrir la pantalla, si el equipo ya recuerda una empresa, se busca su nombre y logo.
   useEffect(() => {
@@ -180,8 +183,8 @@ export function LoginPage() {
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     const code = parseCompanyInput(orgCode);
-    if (!code) {
-      setError("Pegue el enlace de su empresa o escriba su código para continuar.");
+    if (orgCode.trim() && !code) {
+      setError("Ese enlace no es de MultiPOS. Pegue el enlace que le dio su administrador o déjelo vacío.");
       orgInputRef.current?.focus();
       return;
     }
@@ -196,14 +199,18 @@ export function LoginPage() {
     setError("");
     setBusy(true);
     try {
-      await login({
-        organizationSlug: code,
+      const org = await login({
+        organizationSlug: code || undefined,
         username: username.trim(),
         password,
       });
-      rememberCompany(code);
-      navigate("/", { replace: true });
+      rememberCompany(org.slug);
+      navigate(org.onboardingPending ? "/bienvenida" : "/", { replace: true });
     } catch (err) {
+      if (err instanceof ApiError && err.code === "ORGANIZATION_REQUIRED") {
+        setAskCompany(true);
+        window.requestAnimationFrame(() => orgInputRef.current?.focus());
+      }
       setError(err instanceof Error ? err.message : "Error al iniciar sesión");
       pwInputRef.current?.focus();
       pwInputRef.current?.select();
@@ -373,7 +380,7 @@ export function LoginPage() {
             <div>
               <h1 className="text-2xl font-semibold tracking-tight text-pf-text">Abrir jornada</h1>
               <p className="mt-1 text-sm text-pf-text-tertiary">
-                {company ? "Escriba su usuario y contraseña para continuar" : "Pegue el enlace de su empresa y entre con su usuario"}
+                Escriba su usuario y contraseña para continuar
               </p>
             </div>
 
@@ -399,8 +406,8 @@ export function LoginPage() {
                     Cambiar
                   </button>
                 </div>
-              ) : (
-                <Field label="Enlace o código de su empresa">
+              ) : askCompany ? (
+                <Field label="Enlace o código de su empresa (opcional)">
                   <Input
                     ref={orgInputRef}
                     autoComplete="organization"
@@ -430,17 +437,16 @@ export function LoginPage() {
                       }
                     }}
                     placeholder="Pegue aquí el enlace que le dio su administrador"
-                    required
                   />
                   {checkingCompany ? <span className="mt-1 block text-xs text-pf-muted">Buscando la empresa…</span> : null}
                 </Field>
-              )}
+              ) : null}
 
-              <Field label="Usuario">
+              <Field label="Usuario o correo">
                 <Input
                   ref={userInputRef}
                   autoComplete="username"
-                  autoFocus={Boolean(orgCode.trim()) && !username}
+                  autoFocus={!askCompany && !username}
                   value={username}
                   onChange={(e) => {
                     setUsername(e.target.value);
@@ -455,7 +461,7 @@ export function LoginPage() {
                       setUsername("");
                     }
                   }}
-                  placeholder="Ej. admin"
+                  placeholder="Ej. admin o correo@negocio.com"
                   required
                 />
               </Field>
@@ -500,13 +506,17 @@ export function LoginPage() {
                 </p>
               ) : null}
 
-              <Button type="submit" className="mt-2 min-h-11 w-full" disabled={busy || !orgCode.trim()}>
+              <Button type="submit" className="mt-2 min-h-11 w-full" disabled={busy}>
                 <span>{busy ? "Entrando…" : "Abrir jornada"}</span>
                 <ArrowRight className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden />
               </Button>
 
               <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-sm">
-                {!company ? (
+                {!company && !askCompany ? (
+                  <button type="button" onClick={() => setAskCompany(true)} className="font-medium text-pf-primary-hover hover:underline">
+                    Entrar con el enlace de la empresa
+                  </button>
+                ) : !company ? (
                   <button type="button" onClick={() => setRecovery("enlace")} className="font-medium text-pf-primary-hover hover:underline">
                     ¿No tiene el enlace de su empresa?
                   </button>
@@ -518,6 +528,12 @@ export function LoginPage() {
                 </button>
               </div>
             </form>
+            <div className="mt-5 rounded-xl border border-pf-border-soft bg-pf-surface-elevated px-4 py-3 text-sm">
+              <span className="text-pf-text-tertiary">¿Primera vez en MultiPOS? </span>
+              <Link to="/crear-empresa" className="font-semibold text-pf-primary-hover hover:underline">
+                Crear mi empresa
+              </Link>
+            </div>
             <RecoveryDialog kind={recovery} onClose={() => setRecovery(null)} onKindChange={setRecovery} />
 
             <div className="mt-5 flex items-center justify-between border-t border-pf-border-soft pt-4 text-xs text-pf-muted">

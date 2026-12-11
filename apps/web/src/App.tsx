@@ -3,7 +3,9 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./auth/AuthContext";
 import { SalesHubLayout } from "./layouts/SalesHubLayout";
 import { hasPermission, PERMISSION_KEYS, type PermissionKey } from "./lib/permissions";
+import { CreateCompanyPage } from "./pages/CreateCompanyPage";
 import { LoginPage } from "./pages/LoginPage";
+import { WelcomePage } from "./pages/WelcomePage";
 
 const AppShell = lazy(() => import("./layouts/AppShell").then((m) => ({ default: m.AppShell })));
 const HelpPage = lazy(() => import("./pages/HelpPage").then((m) => ({ default: m.HelpPage })));
@@ -124,6 +126,8 @@ export default function App() {
     <Routes>
       <Route path="/ayuda-publica" element={<Suspense fallback={<RouteFallback />}><PublicHelpPage /></Suspense>} />
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/crear-empresa" element={<CreateCompanyPage />} />
+      <Route path="/bienvenida" element={<WelcomePage />} />
       <Route path="/e/:codigo" element={<Suspense fallback={<RouteFallback />}><CompanyEntryPage /></Suspense>} />
       <Route path="/restablecer" element={<Suspense fallback={<RouteFallback />}><ResetPasswordPage /></Suspense>} />
       <Route

@@ -30,7 +30,7 @@ import { HTTPException } from "hono/http-exception";
 import { prisma } from "./lib/prisma.js";
 import { checkSchema } from "./lib/schemaCheck.js";
 import { reportError, sentryTunnelTarget, SENTRY_TUNNEL_MAX_BYTES } from "./lib/errorReport.js";
-import { signToken, verifyToken, verifyPassword, hashPassword, normalizeUsername, passwordFingerprint, verifyPasswordResetToken, signTrustedDevice, verifyTrustedDevice } from "./lib/auth.js";
+import { signToken, verifyToken, verifyPassword, hashPassword, normalizeUsername, passwordFingerprint, verifyPasswordResetToken, signTrustedDevice, verifyTrustedDevice, verifySetupToken } from "./lib/auth.js";
 import { mailEnabled } from "./lib/mail.js";
 import { sendRecoveryEmail } from "./lib/accessRecovery.js";
 import {
@@ -633,6 +633,9 @@ function loginSubjectKey(ip: string, orgId: string, username: string): string {
 const TRUSTED_DEVICE_MAX_FAILS = 30;
 const LOGIN_BLOCKED_BODY = { error: "Demasiados intentos fallidos. Intente de nuevo más tarde." };
 
+/** Tope de empresas a revisar cuando se entra sin enlace (cada una cuesta un bcrypt). */
+const LOGIN_MAX_ORG_CANDIDATES = 8;
+
 app.post("/auth/login", async (c) => {
   c.header("Cache-Control", "private, no-store");
   const loginIp = clientIpFromHeaders((name) => c.req.header(name));
@@ -655,7 +658,7 @@ app.post("/auth/login", async (c) => {
     await registerLoginFailure(loginIp);
     return c.json({ error: LOGIN_GENERIC_ERROR }, 400);
   }
-  const username = normalizeUsername(body.username);
+  let username = normalizeUsername(body.username);
   const password = typeof body.password === "string" ? body.password.slice(0, 256) : "";
   const organizationIdInput = normalizeLoginText(body.organizationId, 80);
   const organizationSlugInput = normalizeLoginText(body.organizationSlug, 80).toLowerCase();
@@ -679,10 +682,40 @@ app.post("/auth/login", async (c) => {
     orgId = org.id;
   }
   if (!orgId) {
+    // Sin enlace de empresa (programa recién instalado, otra PC): la empresa sale del usuario y
+    // la contraseña. Solo se entra si coinciden en UNA empresa; si el mismo usuario y clave están
+    // en varias, se pide el enlace. Nunca se revela en qué empresas existe un usuario.
     await ensureDemoSeedWhenEmpty();
-    const first = await prisma.organization.findFirst();
-    if (!first) return c.json({ error: LOGIN_GENERIC_ERROR }, 401);
-    orgId = first.id;
+    // También vale el correo con el que se creó la empresa: entra su administrador.
+    const byEmail = username.includes("@")
+      ? [{ role: "admin", organization: { email: { equals: username, mode: "insensitive" as const } } }]
+      : [];
+    const candidates = await prisma.user.findMany({
+      where: { active: true, OR: [{ username }, ...byEmail] },
+      select: { organizationId: true, username: true, passwordHash: true },
+      orderBy: { createdAt: "asc" },
+      take: LOGIN_MAX_ORG_CANDIDATES,
+    });
+    const matches: { organizationId: string; username: string }[] = [];
+    for (const cand of candidates) {
+      if (matches.some((m) => m.organizationId === cand.organizationId)) continue;
+      if (await verifyPassword(password, cand.passwordHash)) matches.push(cand);
+    }
+    if (candidates.length === 0) await verifyPassword(password, LOGIN_DUMMY_HASH);
+    if (matches.length > 1) {
+      return c.json(
+        { error: "Ese usuario está en varias empresas. Pegue el enlace de su empresa para entrar.", code: "ORGANIZATION_REQUIRED" },
+        409,
+      );
+    }
+    if (matches.length === 0) {
+      const blocked = await registerLoginFailure(loginIp);
+      return blocked
+        ? c.json({ error: "Demasiados intentos fallidos. Intente de nuevo más tarde." }, 429)
+        : c.json({ error: LOGIN_GENERIC_ERROR }, 401);
+    }
+    orgId = matches[0].organizationId;
+    username = matches[0].username;
   }
 
   const trusted = trustClaim !== null && trustClaim.orgId === orgId;
@@ -726,9 +759,35 @@ app.post("/auth/login", async (c) => {
   }
   if (subscriptionExpired(user.organization.trial)) return c.json(SUBSCRIPTION_EXPIRED_BODY, 402);
 
+  return c.json(await sessionResponse(user, trustClaim && trusted ? trustClaim.deviceId : randomUUID()));
+});
+
+type SessionUser = {
+  id: string;
+  username: string;
+  displayName: string;
+  role: string;
+  permissionsJson: string;
+  permissionsRev: number;
+  organizationId: string;
+  organization: { id: string; slug: string; name: string; currencySymbol: string };
+};
+
+/** Lo que recibe el equipo al entrar: sesión, marca de equipo de la tienda y datos de trabajo. */
+async function sessionResponse(user: SessionUser, deviceId: string) {
   const localContext = await ensureDefaultBranchDevice(user.organizationId);
   const effectivePermissions = effectivePermissionList(user.role, user.permissionsJson);
   await writeAudit(user.organizationId, user.id, { action: "Inició sesión", entityType: "sesion", summary: `Inició sesión como ${user.username}` });
+  const settings = await prisma.organizationSettings.findUnique({
+    where: { organizationId: user.organizationId },
+    select: { generalJson: true },
+  });
+  let onboardingPending = false;
+  try {
+    onboardingPending = user.role === "admin" && JSON.parse(settings?.generalJson || "{}")?.onboardingPending === true;
+  } catch {
+    onboardingPending = false;
+  }
   const token = signToken({
     sub: user.id,
     orgId: user.organizationId,
@@ -736,10 +795,11 @@ app.post("/auth/login", async (c) => {
     permRev: user.permissionsRev,
     perms: effectivePermissions,
   });
-  return c.json({
+  return {
     token,
+    onboardingPending,
     // Se renueva en cada entrada correcta: el equipo queda marcado como de la tienda un año más.
-    trustedDevice: signTrustedDevice(user.organizationId, trustClaim && trusted ? trustClaim.deviceId : randomUUID()),
+    trustedDevice: signTrustedDevice(user.organizationId, deviceId),
     user: {
       id: user.id,
       username: user.username,
@@ -765,7 +825,32 @@ app.post("/auth/login", async (c) => {
       mode: localContext.device.mode,
       invoiceSeries: localContext.device.invoiceSeries,
     },
+  };
+}
+
+/**
+ * Entrada directa al terminar el alta en la página de ventas: cambia la llave de un solo uso
+ * por una sesión normal. Una llave ya usada, vencida o ajena no sirve.
+ */
+app.post("/auth/setup-session", async (c) => {
+  c.header("Cache-Control", "private, no-store");
+  const ip = clientIpFromHeaders((name) => c.req.header(name));
+  if (await isLoginBlocked(ip)) return c.json(LOGIN_BLOCKED_BODY, 429);
+  const body = (await c.req.json().catch(() => null)) as { token?: unknown } | null;
+  const claim = verifySetupToken(body?.token);
+  const usedKey = claim ? `setup:${claim.nonce}` : "";
+  if (!claim || (await isLoginKeyBlocked(usedKey, 1))) {
+    await registerLoginFailure(ip);
+    return c.json({ error: "El acceso directo ya se usó o venció. Entre con su correo y contraseña." }, 401);
+  }
+  await registerLoginKeyFailure(usedKey, 1); // queda gastada
+  const user = await prisma.user.findFirst({
+    where: { id: claim.userId, organizationId: claim.orgId, active: true },
+    include: { organization: { include: { trial: { select: { expiresAt: true } } } } },
   });
+  if (!user) return c.json({ error: "El acceso directo ya se usó o venció. Entre con su correo y contraseña." }, 401);
+  if (subscriptionExpired(user.organization.trial)) return c.json(SUBSCRIPTION_EXPIRED_BODY, 402);
+  return c.json(await sessionResponse(user, randomUUID()));
 });
 
 const PERM_STALE_BODY = {
@@ -1130,6 +1215,25 @@ api.post("/sync/pull", async (c) => {
     });
     return c.json({ batch: failed, error: msg }, msg === "SUPABASE_NOT_CONFIGURED" ? 400 : 502);
   }
+});
+
+/** Fin del asistente de bienvenida: no vuelve a aparecer al entrar. */
+api.post("/onboarding/complete", requireAdmin, async (c) => {
+  const jwt = c.get("jwt");
+  const current = await prisma.organizationSettings.findUnique({ where: { organizationId: jwt.orgId }, select: { generalJson: true } });
+  let general: Record<string, unknown> = {};
+  try {
+    general = JSON.parse(current?.generalJson || "{}") as Record<string, unknown>;
+  } catch {
+    general = {};
+  }
+  delete general.onboardingPending;
+  await prisma.organizationSettings.upsert({
+    where: { organizationId: jwt.orgId },
+    update: { generalJson: JSON.stringify(general) },
+    create: { organizationId: jwt.orgId, generalJson: JSON.stringify(general) },
+  });
+  return c.json({ ok: true });
 });
 
 api.patch("/organizations/current", requireAdmin, async (c) => {

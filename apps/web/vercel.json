@@ -2,6 +2,13 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "redirects": [
+    {
+      "source": "/descargar/windows",
+      "destination": "https://github.com/devmushidev-svg/punto-de-venta/releases/download/windows-v1.0.0/MultiPOS-Setup-1.0.0.exe",
+      "permanent": false
+    }
+  ],
   "rewrites": [
     {
       "source": "/(.*)",

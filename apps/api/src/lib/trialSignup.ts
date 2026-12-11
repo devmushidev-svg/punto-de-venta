@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
-import { hashPassword, normalizeUsername } from "./auth.js";
+import { hashPassword, normalizeUsername, signSetupToken } from "./auth.js";
 
 export class TrialInputError extends Error {}
 
@@ -57,7 +57,8 @@ export async function createOrganizationTrial(db: PrismaClient, input: unknown) 
     const organization = await tx.organization.create({
       data: {
         slug, name: business, email, city: city || null, phone: phone || null,
-        settings: { create: {} },
+        // La primera entrada lleva al asistente de bienvenida (negocio, usuarios, descarga).
+        settings: { create: { generalJson: JSON.stringify({ onboardingPending: true }) } },
         trial: { create: { contactEmail: email, expiresAt, plan: registerCount > 1 ? "varias_cajas" : "una_caja" } },
       },
       select: { id: true, slug: true, name: true },
@@ -66,15 +67,21 @@ export async function createOrganizationTrial(db: PrismaClient, input: unknown) 
       data: { organizationId: organization.id, name: "Tienda principal", code: branchCode, isDefault: true },
       select: { id: true },
     });
-    await tx.user.create({ data: {
+    const admin = await tx.user.create({ data: {
       organizationId: organization.id, branchId: branch.id, displayName: name, username, passwordHash, role: "admin",
-    } });
+    }, select: { id: true } });
     await tx.device.createMany({
       data: codes.map((code, index) => ({
         organizationId: organization.id, branchId: branch.id, code, name: `Caja ${index + 1}`,
         mode: "CLOUD", invoiceSeries: code.replace(/[^A-Z0-9]/g, "").slice(-4) || "A",
       })),
     });
-    return { organization: { name: organization.name, slug: organization.slug }, expiresAt, registerCodes: codes };
+    return {
+      organization: { name: organization.name, slug: organization.slug },
+      expiresAt,
+      registerCodes: codes,
+      username,
+      setupToken: signSetupToken(admin.id, organization.id, randomBytes(12).toString("hex")),
+    };
   });
 }

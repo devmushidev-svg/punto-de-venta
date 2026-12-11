@@ -37,7 +37,7 @@ export default defineConfig({
         importScripts: ["remove-legacy-catalog-cache.js"],
         // SPA: rutas de cliente sirven index.html offline; las del backend nunca caen aquí.
         navigateFallback: "/index.html",
-        navigateFallbackDenylist: [/^\/api/, /^\/auth/, /^\/uploads/, /^\/health/],
+        navigateFallbackDenylist: [/^\/api/, /^\/auth/, /^\/uploads/, /^\/health/, /^\/descargar\//],
         // La navegación offline solo conserva archivos públicos del frontend.
         // Las respuestas de la API pueden pertenecer a empresas distintas en el mismo navegador.
       },

@@ -181,8 +181,7 @@ export function CompanyEntryPage() {
                     </p>
                     <a
                       href={WINDOWS_APP_URL}
-                      target="_blank"
-                      rel="noreferrer"
+                      download
                       className="mt-3 inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-pf-border bg-pf-surface-elevated px-4 text-sm font-semibold hover:bg-pf-surface"
                     >
                       <Download className="h-4 w-4" strokeWidth={2} aria-hidden />
