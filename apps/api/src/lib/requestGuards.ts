@@ -1,3 +1,5 @@
+import { gunzipSync } from "node:zlib";
+
 /**
  * Controles de cada solicitud que no dependen de la base ni del servidor: viven aparte de index.ts
  * para poder probarlos sin levantar la API (index.ts abre el puerto al cargarse).
@@ -5,7 +7,8 @@
 
 /** Importaciones están controladas en el borde para no entregar cuerpos arbitrarios a parsers. */
 export const MAX_EXCEL_IMPORT_BYTES = 10 * 1024 * 1024;
-export const MAX_BACKUP_IMPORT_BYTES = 20 * 1024 * 1024;
+// Medido sin comprimir. Comprimido ocupa unas 10 veces menos y cabe en los 4.5 MB de Vercel.
+export const MAX_BACKUP_IMPORT_BYTES = 40 * 1024 * 1024;
 export const MAX_TRANSFER_IMPORT_BYTES = 2 * 1024 * 1024;
 
 /**
@@ -51,4 +54,37 @@ export function findNonScalarId(value: unknown, path = "", depth = 0): string | 
     if (found) return found;
   }
   return null;
+}
+
+export type GzipJsonResult =
+  | { ok: true; value: Record<string, unknown> }
+  | { ok: false; status: 400 | 413; error: string };
+
+/**
+ * Cuerpo JSON comprimido con gzip (Content-Type: application/gzip). Vercel corta los envíos de más
+ * de 4.5 MB; comprimido, un respaldo ocupa unas diez veces menos. El tope se mide ya descomprimido,
+ * para que un archivo pequeño que se infla a gigas no tumbe el servidor.
+ */
+export function parseGzipJsonBody(bytes: Uint8Array, maxBytes: number): GzipJsonResult {
+  let text: string;
+  try {
+    text = gunzipSync(bytes, { maxOutputLength: maxBytes }).toString("utf8");
+  } catch (e) {
+    if (e instanceof RangeError) {
+      return { ok: false, status: 413, error: `El respaldo descomprimido excede el límite de ${Math.round(maxBytes / 1024 / 1024)} MB.` };
+    }
+    return { ok: false, status: 400, error: "El archivo comprimido está dañado o no es un respaldo." };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { ok: false, status: 400, error: "El cuerpo de la solicitud no es JSON válido" };
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { ok: false, status: 400, error: "El cuerpo de la solicitud debe ser un objeto JSON" };
+  }
+  const badId = findNonScalarId(parsed);
+  if (badId) return { ok: false, status: 400, error: `${badId} debe ser un identificador (texto)` };
+  return { ok: true, value: parsed as Record<string, unknown> };
 }

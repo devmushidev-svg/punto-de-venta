@@ -246,3 +246,18 @@ cuando el caso es de pantalla, también en el navegador.
 | P5 | Envíos de más de 4.5 MB (respaldo o Excel grande) | ⚠️ Vercel los corta antes de la API 🔧 ahora el mensaje sale en español |
 | P6 | Gráfica «Tendencia» del inicio con el servidor en UTC | 🔧 las ventas después de las 6 p. m. caían en el día siguiente |
 | P7 | Sincronización con la nube | ⚠️ falta la tabla `punto_sync_events` en Supabase (correr `supabase/setup.sql`) |
+
+## Respaldo comprimido y restauración (límite de 4.5 MB de Vercel)
+
+| # | Caso | Estado |
+|---|------|--------|
+| R1 | Descargar respaldo: sale `.json.gz` (9.5 veces más pequeño que el JSON sin sangría, 13 veces menos que antes) | 🔧 antes, con unas 2 000 ventas ya pasaba de 4.5 MB y Vercel no lo entregaba |
+| R2 | Restaurar un `.json.gz` desde la pantalla: vista previa, confirmación y restauración | ✅ |
+| R3 | Restaurar un `.json` de versiones anteriores | ✅ |
+| R4 | Restaurar 25 000 ventas (37.5 MB sin comprimir, 2.3 MB comprimido) | ✅ 46 s; descarga 2 MB en 4 s |
+| R5 | Restaurar en una empresa que hizo un conteo de inventario | 🔧 fallaba siempre (error 500) |
+| R6 | Restaurar y comparar campo por campo con el respaldo | 🔧 se perdían abonos de clientes y proveedores, conteos, adelantos, costo de cada venta, estado y notas de compras, clientes y proveedores inactivos, caja y sucursal de cada venta, fechas de creación; ahora las 22 tablas vuelven idénticas |
+| R7 | Restaurar sobre una empresa con 25 000 ventas | 🔧 pasaba de los 120 s borrando lo anterior (faltaban índices en las líneas); ahora 1.9 s |
+| R8 | Respaldo alterado: línea con producto de otra empresa, abono de una venta ajena | ✅ rechazado (400) sin tocar nada |
+| R9 | Archivo comprimido que se infla a más de 40 MB | ✅ rechazado (413) sin descomprimirlo entero |
+| R10 | «Fusionar catálogos» con clientes sin código | 🔧 todos tenían código «0» y se sobrescribían entre sí |

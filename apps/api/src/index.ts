@@ -1,6 +1,7 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import {
   findNonScalarId,
+  parseGzipJsonBody,
   isAllowedLogoUrl,
   maxBodyBytesFor,
   MAX_BACKUP_IMPORT_BYTES,
@@ -8,6 +9,7 @@ import {
   MAX_TRANSFER_IMPORT_BYTES,
 } from "./lib/requestGuards.js";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { gzipSync } from "node:zlib";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import type { Prisma } from "@prisma/client";
@@ -7795,6 +7797,10 @@ api.get("/backup/export", requireAdmin, async (c) => {
     cashMovements,
     productStocks,
     expenseBooks,
+    receivablePayments,
+    payablePayments,
+    inventoryAudits,
+    employeeAdvances,
   ] = await Promise.all([
     prisma.organization.findUnique({ where: { id: orgId } }),
     prisma.user.findMany({
@@ -7843,6 +7849,10 @@ api.get("/backup/export", requireAdmin, async (c) => {
       where: { organizationId: orgId },
       include: { categories: true },
     }),
+    prisma.receivablePayment.findMany({ where: { organizationId: orgId } }),
+    prisma.payablePayment.findMany({ where: { organizationId: orgId } }),
+    prisma.inventoryAudit.findMany({ where: { organizationId: orgId }, include: { lines: true } }),
+    prisma.employeeAdvance.findMany({ where: { organizationId: orgId } }),
   ]);
   const payload = {
     exportedAt: new Date().toISOString(),
@@ -7866,23 +7876,33 @@ api.get("/backup/export", requireAdmin, async (c) => {
     cashMovements,
     productStocks,
     expenseBooks,
+    receivablePayments,
+    payablePayments,
+    inventoryAudits,
+    employeeAdvances,
   };
-  c.header("Content-Type", "application/json");
-  c.header("Content-Disposition", `attachment; filename="punto-flow-backup-${org?.slug ?? "data"}.json"`);
-  return c.body(JSON.stringify(payload, null, 2));
+  // Comprimido: Vercel no entrega respuestas de más de 4.5 MB (error 500) y un respaldo
+  // ocupa unas diez veces menos en gzip. Sin sangría, que solo agregaba tamaño.
+  c.header("Content-Type", "application/gzip");
+  c.header("Content-Disposition", `attachment; filename="punto-flow-backup-${org?.slug ?? "data"}.json.gz"`);
+  c.header("Cache-Control", "no-store");
+  return c.body(new Uint8Array(gzipSync(Buffer.from(JSON.stringify(payload)))));
 });
 
 api.post("/backup/import", requireAdmin, async (c) => {
   if (contentLengthExceeds(c, MAX_BACKUP_IMPORT_BYTES)) {
-    return c.json({ error: "El respaldo excede el límite de 20 MB." }, 413);
+    return c.json({ error: "El respaldo excede el límite de 40 MB." }, 413);
   }
   const jwt = c.get("jwt");
-  const body = await c.req.json<{
-    payload?: unknown;
-    confirm?: string;
-    typedOrgName?: string;
-    ackExport?: boolean;
-  }>();
+  type BackupImportBody = { payload?: unknown; confirm?: string; typedOrgName?: string; ackExport?: boolean };
+  let body: BackupImportBody;
+  if ((c.req.header("content-type") ?? "").includes("application/gzip")) {
+    const unzipped = parseGzipJsonBody(new Uint8Array(await c.req.arrayBuffer()), MAX_BACKUP_IMPORT_BYTES);
+    if (!unzipped.ok) return c.json({ error: unzipped.error }, unzipped.status);
+    body = unzipped.value as BackupImportBody;
+  } else {
+    body = await c.req.json<BackupImportBody>();
+  }
   if (body.confirm === "REPLACE_FULL") {
     const org = await prisma.organization.findUnique({ where: { id: jwt.orgId } });
     if (!org) return c.json({ error: "Organización no encontrada" }, 400);

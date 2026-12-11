@@ -89,9 +89,14 @@ export async function mergeMasterFromBackup(
         tierRaw == null
           ? null
           : Math.min(4, Math.max(1, Math.trunc(Number(tierRaw)))) || null;
-      const custRow = await prisma.customer.findFirst({
-        where: { organizationId: orgId, code },
-      });
+      // El código no es único y vale «0» en todos los clientes sin código: buscar solo por código
+      // juntaba a todos esos clientes en uno y sobrescribía sus nombres y RTN. Primero el mismo
+      // cliente (misma empresa), luego un código real; si no, es un cliente nuevo.
+      const custRow =
+        (raw.id != null
+          ? await prisma.customer.findFirst({ where: { organizationId: orgId, id: String(raw.id) } })
+          : null) ??
+        (code !== "0" ? await prisma.customer.findFirst({ where: { organizationId: orgId, code } }) : null);
       const custData = {
         name,
         address: raw.address != null ? String(raw.address) : null,

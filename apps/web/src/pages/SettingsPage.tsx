@@ -15,6 +15,7 @@ import { useAuth } from "../auth/AuthContext";
 import { ExcelImportButton } from "../components/ExcelImportButton";
 import { RestoreBackupDialog } from "../components/RestoreBackupDialog";
 import { summarizeBackup, type BackupPreview } from "../lib/backupPreview";
+import { backupRequestBody, readBackupText } from "../lib/backupFile";
 import { Button, Card, Field, Input, Select, Textarea } from "../components/ui";
 import type { PfThemeId } from "../theme/pfTheme";
 import { usePfTheme } from "../theme/ThemeProvider";
@@ -337,8 +338,12 @@ export function SettingsPage() {
     setRestoreMsg("");
     let payload: unknown = null;
     try {
-      payload = JSON.parse(await file.text()) as unknown;
-    } catch {
+      payload = JSON.parse(await readBackupText(file)) as unknown;
+    } catch (e) {
+      if (e instanceof Error && e.message.startsWith("Este navegador")) {
+        setImportMsg(e.message);
+        return;
+      }
       payload = null;
     }
     try {
@@ -358,17 +363,14 @@ export function SettingsPage() {
     setImportBusy(true);
     setRestoreMsg("");
     try {
-      await apiFetch("/api/backup/import", {
-        method: "POST",
-        body: JSON.stringify({
-          payload: restorePayload,
-          confirm: "REPLACE_FULL",
-          typedOrgName,
-          // Solo se llega aquí después de descargar el respaldo actual desde el diálogo.
-          ackExport: true,
-        }),
-        token,
+      const req = await backupRequestBody({
+        payload: restorePayload,
+        confirm: "REPLACE_FULL",
+        typedOrgName,
+        // Solo se llega aquí después de descargar el respaldo actual desde el diálogo.
+        ackExport: true,
       });
+      await apiFetch("/api/backup/import", { method: "POST", ...req, token });
       setRestoreMsg("Restauración completa. Debe iniciar sesión de nuevo.");
       window.setTimeout(() => {
         logout();
@@ -387,11 +389,11 @@ export function SettingsPage() {
     setImportMsg("");
     setImportBusy(true);
     try {
-      const text = await file.text();
-      const payload = JSON.parse(text) as unknown;
+      const payload = JSON.parse(await readBackupText(file)) as unknown;
+      const req = await backupRequestBody({ payload, confirm: "MERGE_MASTER" });
       const r = await apiFetch<{ ok: boolean; products?: number; customers?: number }>("/api/backup/import", {
         method: "POST",
-        body: JSON.stringify({ payload, confirm: "MERGE_MASTER" }),
+        ...req,
         token,
       });
       setImportMsg(
@@ -412,7 +414,7 @@ export function SettingsPage() {
       const blob = await apiDownload("/api/backup/export", token);
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = `multipos-backup-${Date.now()}.json`;
+      a.download = `multipos-backup-${Date.now()}.json.gz`;
       a.click();
       URL.revokeObjectURL(a.href);
       return true;
@@ -1011,7 +1013,7 @@ export function SettingsPage() {
               <div>
                 <h2 className="text-base font-semibold text-pf-text">Copia de seguridad</h2>
                 <p className="mt-0.5 text-xs text-pf-text-tertiary">
-                  Descarga un archivo JSON con todos los datos de tu organización.
+                  Descarga un archivo comprimido (.json.gz) con todos los datos de tu organización. También puedes restaurar respaldos .json de versiones anteriores.
                 </p>
               </div>
               <Button
@@ -1022,7 +1024,7 @@ export function SettingsPage() {
                 disabled={backupBusy}
               >
                 <Download className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-                {backupBusy ? "Descargando…" : "Descargar respaldo JSON"}
+                {backupBusy ? "Descargando…" : "Descargar respaldo"}
               </Button>
               <div className="border-t border-pf-border/60 pt-4">
                 <p className="text-sm font-semibold text-pf-text">Importar datos maestros (merge)</p>
@@ -1031,7 +1033,7 @@ export function SettingsPage() {
                 </p>
                 <Input
                   type="file"
-                  accept="application/json,.json"
+                  accept="application/json,application/gzip,.json,.gz"
                   className="mt-2 text-sm"
                   disabled={importBusy}
                   onChange={(e) => void mergeBackupMaster(e.target.files?.[0] ?? null)}
@@ -1044,7 +1046,7 @@ export function SettingsPage() {
                 </p>
                 <Input
                   type="file"
-                  accept="application/json,.json"
+                  accept="application/json,application/gzip,.json,.gz"
                   className="mt-2 text-sm"
                   disabled={importBusy}
                   onChange={(e) => {
