@@ -698,7 +698,8 @@ export function SupplierOrdersPage() {
                   const busyThis = rowBusyId === o.id;
                   const canEdit = isOpen(st);
                   const canDelete = st !== "RECIBIDO";
-                  const canConvert = canRecordPurchase && st !== "CANCELADO" && (o.lines?.length ?? 0) > 0;
+                  // Un pedido recibido ya es compra: convertirlo otra vez duplicaba el inventario.
+                  const canConvert = canRecordPurchase && st !== "CANCELADO" && st !== "RECIBIDO" && (o.lines?.length ?? 0) > 0;
                   return (
                     <tr key={o.id} className="border-b border-pf-border last:border-0 hover:bg-pf-surface">
                       <td className="whitespace-nowrap px-3 py-3 font-mono text-xs text-pf-text-tertiary">

@@ -13,6 +13,7 @@ import {
   resolveSaleDate,
 } from "./lib/saleIntegrity.js";
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
@@ -56,7 +57,7 @@ import { authorizedLinePrice } from "./lib/salePricing.js";
 import { ensureSalePaymentColumns, normalizePaymentMethod, resolveSalePayment } from "./lib/salePayment.js";
 import { DECLARED_ROUTES } from "./lib/authorizationManifest.js";
 import { getProductMovements } from "./lib/productMovements.js";
-import { filterExactPosProductMatches } from "./lib/productLookup.js";
+import { filterExactPosProductMatches, matchesExactProductCode } from "./lib/productLookup.js";
 import { buildSaleComprobantePdf, normalizeComprobantePaperFormat } from "./lib/saleComprobantePdf.js";
 import { summarizeInventoryAudit } from "./lib/inventoryAudit.js";
 import {
@@ -259,6 +260,27 @@ app.use("*", async (c, next) => {
   c.header("X-Frame-Options", "DENY");
   c.header("Referrer-Policy", "strict-origin-when-cross-origin");
   c.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+});
+
+/**
+ * Tamaño máximo del cuerpo. Antes no había límite: un cliente con 30 MB en «notas» quedaba
+ * guardado tal cual. Importaciones, respaldos y sincronización tienen su propio tope
+ * (que además revisan dentro de la ruta); el resto de la API no necesita más de 1 MB.
+ */
+export function maxBodyBytesFor(path: string): number {
+  if (path.startsWith("/api/backup/import")) return MAX_BACKUP_IMPORT_BYTES + 1024 * 1024;
+  if (path.startsWith("/api/import/")) return MAX_EXCEL_IMPORT_BYTES + 1024 * 1024;
+  if (path.startsWith("/api/sync/")) return 8 * 1024 * 1024;
+  if (path.includes("/import")) return MAX_TRANSFER_IMPORT_BYTES + 256 * 1024;
+  return 1024 * 1024;
+}
+
+app.use("*", async (c, next) => {
+  if (!["POST", "PATCH", "PUT", "DELETE"].includes(c.req.method)) return next();
+  return bodyLimit({
+    maxSize: maxBodyBytesFor(c.req.path),
+    onError: (ctx) => ctx.json({ error: "La solicitud es demasiado grande.", code: "PAYLOAD_TOO_LARGE" }, 413),
+  })(c, next);
 });
 
 /**
@@ -1502,6 +1524,59 @@ api.get("/products/:id", async (c) => {
   return c.json(p);
 });
 
+/**
+ * Un nombre de 5 MB se guardaba y viajaba en cada listado de productos de la caja.
+ * Devuelve el mensaje de error o null.
+ */
+function productTextTooLong(body: Record<string, unknown>): string | null {
+  const limits: [string, string, number][] = [
+    ["name", "El nombre", 200],
+    ["sku", "El SKU", 60],
+    ["barcode", "El código de barras", 60],
+    ["quickCode", "El código rápido", 30],
+    ["description", "La descripción", 2000],
+    ["category", "La categoría", 100],
+    ["brand", "La marca", 100],
+    ["location", "La ubicación", 100],
+    ["unit", "La unidad", 20],
+  ];
+  for (const [key, label, max] of limits) {
+    const v = body[key];
+    if (typeof v === "string" && v.trim().length > max) return `${label} admite hasta ${max} caracteres.`;
+  }
+  return null;
+}
+
+/**
+ * Un código (SKU, código de barras o código rápido) que ya usa otro producto
+ * activo hacía que el escáner agregara el primero por orden alfabético, sin
+ * avisar: se vendía el producto equivocado. Devuelve el mensaje de error o null.
+ */
+async function findProductCodeConflict(
+  db: Prisma.TransactionClient | typeof prisma,
+  orgId: string,
+  codes: unknown[],
+  excludeId?: string,
+): Promise<string | null> {
+  const list = [...new Set(codes.map((v) => (typeof v === "string" ? v.trim() : "")).filter(Boolean))];
+  if (!list.length) return null;
+  const hits = await db.product.findMany({
+    where: {
+      organizationId: orgId,
+      active: true,
+      ...(excludeId ? { id: { not: excludeId } } : {}),
+      OR: list.flatMap((code) => [{ sku: insEquals(code) }, { barcode: insEquals(code) }, { quickCode: insEquals(code) }]),
+    },
+    select: { name: true, sku: true, barcode: true, quickCode: true },
+    take: 10,
+  });
+  for (const code of list) {
+    const hit = hits.find((product) => matchesExactProductCode(product, code));
+    if (hit) return `El código «${code}» ya lo usa el producto «${hit.name}».`;
+  }
+  return null;
+}
+
 api.post("/products", requirePermission(PERMISSION_KEYS.PRODUCTS_EDIT), async (c) => {
   const jwt = c.get("jwt");
   const body = await c.req.json<{
@@ -1535,6 +1610,8 @@ api.post("/products", requirePermission(PERMISSION_KEYS.PRODUCTS_EDIT), async (c
   }>();
   const sku = strOrEmpty(body.sku);
   if (!sku || !strOrEmpty(body.name)) return c.json({ error: "SKU y nombre requeridos" }, 400);
+  const tooLong = productTextTooLong(body as Record<string, unknown>);
+  if (tooLong) return c.json({ error: tooLong }, 400);
   const productType = (body.productType ?? "PRODUCTO").toUpperCase();
   if (!isValidProductType(productType)) {
     return c.json({ error: "Tipo de producto inválido" }, 400);
@@ -1552,6 +1629,8 @@ api.post("/products", requirePermission(PERMISSION_KEYS.PRODUCTS_EDIT), async (c
   const minStockIn = optionalNonNegative(body.minStock, "El stock mínimo");
   const taxIn = optionalNonNegative(body.taxPercent, "El impuesto");
   if (taxIn != null && taxIn > 100) return c.json({ error: "El impuesto debe estar entre 0 y 100" }, 400);
+  const codeConflict = await findProductCodeConflict(prisma, jwt.orgId, [sku, body.barcode, body.quickCode]);
+  if (codeConflict) return c.json({ error: codeConflict }, 409);
   const localContext = await ensureDefaultBranchDevice(jwt.orgId);
   const productSettings = await prisma.organizationSettings.findUnique({ where: { organizationId: jwt.orgId }, select: { generalJson: true } });
   const productGeneral = JSON.parse(productSettings?.generalJson || "{}") as Record<string, unknown>;
@@ -1685,6 +1764,27 @@ api.patch("/products/:id", requirePermission(PERMISSION_KEYS.PRODUCTS_EDIT), asy
     if (!isValidProductType(pt)) return c.json({ error: "Tipo inválido" }, 400);
     data.productType = pt;
     if (pt === "KIT") data.stock = 0;
+  }
+  if (data.sku !== undefined && (typeof data.sku !== "string" || !data.sku.trim())) {
+    return c.json({ error: "El SKU es obligatorio" }, 400);
+  }
+  if (data.name !== undefined && (typeof data.name !== "string" || !data.name.trim())) {
+    return c.json({ error: "El nombre es obligatorio" }, 400);
+  }
+  const tooLongPatch = productTextTooLong(data);
+  if (tooLongPatch) return c.json({ error: tooLongPatch }, 400);
+  if (["sku", "barcode", "quickCode", "active"].some((k) => data[k] !== undefined)) {
+    const current = await prisma.product.findFirst({
+      where: { id, organizationId: jwt.orgId },
+      select: { sku: true, barcode: true, quickCode: true, active: true },
+    });
+    if (!current) return c.json({ error: "No encontrado" }, 404);
+    const pick = (k: "sku" | "barcode" | "quickCode") => (data[k] !== undefined ? data[k] : current[k]);
+    const stillActive = data.active !== undefined ? data.active === true : current.active;
+    if (stillActive) {
+      const conflict = await findProductCodeConflict(prisma, jwt.orgId, [pick("sku"), pick("barcode"), pick("quickCode")], id);
+      if (conflict) return c.json({ error: conflict }, 409);
+    }
   }
   const localContext = await ensureDefaultBranchDevice(jwt.orgId);
   data.branchId = data.branchId ?? localContext.branch.id;
@@ -2078,6 +2178,9 @@ function endOfYmdDate(ymd: string): Date | null {
 function assertSarRangeValidUntil(invParsed: Record<string, unknown>, saleDate: Date) {
   const sar = invParsed.sar as Record<string, unknown> | undefined;
   if (!sar || typeof sar !== "object") return;
+  // La fecha límite es de la autorización SAR (CAI y rango). Con la numeración SAR
+  // apagada la fecha vieja que quedó guardada bloqueaba todas las ventas.
+  if (sar.autoNumber !== true) return;
   const raw = sar.rangeValidUntil;
   if (typeof raw !== "string" || !raw.trim()) return;
   const limit = endOfYmdDate(raw);
@@ -2316,6 +2419,8 @@ api.post("/sales", async (c) => {
     for (const line of normalizedLines) {
       const product = lockedProducts.get(line.productId);
       if (!product) throw new Error("PRODUCT_NOT_FOUND");
+      // La búsqueda ya ocultaba los desactivados, pero un borrador o preventa guardados los vendía igual.
+      if (product.active === false) throw new Error("PRODUCT_INACTIVE");
       const { unitPrice, discountPercent } = authorizedLinePrice({
         product,
         qty: line.qty,
@@ -2456,6 +2561,9 @@ api.post("/sales", async (c) => {
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
     if (msg === "PRODUCT_NOT_FOUND") return c.json({ error: "Producto no encontrado" }, 400);
+    if (msg === "PRODUCT_INACTIVE") {
+      return c.json({ error: "Un producto está desactivado. Actívelo en Productos o quítelo de la venta.", code: "PRODUCT_INACTIVE" }, 400);
+    }
     if (msg === "INVALID_QTY") return c.json({ error: "Todas las líneas deben tener una cantidad mayor que cero" }, 400);
     if (msg === "PRICE_OVERRIDE_FORBIDDEN")
       return c.json({ error: "No tiene permiso para vender a un precio distinto del catalogo ni aplicar descuentos." }, 403);
@@ -3034,7 +3142,7 @@ api.delete("/sales/:id", requirePermission(PERMISSION_KEYS.SALES_DELETE), async 
       await lockRows(tx, "Sale", [saleId]);
       const venta = await tx.sale.findFirst({
         where: { id: saleId, organizationId: jwt.orgId },
-        include: { lines: true, receivableSurcharges: true },
+        include: { lines: true, receivableSurcharges: true, _count: { select: { receivablePayments: true } } },
       });
       if (!venta) throw new Error("SALE_NOT_FOUND");
       const saleSettings = await tx.organizationSettings.findUnique({ where: { organizationId: jwt.orgId }, select: { generalJson: true } });
@@ -3044,6 +3152,9 @@ api.delete("/sales/:id", requirePermission(PERMISSION_KEYS.SALES_DELETE), async 
         throw new Error("RETURN_REQUIRES_INVOICE");
       }
       if (venta.receivableSurcharges.length > 0) throw new Error("SALE_HAS_SURCHARGES");
+      // Antes se eliminaba igual: el abono quedaba sumando en la caja y el cliente
+      // sin registro de que se le devolvió. Primero se anulan los abonos.
+      if (venta._count.receivablePayments > 0) throw new Error("SALE_HAS_PAYMENTS");
 
       for (const linea of venta.lines) {
         await restoreStockForSaleLine(tx, jwt.orgId, { productId: linea.productId, qty: linea.qty });
@@ -3066,6 +3177,12 @@ api.delete("/sales/:id", requirePermission(PERMISSION_KEYS.SALES_DELETE), async 
     if (msg === "SALE_HAS_SURCHARGES") {
       return c.json(
         { error: "No se puede eliminar una venta con recargos en cuentas por cobrar. Quite los recargos primero." },
+        400
+      );
+    }
+    if (msg === "SALE_HAS_PAYMENTS") {
+      return c.json(
+        { error: "No se puede eliminar una venta que ya tiene abonos. Anule primero los abonos en Cuentas por cobrar." },
         400
       );
     }
@@ -3545,6 +3662,12 @@ api.post("/purchases/:id/update-prices", requirePermission(PERMISSION_KEYS.PRODU
   const p = await prisma.purchase.findFirst({ where: { id, organizationId: jwt.orgId }, select: { id: true } });
   if (!p) return c.json({ error: "Compra no encontrada" }, 404);
   if (!Array.isArray(body.items) || body.items.length === 0) return c.json({ error: "Indique al menos un producto" }, 400);
+  // Un precio negativo lanzaba INVALID_PRICE sin atrapar: respondía 500.
+  const badPrice = (v: unknown, required: boolean) =>
+    v === undefined || v === null ? required : !Number.isFinite(Number(v)) || Number(v) < 0;
+  if (body.items.some((item) => badPrice(item.price, true) || badPrice(item.price2, false) || badPrice(item.price3, false) || badPrice(item.price4, false))) {
+    return c.json({ error: "Los precios deben ser números mayores o iguales a cero." }, 400);
+  }
 
   let updatedCount = 0;
   await prisma.$transaction(async (tx) => {
@@ -5600,6 +5723,8 @@ api.post("/quotes/:id/convert-to-sale", async (c) => {
     if (fresh.lines.length === 0 || fresh.lines.some((l) => !(l.qty > 0) || !(l.unitPrice >= 0))) throw new Error("PRODUCT_NOT_FOUND");
 
     const lockedConvertProducts = await lockAndAssertSaleStock(tx, jwt.orgId, fresh.lines, convertAllowOversell);
+    // Igual que en POST /sales: un producto desactivado después de cotizar no se vende.
+    if (fresh.lines.some((l) => lockedConvertProducts.get(l.productId)?.active === false)) throw new Error("PRODUCT_INACTIVE");
     let subtotal = 0;
     let tax = 0;
     const saleLines: { productId: string; qty: number; unitPrice: number; unitCost: number; discountPercent: number; taxPercent: number; lineTotal: number }[] = [];
@@ -5676,6 +5801,9 @@ api.post("/quotes/:id/convert-to-sale", async (c) => {
     const msg = e instanceof Error ? e.message : "";
     if (msg === "QUOTE_ALREADY_CONVERTED") return c.json({ error: "Ya convertida" }, 400);
     if (msg === "QUOTE_NOT_FOUND") return c.json({ error: "No encontrado" }, 404);
+    if (msg === "PRODUCT_INACTIVE") {
+      return c.json({ error: "Un producto de la cotización está desactivado. Actívelo en Productos o quítelo antes de convertir.", code: "PRODUCT_INACTIVE" }, 400);
+    }
     if (msg === "INSUFFICIENT_STOCK") return c.json({ error: "Stock insuficiente" }, 400);
     if (msg === "CASH_SESSION_REQUIRED") return c.json({ error: "Abra su caja del día antes de generar la factura.", code: "CASH_SESSION_REQUIRED" }, 400);
     if (msg === "SAR_RANGE_EXHAUSTED") return c.json({ error: "Rango de facturación SAR agotado; actualice configuración" }, 400);
@@ -5969,12 +6097,16 @@ api.post("/orders/:id/convert-to-purchase", requirePermission(PERMISSION_KEYS.PU
 
   try {
     const purchase = await prisma.$transaction(async (tx) => {
+      // Dos clics en "Recibir" (o "Compra" sobre un pedido ya recibido) creaban
+      // dos compras y sumaban el inventario dos veces.
+      await lockRows(tx, "SupplierOrder", [id]);
       const order = await tx.supplierOrder.findFirst({
         where: { id, organizationId: jwt.orgId },
         include: { lines: { include: { product: true } } },
       });
       if (!order) throw new Error("ORDER_NOT_FOUND");
       if (order.status === "CANCELADO") throw new Error("ORDER_CANCELLED");
+      if (order.status === "RECIBIDO") throw new Error("ORDER_ALREADY_RECEIVED");
       if (order.lines.length === 0) throw new Error("ORDER_EMPTY");
 
       let subtotal = 0;
@@ -6055,6 +6187,9 @@ api.post("/orders/:id/convert-to-purchase", requirePermission(PERMISSION_KEYS.PU
     const msg = e instanceof Error ? e.message : "";
     if (msg === "ORDER_NOT_FOUND") return c.json({ error: "Pedido no encontrado" }, 404);
     if (msg === "ORDER_CANCELLED") return c.json({ error: "No se puede convertir un pedido cancelado." }, 400);
+    if (msg === "ORDER_ALREADY_RECEIVED") {
+      return c.json({ error: "Este pedido ya se ingresó como compra recibida. Para repetirlo use «Duplicar»." }, 400);
+    }
     if (msg === "ORDER_EMPTY") return c.json({ error: "El pedido no tiene líneas." }, 400);
     if (msg === "KIT_NOT_PURCHASABLE") return c.json({ error: "Un combo (KIT) no se ingresa por compra." }, 400);
     if (msg === "CASH_SESSION_REQUIRED") return c.json({ error: "Abra una caja antes de registrar compras pagadas." }, 400);

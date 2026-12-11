@@ -19,6 +19,7 @@ const LOCKABLE = new Set([
   "Purchase",
   "Quote",
   "StockTransfer",
+  "SupplierOrder",
   "InventoryAudit",
   "Organization",
   "OrganizationSettings",

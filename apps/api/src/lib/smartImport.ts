@@ -5,6 +5,7 @@
  * la pantalla deja corregirlo antes de guardar nada.
  */
 import ExcelJS from "exceljs";
+import { createProductCodeRegistry } from "./productLookup.js";
 import { Prisma, type PrismaClient } from "@prisma/client";
 
 export type SmartKind = "products" | "customers" | "suppliers";
@@ -270,7 +271,14 @@ export async function importSmartRecords(
 
 async function importProducts(prisma: PrismaClient, orgId: string, records: SmartRecord[], defaultTax: number) {
   const errors: string[] = [];
-  const existing = new Set((await prisma.product.findMany({ where: { organizationId: orgId }, select: { sku: true } })).map((p) => p.sku));
+  const current = await prisma.product.findMany({
+    where: { organizationId: orgId },
+    select: { sku: true, name: true, barcode: true, quickCode: true, active: true },
+  });
+  const existing = new Set(current.map((p) => p.sku));
+  // "abc-1" y "ABC-1" son el mismo producto para el escáner: se actualiza el que ya existe.
+  const skuByLower = new Map(current.map((p) => [p.sku.trim().toLowerCase(), p.sku]));
+  const codes = createProductCodeRegistry(current);
   const seen = new Set<string>();
   let auto = 1;
   const nextCode = () => {
@@ -280,12 +288,18 @@ async function importProducts(prisma: PrismaClient, orgId: string, records: Smar
   const toCreate: Prisma.ProductCreateManyInput[] = [];
   const toUpdate: { sku: string; data: Record<string, unknown> }[] = [];
   for (const r of records) {
-    const sku = String(r.code ?? "").slice(0, 60) || nextCode();
+    const rawSku = String(r.code ?? "").slice(0, 60) || nextCode();
+    const sku = skuByLower.get(rawSku.trim().toLowerCase()) ?? rawSku;
     if (seen.has(sku)) {
       errors.push(`Fila ${r._row}: el código ${sku} está repetido en el archivo; se usó la primera fila.`);
       continue;
     }
     seen.add(sku);
+    const skuTakenBy = codes.claim(sku, sku, String(r.name));
+    if (skuTakenBy) {
+      errors.push(`Fila ${r._row}: el código ${sku} ya es el código de barras de «${skuTakenBy}»; no se importó.`);
+      continue;
+    }
     const tax = r.taxPercent === null ? null : Math.min(100, Math.max(0, Number(r.taxPercent) <= 1 && Number(r.taxPercent) > 0 ? Number(r.taxPercent) * 100 : Number(r.taxPercent)));
     const fields = present({
       name: String(r.name).slice(0, 200),
@@ -299,6 +313,13 @@ async function importProducts(prisma: PrismaClient, orgId: string, records: Smar
       productType: typeOf(r.productType),
       taxPercent: tax,
     });
+    if (fields.barcode) {
+      const barcodeTakenBy = codes.claim(fields.barcode, sku, String(r.name));
+      if (barcodeTakenBy) {
+        errors.push(`Fila ${r._row}: el código de barras ${fields.barcode} ya lo usa «${barcodeTakenBy}»; no se asignó.`);
+        delete fields.barcode;
+      }
+    }
     if (existing.has(sku)) toUpdate.push({ sku, data: fields });
     else
       toCreate.push({

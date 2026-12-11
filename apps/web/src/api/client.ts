@@ -54,9 +54,13 @@ export function saveSessionToken(token: string, apiBase: string) {
   localStorage.removeItem("pf_token");
 }
 
+/** Copia de /api/auth/me para no perder la sesión si al recargar no hay internet. */
+export const ME_CACHE_KEY = "pf_me_cache";
+
 export function clearSessionToken() {
   localStorage.removeItem(SESSION_KEY);
   localStorage.removeItem("pf_token");
+  localStorage.removeItem(ME_CACHE_KEY);
 }
 
 export function apiUrl(path: string): string {

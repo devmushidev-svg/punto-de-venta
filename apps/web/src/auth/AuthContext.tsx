@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { saveTrustedDevice, trustedDeviceFor } from "../lib/companyAccess";
-import { apiFetch, clearSessionToken, getApiBase, getSessionToken, saveSessionToken, SESSION_KEY } from "../api/client";
+import { apiFetch, clearSessionToken, getApiBase, getSessionToken, ME_CACHE_KEY, saveSessionToken, SESSION_KEY } from "../api/client";
 import { saveRecentOperator } from "../lib/recentOperators";
 import { saveScreenLock } from "../lib/screenLock";
+import { cachedMeOnFailure } from "../lib/meCache";
 
 export type UserInfo = {
   id: string;
@@ -23,6 +24,8 @@ export type OrgInfo = {
 
 export type BranchInfo = { id: string; code: string; name: string };
 export type DeviceInfo = { id: string; code: string; name: string; mode: string; invoiceSeries: string };
+
+type MeResponse = { user: UserInfo; organization: OrgInfo; branch?: BranchInfo; device?: DeviceInfo };
 
 type AuthState = {
   token: string | null;
@@ -62,9 +65,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false);
       return;
     }
+    const applyMe = (me: MeResponse) => {
+      setToken(t);
+      setUser(me.user);
+      setOrganization(me.organization);
+      setBranch(me.branch ?? null);
+      setDevice(me.device ?? null);
+    };
     try {
-      const me = await apiFetch<{ user: UserInfo; organization: OrgInfo; branch?: BranchInfo; device?: DeviceInfo }>("/api/auth/me", { token: t });
+      const me = await apiFetch<MeResponse>("/api/auth/me", { token: t });
       if (t !== getSessionToken()) return;
+      try {
+        localStorage.setItem(ME_CACHE_KEY, JSON.stringify({ token: t, me }));
+      } catch {
+        /* sin espacio: solo se pierde la copia */
+      }
       setToken(t);
       setUser(me.user);
       setOrganization(me.organization);
@@ -78,8 +93,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         displayName: me.user.displayName,
         role: me.user.role,
       });
-    } catch {
+    } catch (e) {
       if (t !== getSessionToken()) return;
+      // Sin internet o con el servidor caído se sigue con la copia; solo un 401/403 cierra la sesión.
+      const cached = cachedMeOnFailure<MeResponse>(e, t, localStorage.getItem(ME_CACHE_KEY));
+      if (cached) {
+        applyMe(cached);
+        return;
+      }
       clearSessionToken();
       setToken(null);
       setUser(null);
