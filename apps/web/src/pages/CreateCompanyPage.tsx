@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 import { apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { BrandLockup } from "../components/BrandLogo";
@@ -12,7 +12,7 @@ import { rememberCompany } from "../lib/companyAccess";
  * contraseña. Entra directo al asistente de bienvenida, sin pasar por la pantalla de entrada.
  */
 export function CreateCompanyPage() {
-  const { loginWithSetupToken } = useAuth();
+  const { loginWithSetupToken, token, loading } = useAuth();
   const navigate = useNavigate();
   const [businessName, setBusinessName] = useState("");
   const [email, setEmail] = useState("");
@@ -47,6 +47,9 @@ export function CreateCompanyPage() {
       setBusy(false);
     }
   }
+
+  // Con la sesión iniciada (p. ej. el navegador autocompletó /crear-empresa) se va directo al sistema.
+  if (!loading && token && !busy) return <Navigate to="/" replace />;
 
   return (
     <div className="flex min-h-dvh flex-col bg-pf-surface text-pf-text">
