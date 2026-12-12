@@ -47,7 +47,7 @@ export function BrandLockup({
         width={Math.round(h * LOGO_RATIO)}
         height={h}
         draggable={false}
-        className="block max-w-none shrink-0"
+        className="pf-brand-lockup block max-w-none shrink-0"
         style={{ margin: m }}
       />
       {showTagline ? (
