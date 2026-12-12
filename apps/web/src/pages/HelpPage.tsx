@@ -106,7 +106,7 @@ export function HelpPage() {
 
         <Section icon={<Smartphone className="h-4 w-4" strokeWidth={2} aria-hidden />} title="Instalación como aplicación (PWA)">
           <p>
-            Cuando el sistema corre sobre <strong>HTTPS</strong>, Chrome o Edge permiten instalar MultiPOS como aplicación de escritorio o tableta desde la barra de direcciones.
+            Cuando el sistema corre sobre <strong>HTTPS</strong>, Chrome o Edge permiten instalar Cabal como aplicación de escritorio o tableta desde la barra de direcciones.
           </p>
           <p>En instalaciones locales basta con crear un acceso directo o fijar la pestaña en el navegador.</p>
         </Section>

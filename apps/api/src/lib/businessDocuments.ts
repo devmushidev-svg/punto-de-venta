@@ -77,7 +77,7 @@ async function renderStandardDocumentPdf(input: {
     size: "LETTER",
     margin: 36,
     bufferPages: true,
-    info: { Title: `${docTitle} ${docNumber}`, Author: org.name || "MultiPOS" },
+    info: { Title: `${docTitle} ${docNumber}`, Author: org.name || "Cabal" },
   });
   const chunks: Buffer[] = [];
   doc.on("data", (c: Buffer) => chunks.push(c));
@@ -220,7 +220,7 @@ async function renderStandardDocumentPdf(input: {
     doc.switchToPage(i);
     doc.fillColor("#78716C").font("Helvetica").fontSize(7.5);
     doc.text(
-      `${footerNote ?? "Documento generado por MultiPOS"} · Página ${i + 1} de ${range.count}`,
+      `${footerNote ?? "Documento generado por Cabal"} · Página ${i + 1} de ${range.count}`,
       margin,
       pageH - 24,
       { width: contentW, align: "center" },
@@ -302,7 +302,7 @@ export async function buildQuotePdfBuffer(
       { label: "TOTAL", value: fmtMoney(sym, quote.total), bold: true },
     ],
     notes: quote.notes,
-    footerNote: "Presupuesto sujeto a disponibilidad de inventario · MultiPOS",
+    footerNote: "Presupuesto sujeto a disponibilidad de inventario · Cabal",
   });
 }
 
@@ -375,7 +375,7 @@ export async function buildSupplierOrderPdfBuffer(
       { label: "TOTAL ESTIMADO", value: fmtMoney(sym, estTotal), bold: true },
     ],
     notes: order.notes,
-    footerNote: "Orden de compra / pedido a proveedor · MultiPOS",
+    footerNote: "Orden de compra / pedido a proveedor · Cabal",
   });
 }
 
@@ -449,7 +449,7 @@ export async function buildPurchasePdfBuffer(
       ...(balance > 0.009 ? [{ label: "Saldo pendiente", value: fmtMoney(sym, balance), bold: true }] : []),
     ],
     notes: purchase.notes,
-    footerNote: "Registro interno de ingreso de mercadería · MultiPOS",
+    footerNote: "Registro interno de ingreso de mercadería · Cabal",
   });
 }
 
@@ -669,7 +669,7 @@ export async function buildReceivableReceiptPdfBuffer(
       { label: "Saldo pendiente", value: fmtMoney(sym, Math.max(0, data.saleBalanceAfter)), bold: true },
     ],
     notes: data.notes,
-    footerNote: "Comprobante de abono a cuenta por cobrar · MultiPOS",
+    footerNote: "Comprobante de abono a cuenta por cobrar · Cabal",
   });
 }
 
@@ -734,7 +734,7 @@ export async function buildPayableReceiptPdfBuffer(
       { label: "Saldo por pagar", value: fmtMoney(sym, Math.max(0, data.purchaseBalanceAfter)), bold: true },
     ],
     notes: data.notes,
-    footerNote: "Comprobante de pago a proveedor · MultiPOS",
+    footerNote: "Comprobante de pago a proveedor · Cabal",
   });
 }
 

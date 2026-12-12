@@ -82,7 +82,7 @@ export function printPaymentReceiptInHiddenFrame(opts: {
   .row { display: flex; justify-content: space-between; gap: 8px; }
   .bold { font-weight: 700; }
 </style></head><body>
-  <h1>${esc(opts.orgName || "MultiPOS")}</h1>
+  <h1>${esc(opts.orgName || "Cabal")}</h1>
   <p class="center bold">RECIBO DE ABONO</p>
   ${opts.receiptNumber ? `<p class="center bold">${esc(opts.receiptNumber)}</p>` : ""}
   <p class="center">${esc(nowStr)}</p>

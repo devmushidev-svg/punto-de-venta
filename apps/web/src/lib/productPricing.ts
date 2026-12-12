@@ -1,6 +1,6 @@
 /**
  * Utilidades puras de cálculo de precios, margen y desglose de ISV para el formulario de productos.
- * En MultiPOS los precios de venta al público incluyen ISV.
+ * En Cabal los precios de venta al público incluyen ISV.
  */
 
 export function parseNumericInput(raw: string): number | null {

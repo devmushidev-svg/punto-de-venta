@@ -103,7 +103,7 @@ export function CompanyEntryPage() {
               {status === "missing"
                 ? "Revise que el enlace esté completo o pídale el enlace correcto al administrador de su empresa."
                 : status === "busy"
-                  ? "Por seguridad, esta red queda en pausa unos 15 minutos. Las computadoras donde ya se usa MultiPOS pueden entrar igual desde la pantalla de entrada."
+                  ? "Por seguridad, esta red queda en pausa unos 15 minutos. Las computadoras donde ya se usa Cabal pueden entrar igual desde la pantalla de entrada."
                   : "Revise su conexión a internet e intente de nuevo."}
             </p>
             <Link to="/login" className="mt-4 inline-block text-sm font-semibold text-pf-primary hover:underline">
@@ -164,7 +164,7 @@ export function CompanyEntryPage() {
                       </Button>
                     ) : (
                       <p className="mt-3 rounded-lg bg-pf-surface px-3 py-2 text-xs text-pf-text-secondary">
-                        En Chrome o Edge: menú <strong>⋮</strong> → <strong>Instalar MultiPOS</strong> (o
+                        En Chrome o Edge: menú <strong>⋮</strong> → <strong>Instalar Cabal</strong> (o
                         «Aplicaciones → Instalar este sitio»).
                       </p>
                     )}

@@ -21,12 +21,12 @@ export default defineConfig({
       // Íconos (192/512/maskable/apple-touch) generados desde el SVG de marca.
       pwaAssets: { image: "public/favicon.svg" },
       manifest: {
-        name: "MultiPOS — Punto de venta",
-        short_name: "MultiPOS",
-        description: "Sistema de punto de venta",
+        name: "Cabal — Sistema de caja",
+        short_name: "Cabal",
+        description: "Sistema de caja para tu negocio",
         lang: "es",
-        theme_color: "#fff7ed",
-        background_color: "#fff7ed",
+        theme_color: "#eef1ee",
+        background_color: "#eef1ee",
         // Escritorio: sin barra de título del navegador; la cabecera propia ocupa ese espacio.
         display_override: ["window-controls-overlay", "standalone"],
         display: "standalone",

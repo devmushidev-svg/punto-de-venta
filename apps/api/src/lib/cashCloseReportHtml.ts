@@ -141,7 +141,7 @@ export function buildCashCloseReportHtml(input: {
   <div class="sep"></div>
   <div class="sig">Firma del cajero</div>
   <div class="sig">Firma del supervisor</div>
-  <div class="center sub" style="margin-top:8px;">Impreso desde MultiPOS</div>
+  <div class="center sub" style="margin-top:8px;">Impreso desde Cabal</div>
 ${printScript}
 </body>
 </html>`;
@@ -214,7 +214,7 @@ ${printScript}
 <table><thead><tr><th>Fecha</th><th>Factura</th><th>Términos</th><th class="r">Total</th><th class="r">Pagado</th></tr></thead><tbody>${
     saleRows || `<tr><td colspan="5">Sin ventas</td></tr>`
   }</tbody></table>
-<p class="muted noprint" style="margin-top:1.5rem;">Generado por MultiPOS · Use Imprimir del navegador para guardar PDF.</p>
+<p class="muted noprint" style="margin-top:1.5rem;">Generado por Cabal · Use Imprimir del navegador para guardar PDF.</p>
 ${printScript}
 </body>
 </html>`;

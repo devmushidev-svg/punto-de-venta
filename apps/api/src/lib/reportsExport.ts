@@ -84,7 +84,7 @@ async function loadLogoBuffer(logoUrl?: string | null): Promise<Buffer | null> {
 export async function buildReportExcelBuffer(report: ReportResult, org: ReportOrgHeader): Promise<Buffer> {
   const sym = org.currencySymbol?.trim() || "L";
   const wb = new ExcelJS.Workbook();
-  wb.creator = "MultiPOS";
+  wb.creator = "Cabal";
   wb.created = new Date();
 
   const sheetName = report.title.replace(/[*?:\\/\[\]]/g, " ").trim().slice(0, 31) || "Reporte";
@@ -268,7 +268,7 @@ export async function buildReportPdfBuffer(report: ReportResult, org: ReportOrgH
     bufferPages: true,
     info: {
       Title: report.title,
-      Author: org.name || "MultiPOS",
+      Author: org.name || "Cabal",
     },
   });
 
@@ -486,7 +486,7 @@ export async function buildReportPdfBuffer(report: ReportResult, org: ReportOrgH
     doc.switchToPage(i);
     doc.fillColor("#78716C").font("Helvetica").fontSize(7.5);
     doc.text(
-      `Generado por MultiPOS · Página ${i + 1} de ${range.count}`,
+      `Generado por Cabal · Página ${i + 1} de ${range.count}`,
       margin,
       pageH - 22,
       { width: contentW, align: "right" },
