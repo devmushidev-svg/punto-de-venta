@@ -355,7 +355,7 @@ export function DashboardPage() {
                       className="flex gap-3 rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated p-3 transition-colors hover:bg-pf-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)]"
                     >
                       <Icon
-                        className={`mt-0.5 h-[18px] w-[18px] shrink-0 ${alert.tone === "danger" ? "text-pf-danger" : "text-pf-warning"}`}
+                        className="mt-0.5 h-[18px] w-[18px] shrink-0 text-pf-primary"
                         strokeWidth={1.9}
                         aria-hidden
                       />

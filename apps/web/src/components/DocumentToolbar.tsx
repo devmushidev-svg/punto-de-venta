@@ -44,7 +44,7 @@ export function ToolbarButton({
       onClick={onClick}
       disabled={disabled}
       data-mobile-priority={resolvedMobilePriority}
-      className={`pf-document-toolbar-button inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] ${toneClass} disabled:pointer-events-none disabled:border-[#bec8c2] disabled:bg-[#e8e2d9] disabled:text-[#57514a]`}
+      className={`pf-document-toolbar-button inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] ${toneClass} disabled:pointer-events-none disabled:border-[var(--pf-disabled-border)] disabled:bg-[var(--pf-disabled-bg)] disabled:text-[var(--pf-disabled-ink)]`}
     >
       <Icon className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
       <span className="pf-document-toolbar-label whitespace-nowrap">{label}</span>

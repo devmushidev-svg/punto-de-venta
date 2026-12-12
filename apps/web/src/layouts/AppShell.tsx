@@ -1057,7 +1057,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
                 <BrandLockup size={26} />
               </NavLink>
 
-              <span className="truncate text-sm font-bold text-pf-text md:hidden">{title}</span>
+              <span className="truncate border-l border-pf-border pl-3 text-sm font-bold text-pf-text md:hidden">{title}</span>
 
               <nav className="hidden min-w-0 flex-1 items-center gap-1 md:flex" aria-label="Navegación principal">
                 <button
@@ -1126,7 +1126,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
 
             {/* Franja de pestañas: solo aparece cuando hay 2+ ventas abiertas en paralelo */}
             {!hideChromeForPrint && location.pathname === "/venta" && workspaceTabs.length > 1 ? (
-              <div className="border-t border-pf-border bg-[#ece5db]/85 print:hidden">
+              <div className="border-t border-pf-border bg-pf-surface-muted/85 print:hidden">
                 <div
                   role="tablist"
                   aria-label="Ventas simultáneas"

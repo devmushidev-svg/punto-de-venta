@@ -106,7 +106,7 @@
   --pf-table-body: #ffffff;
 
   /* Hover / selección de filas */
-  --pf-row-hover-from: #eff3f0;
+  --pf-row-hover-from: #dfe8e2;
   --pf-row-selected-from: color-mix(in srgb, var(--pf-primary-soft) 88%, transparent);
   --pf-row-selected-to: color-mix(in srgb, var(--pf-primary-soft) 88%, transparent);
 
@@ -163,6 +163,15 @@
   --pf-control-border-hover: #5f6a63;
   --pf-control-placeholder: #59625c;
   --pf-control-shadow: none;
+
+  /* Botones desactivados: gris verdoso, sin el beige del diseño anterior. */
+  --pf-disabled-bg: #e3e8e4;
+  --pf-disabled-ink: #4e5651;
+  --pf-disabled-border: #bec8c2;
+
+  /* Filas pares de las tablas: un tono más oscuro que el cuerpo para no perder el renglón
+     al leer (ayuda con la dislexia). Se calcula del texto y el cuerpo, así sirve en cualquier tema. */
+  --pf-row-stripe: color-mix(in srgb, var(--pf-text) 6%, var(--pf-table-body));
 
   --radius-pf: 0.625rem;
 }
@@ -806,9 +815,9 @@ body {
   }
 
   &:disabled {
-    background-color: #e5e0d8;
-    color: #57514a;
-    border-color: #bec8c2;
+    background-color: var(--pf-disabled-bg);
+    color: var(--pf-disabled-ink);
+    border-color: var(--pf-disabled-border);
     box-shadow: none;
   }
 }
@@ -883,6 +892,16 @@ body {
   border-radius: var(--radius-pf);
   background: var(--pf-surface-elevated);
   box-shadow: var(--pf-shadow-card);
+}
+
+/* Tablas en dos tonos (solo en pantalla). :where() deja la especificidad en cero:
+   la fila seleccionada, el hover y cualquier fondo propio de una fila siguen mandando. */
+@layer base {
+  @media screen {
+    :where(table:not(.pf-no-stripe) > tbody > tr:nth-child(even)) {
+      background-color: var(--pf-row-stripe);
+    }
+  }
 }
 
 @utility pf-table-body {
@@ -1286,7 +1305,7 @@ body {
     color-mix(in srgb, var(--pf-primary-soft) 42%, white),
     color-mix(in srgb, var(--pf-sky-soft) 34%, white)
   );
-  box-shadow: 0 10px 25px -16px rgb(28 25 23 / 0.25);
+  box-shadow: 0 10px 25px -16px rgb(20 24 22 / 0.25);
   backdrop-filter: blur(16px);
 }
 
@@ -1383,7 +1402,7 @@ body {
     color-mix(in srgb, var(--pf-surface-soft) 92%, white),
     color-mix(in srgb, var(--pf-primary-soft) 24%, white)
   );
-  box-shadow: -12px 0 40px -8px rgb(28 25 23 / 0.14);
+  box-shadow: -12px 0 40px -8px rgb(20 24 22 / 0.14);
   backdrop-filter: blur(16px);
 }
 

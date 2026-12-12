@@ -1018,7 +1018,7 @@ export function ReportsPage() {
         <header
           className={`${
             previewMode ? "block" : "hidden print:block"
-          } mb-5 border-b border-stone-300 pb-4 text-stone-900`}
+          } mb-5 border-b border-neutral-300 pb-4 text-neutral-900`}
         >
           <div className="flex items-start justify-between gap-4">
             <div className="w-28 shrink-0">
@@ -1030,8 +1030,8 @@ export function ReportsPage() {
               <p className="text-base font-bold uppercase tracking-wide">
                 {company?.name ?? organization?.name ?? "Empresa"}
               </p>
-              {company?.slogan ? <p className="text-xs text-stone-600">{company.slogan}</p> : null}
-              <p className="text-xs text-stone-600">
+              {company?.slogan ? <p className="text-xs text-neutral-600">{company.slogan}</p> : null}
+              <p className="text-xs text-neutral-600">
                 {[
                   company?.taxId ? `${company.taxIdType ?? "RTN"}: ${company.taxId}` : null,
                   company?.phone ? `TEL: ${company.phone}` : null,
@@ -1039,23 +1039,23 @@ export function ReportsPage() {
                   .filter(Boolean)
                   .join(" · ")}
               </p>
-              <h2 className="mt-2 text-sm font-extrabold uppercase tracking-wider text-stone-900">
+              <h2 className="mt-2 text-sm font-extrabold uppercase tracking-wider text-neutral-900">
                 {result?.title ?? activeDef.title}
               </h2>
-              <p className="text-xs text-stone-600">{result?.subtitle ?? ""}</p>
+              <p className="text-xs text-neutral-600">{result?.subtitle ?? ""}</p>
             </div>
             <div className="w-28 shrink-0 text-right text-xs">
-              <p className="font-bold uppercase text-stone-500">Fecha</p>
-              <p className="font-semibold tabular-nums text-stone-800">{todayStr}</p>
+              <p className="font-bold uppercase text-neutral-500">Fecha</p>
+              <p className="font-semibold tabular-nums text-neutral-800">{todayStr}</p>
             </div>
           </div>
 
           {result && result.kpis.length > 0 ? (
-            <div className="mt-3 grid grid-cols-2 gap-2 rounded-lg border border-stone-200 bg-stone-50 p-2.5 text-xs sm:grid-cols-4">
+            <div className="mt-3 grid grid-cols-2 gap-2 rounded-lg border border-neutral-200 bg-neutral-50 p-2.5 text-xs sm:grid-cols-4">
               {result.kpis.map((k) => (
                 <div key={k.label}>
-                  <p className="text-[10px] font-bold uppercase text-stone-500">{k.label}</p>
-                  <p className="font-bold tabular-nums text-stone-900">{formatKpiValue(k, sym)}</p>
+                  <p className="text-[10px] font-bold uppercase text-neutral-500">{k.label}</p>
+                  <p className="font-bold tabular-nums text-neutral-900">{formatKpiValue(k, sym)}</p>
                 </div>
               ))}
             </div>
@@ -1097,7 +1097,7 @@ export function ReportsPage() {
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-sm">
               <thead className="sticky top-0 z-10">
-                <tr className="pf-table-thead border-b border-pf-border text-left text-xs print:bg-stone-100">
+                <tr className="pf-table-thead border-b border-pf-border text-left text-xs print:bg-neutral-100">
                   {result.columns.map((col) => (
                     <th
                       key={col.key}
@@ -1114,7 +1114,7 @@ export function ReportsPage() {
                 {visibleSections.map((sec, sIdx) => (
                   <Fragment key={`${sec.groupTitle ?? "sec"}-${sIdx}`}>
                     {sec.groupTitle ? (
-                      <tr className="border-y border-pf-border bg-pf-surface/80 print:bg-stone-100">
+                      <tr className="border-y border-pf-border bg-pf-surface/80 print:bg-neutral-100">
                         <td
                           colSpan={result.columns.length}
                           className="px-3.5 py-2 text-xs font-bold capitalize tracking-wide text-pf-text"
@@ -1144,7 +1144,7 @@ export function ReportsPage() {
                     ))}
 
                     {sec.subtotals && Object.keys(sec.subtotals).length > 0 && !rowSearch.trim() ? (
-                      <tr className="border-t border-pf-border-strong bg-pf-surface/40 font-semibold text-pf-text print:bg-stone-50">
+                      <tr className="border-t border-pf-border-strong bg-pf-surface/40 font-semibold text-pf-text print:bg-neutral-50">
                         {result.columns.map((col, idx) => (
                           <td
                             key={col.key}
@@ -1167,7 +1167,7 @@ export function ReportsPage() {
 
               {result.totals && Object.keys(result.totals).length > 0 && !rowSearch.trim() ? (
                 <tfoot>
-                  <tr className="border-t-2 border-pf-text bg-pf-primary-soft/30 font-bold text-pf-text print:bg-stone-100">
+                  <tr className="border-t-2 border-pf-text bg-pf-primary-soft/30 font-bold text-pf-text print:bg-neutral-100">
                     {result.columns.map((col, idx) => (
                       <td
                         key={col.key}
