@@ -244,7 +244,7 @@ export function ProductsPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-pf-text">Productos</h1>
           <p className="mt-1 text-sm text-pf-text-tertiary">
-            {total} {total === 1 ? "artículo" : "artículos"} en catálogo · Use ↑ ↓ y Enter para abrir rápido
+            {total} {total === 1 ? "artículo" : "artículos"} en catálogo<span className="pf-keyboard-hint"> · Use ↑ ↓ y Enter para abrir rápido</span>
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

@@ -236,7 +236,7 @@ export function SalesPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-pf-text">Ventas</h1>
           <p className="mt-1 text-sm text-pf-text-tertiary">
-            {total} {total === 1 ? "documento registrado" : "documentos registrados"} · Seleccione una fila o use ↑ ↓ y Enter
+            {total} {total === 1 ? "documento registrado" : "documentos registrados"}<span className="pf-keyboard-hint"> · Seleccione una fila o use ↑ ↓ y Enter</span>
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

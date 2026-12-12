@@ -487,6 +487,14 @@ html:not([data-pf-theme]) {
   --pf-disabled-border: #3a4741;
 }
 
+/* Teléfonos y tabletas sin ratón ni teclado: los atajos no sirven y solo ocupan lugar. */
+@media not (any-pointer: fine) {
+  kbd,
+  .pf-keyboard-hint {
+    display: none !important;
+  }
+}
+
 /* El logo es verde Tinta y negro: sobre el fondo oscuro se pinta en Papel. */
 [data-pf-theme="night"] .pf-brand-lockup {
   filter: brightness(0) invert(0.95);
