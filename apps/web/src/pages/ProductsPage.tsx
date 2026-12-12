@@ -623,7 +623,6 @@ export function ProductsPage() {
                 <th className={`p-2 font-semibold ${showExtraCols ? "" : "hidden 2xl:table-cell"}`}>Granel</th>
                 <th className="p-2 w-24 font-semibold">Historial</th>
                 {canEditProducts ? <th className="p-2 w-20" /> : null}
-                {admin ? <th className="p-2 w-20" /> : null}
               </tr>
             </thead>
             <tbody className="pf-table-body">
@@ -691,24 +690,24 @@ export function ProductsPage() {
                   </td>
                   {canEditProducts ? (
                     <td className="p-2">
-                      <Button type="button" variant="ghost" className="min-h-0 py-1 px-2" onClick={() => openEdit(p)}>
-                        <Pencil className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
-                        Editar
-                      </Button>
-                    </td>
-                  ) : null}
-                  {admin ? (
-                    <td className="p-2">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        className="min-h-0 py-1 px-2 text-pf-danger"
-                        onClick={() => askDelete(p)}
-                        aria-label={`Borrar ${p.name}`}
-                      >
-                        <Trash2 className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
-                        Borrar
-                      </Button>
+                      <div className="flex items-center gap-1">
+                        <Button type="button" variant="ghost" className="min-h-0 py-1 px-2" onClick={() => openEdit(p)}>
+                          <Pencil className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
+                          Editar
+                        </Button>
+                        {admin ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            className="min-h-0 py-1 px-2 text-pf-danger"
+                            onClick={() => askDelete(p)}
+                            aria-label={`Borrar ${p.name}`}
+                            title="Borrar producto"
+                          >
+                            <Trash2 className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
+                          </Button>
+                        ) : null}
+                      </div>
                     </td>
                   ) : null}
                 </tr>
