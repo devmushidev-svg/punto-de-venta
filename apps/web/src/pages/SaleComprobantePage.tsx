@@ -370,7 +370,7 @@ export function SaleComprobantePage() {
         </section>
 
         <div className={`overflow-x-auto border border-pf-border rounded-lg ${isPreprinted ? "print:border-transparent" : "print:border-pf-border"}`}>
-          <table className={`w-full min-w-[640px] ${isHalfLetter ? "text-xs" : "text-sm"}`}>
+          <table className={`pf-no-stripe w-full min-w-[640px] ${isHalfLetter ? "text-xs" : "text-sm"}`}>
             <thead className={isPreprinted ? "opacity-30 print:invisible" : ""}>
               <tr className="bg-pf-surface border-b border-pf-border text-left text-xs font-medium text-pf-muted">
                 {showSku ? <th className={`${isHalfLetter ? "p-1.5" : "p-2"} w-24`}>Código</th> : null}

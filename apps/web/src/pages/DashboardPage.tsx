@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowRight, PackageX, PlusCircle, TrendingDown, TrendingUp, Wallet } from "lucide-react";
+import { AlertTriangle, ArrowRight, PackageX, PlusCircle, Receipt, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { apiFetch } from "../api/client";
@@ -183,20 +183,16 @@ export function DashboardPage() {
         <div className="min-w-0">
           {canReports ? (
             <section className="grid grid-cols-1 gap-4 sm:grid-cols-3" aria-label="Resumen del día">
-              <div className="min-w-0 rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated p-5 shadow-[var(--pf-shadow-card)]">
-                <p className="text-xs font-semibold uppercase tracking-wide text-pf-text-tertiary">Ventas de hoy</p>
-                <p className="mt-2 text-3xl font-bold tabular-nums tracking-tight text-pf-text">
+              <div className="min-w-0 rounded-[var(--radius-pf)] border border-pf-primary bg-pf-primary p-5 text-[color:var(--pf-primary-foreground)] shadow-[var(--pf-shadow-card)]">
+                <p className="text-xs font-semibold uppercase tracking-wide opacity-80">Ventas de hoy</p>
+                <p className="mt-2 text-3xl font-bold tabular-nums tracking-tight">
                   {summary ? formatMoney(sym, summary.total) : "—"}
                 </p>
-                <p className="mt-1 text-xs font-medium text-pf-text-tertiary">
+                <p className="mt-1 text-xs font-medium opacity-80">
                   {summary ? `${summary.count} documento${summary.count !== 1 ? "s" : ""}` : "Sin datos"}
                 </p>
                 {deltaPct !== null ? (
-                  <p
-                    className={`mt-2 inline-flex items-center gap-1 text-xs font-semibold ${
-                      deltaPct >= 0 ? "text-pf-success" : "text-pf-danger"
-                    }`}
-                  >
+                  <p className="mt-2 inline-flex items-center gap-1 rounded-full bg-white/15 px-2 py-0.5 text-xs font-semibold">
                     {deltaPct >= 0 ? (
                       <TrendingUp className="h-3.5 w-3.5 shrink-0" strokeWidth={2.2} aria-hidden />
                     ) : (
@@ -204,7 +200,7 @@ export function DashboardPage() {
                     )}
                     {deltaPct >= 0 ? "+" : ""}
                     {deltaPct}%
-                    <span className="font-normal text-pf-text-tertiary">
+                    <span className="font-normal opacity-80">
                       vs. {previousDays.length} días
                     </span>
                   </p>
@@ -212,7 +208,12 @@ export function DashboardPage() {
               </div>
 
               <div className="min-w-0 rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated p-5 shadow-[var(--pf-shadow-card)]">
-                <p className="text-xs font-semibold uppercase tracking-wide text-pf-text-tertiary">Caja</p>
+                <p className="flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wide text-pf-text-tertiary">
+                  Caja
+                  <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-pf-mint-soft text-pf-mint" aria-hidden>
+                    <Wallet className="h-4 w-4" strokeWidth={2} />
+                  </span>
+                </p>
                 <p className={`mt-2 text-2xl font-bold tabular-nums ${cashOpen ? "text-pf-success" : "text-pf-text-tertiary"}`}>
                   {!sessionLoaded ? "—" : cashOpen ? "Abierta" : "Cerrada"}
                 </p>
@@ -227,7 +228,12 @@ export function DashboardPage() {
 
               {canSeeExpenses && expensesToday !== null ? (
                 <div className="min-w-0 rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated p-5 shadow-[var(--pf-shadow-card)]">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-pf-text-tertiary">Gastos de hoy</p>
+                  <p className="flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wide text-pf-text-tertiary">
+                    Gastos de hoy
+                    <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-pf-mint-soft text-pf-mint" aria-hidden>
+                      <Receipt className="h-4 w-4" strokeWidth={2} />
+                    </span>
+                  </p>
                   <p className="mt-2 text-2xl font-bold tabular-nums text-pf-text">
                     {formatMoney(sym, expensesToday)}
                   </p>
@@ -337,7 +343,11 @@ export function DashboardPage() {
         <aside className="min-w-0" aria-label="Pendientes">
           <div className="mb-3 flex items-baseline justify-between gap-3">
             <h2 className="text-sm font-semibold tracking-tight text-pf-text">Requiere atención</h2>
-            {alerts.length > 0 ? <span className="text-xs font-semibold tabular-nums text-pf-muted">{alerts.length}</span> : null}
+            {alerts.length > 0 ? (
+              <span className="inline-flex min-w-6 items-center justify-center rounded-full bg-[var(--pf-marker)] px-1.5 text-xs font-bold tabular-nums text-[color:var(--pf-marker-ink)]">
+                {alerts.length}
+              </span>
+            ) : null}
           </div>
           {alerts.length === 0 ? (
             <div className="rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated px-4 py-6 text-center">
@@ -355,7 +365,7 @@ export function DashboardPage() {
                       className="flex gap-3 rounded-[var(--radius-pf)] border border-pf-border bg-pf-surface-elevated p-3 transition-colors hover:bg-pf-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)]"
                     >
                       <Icon
-                        className={`mt-0.5 h-[18px] w-[18px] shrink-0 ${alert.tone === "danger" ? "text-pf-danger" : "text-pf-warning"}`}
+                        className="mt-0.5 h-[18px] w-[18px] shrink-0 text-pf-primary"
                         strokeWidth={1.9}
                         aria-hidden
                       />

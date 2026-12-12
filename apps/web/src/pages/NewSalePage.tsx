@@ -3522,7 +3522,7 @@ export function NewSalePage() {
         {/* Barra fija de cobro en celular: total siempre visible + Cobrar a 1 toque */}
         <div
           aria-label="Barra rápida de cobro móvil"
-          className="fixed inset-x-0 bottom-0 z-30 border-t border-pf-border bg-pf-surface-elevated/95 px-3.5 py-2.5 shadow-[0_-6px_24px_rgba(28,25,23,0.08)] backdrop-blur-md lg:hidden"
+          className="fixed inset-x-0 bottom-0 z-30 border-t border-pf-border bg-pf-surface-elevated/95 px-3.5 py-2.5 shadow-[0_-6px_24px_rgba(20,24,22,0.08)] backdrop-blur-md lg:hidden"
         >
           <div className="mx-auto flex max-w-2xl items-center justify-between gap-2.5">
             <button

@@ -110,15 +110,15 @@ function openCountSheetPrint(audit: AuditDetail, orgName: string, sym: string) {
 <title>Hoja de conteo ${escHtml(audit.auditNumber ?? audit.title)}</title>
 <style>
   @page { size: letter; margin: 12mm; }
-  body { font-family: system-ui, Segoe UI, sans-serif; color: #1c1917; font-size: 11px; margin: 0; }
+  body { font-family: system-ui, Segoe UI, sans-serif; color: #141816; font-size: 11px; margin: 0; }
   h1 { font-size: 16px; margin: 0 0 4px; }
-  .meta { color: #57534e; font-size: 11px; margin-bottom: 12px; }
+  .meta { color: #4e5651; font-size: 11px; margin-bottom: 12px; }
   table { border-collapse: collapse; width: 100%; }
-  th, td { border: 1px solid #d6d3d1; padding: 5px 6px; text-align: left; }
-  th { background: #f5f5f4; font-size: 10px; text-transform: uppercase; }
+  th, td { border: 1px solid #d3dad5; padding: 5px 6px; text-align: left; }
+  th { background: #eef1ee; font-size: 10px; text-transform: uppercase; }
   .r { text-align: right; font-variant-numeric: tabular-nums; }
   .mono { font-family: ui-monospace, monospace; font-size: 10px; }
-  .sub { font-size: 9px; color: #78716c; }
+  .sub { font-size: 9px; color: #6b736e; }
   .foot { margin-top: 22px; display: flex; gap: 32px; }
   .sig { flex: 1; border-top: 1px solid #444; padding-top: 4px; font-size: 10px; text-align: center; }
 </style></head><body>

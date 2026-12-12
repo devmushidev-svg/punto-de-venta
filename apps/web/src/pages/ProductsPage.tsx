@@ -1,4 +1,4 @@
-import { Columns3, FilterX, History, PackagePlus, PackageSearch, Pencil, Printer, RefreshCw } from "lucide-react";
+import { Columns3, FilterX, History, PackagePlus, PackageSearch, Pencil, Printer, RefreshCw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiDownload, apiFetch } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
@@ -56,6 +56,11 @@ export function ProductsPage() {
   const [modal, setModal] = useState<"new" | "edit" | null>(null);
   const [editing, setEditing] = useState<Product | null>(null);
   const [movementsFor, setMovementsFor] = useState<Product | null>(null);
+  /** Borrar es solo de administradores (la API usa requireAdmin). */
+  const [deleting, setDeleting] = useState<Product | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteErr, setDeleteErr] = useState("");
+  const [deleteNotice, setDeleteNotice] = useState("");
   const [movements, setMovements] = useState<ProductMovement[]>([]);
   const [movementsLoading, setMovementsLoading] = useState(false);
   const [movementsErr, setMovementsErr] = useState("");
@@ -114,6 +119,34 @@ export function ProductsPage() {
     const t = setTimeout(load, 250);
     return () => clearTimeout(t);
   }, [load]);
+
+  function askDelete(p: Product) {
+    setDeleteErr("");
+    setDeleting(p);
+  }
+
+  async function confirmDelete() {
+    if (!token || !deleting || deleteBusy) return;
+    setDeleteBusy(true);
+    setDeleteErr("");
+    try {
+      const res = await apiFetch<{ ok: boolean; deactivated?: boolean }>(`/api/products/${deleting.id}`, {
+        method: "DELETE",
+        token,
+      });
+      setDeleteNotice(
+        res.deactivated
+          ? `«${deleting.name}» tiene ventas o compras: se desactivó para no perder el historial.`
+          : `«${deleting.name}» se borró del catálogo.`,
+      );
+      setDeleting(null);
+      void load();
+    } catch (e) {
+      setDeleteErr(e instanceof Error ? e.message : "No se pudo borrar el producto.");
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
 
   useEffect(() => {
     setPage(1);
@@ -245,6 +278,22 @@ export function ProductsPage() {
           ) : null}
         </div>
       </div>
+
+      {deleteNotice ? (
+        <div
+          role="status"
+          className="mb-3 flex items-start justify-between gap-3 rounded-[var(--radius-pf)] border border-pf-success-soft bg-pf-success-soft px-3 py-2.5 text-sm font-medium text-pf-success"
+        >
+          <span>{deleteNotice}</span>
+          <button
+            type="button"
+            onClick={() => setDeleteNotice("")}
+            className="shrink-0 text-xs font-semibold underline-offset-2 hover:underline"
+          >
+            Cerrar
+          </button>
+        </div>
+      ) : null}
 
       <Card className="space-y-2.5 rounded-2xl p-3 sm:p-4">
         <div className="grid grid-cols-2 items-end gap-2.5 lg:flex lg:flex-nowrap">
@@ -510,6 +559,18 @@ export function ProductsPage() {
                         Editar
                       </Button>
                     ) : null}
+                    {admin ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="min-h-10 px-3 text-xs text-pf-danger"
+                        onClick={() => askDelete(p)}
+                        aria-label={`Borrar ${p.name}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
+                        Borrar
+                      </Button>
+                    ) : null}
                   </div>
                 </article>
               );
@@ -629,10 +690,24 @@ export function ProductsPage() {
                   </td>
                   {canEditProducts ? (
                     <td className="p-2">
-                      <Button type="button" variant="ghost" className="min-h-0 py-1 px-2" onClick={() => openEdit(p)}>
-                        <Pencil className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
-                        Editar
-                      </Button>
+                      <div className="flex items-center gap-1">
+                        <Button type="button" variant="ghost" className="min-h-0 py-1 px-2" onClick={() => openEdit(p)}>
+                          <Pencil className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
+                          Editar
+                        </Button>
+                        {admin ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            className="min-h-0 py-1 px-2 text-pf-danger"
+                            onClick={() => askDelete(p)}
+                            aria-label={`Borrar ${p.name}`}
+                            title="Borrar producto"
+                          >
+                            <Trash2 className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
+                          </Button>
+                        ) : null}
+                      </div>
                     </td>
                   ) : null}
                 </tr>
@@ -718,6 +793,38 @@ export function ProductsPage() {
             Cerrar
           </Button>
         </div>
+      </Modal>
+
+      <Modal
+        open={deleting !== null}
+        title="Borrar producto"
+        onClose={() => {
+          if (!deleteBusy) setDeleting(null);
+        }}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setDeleting(null)} disabled={deleteBusy}>
+              Cancelar
+            </Button>
+            <Button type="button" variant="danger" onClick={() => void confirmDelete()} disabled={deleteBusy}>
+              <Trash2 className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+              {deleteBusy ? "Borrando…" : "Borrar"}
+            </Button>
+          </div>
+        }
+      >
+        <p className="text-sm text-pf-text">
+          ¿Borrar <strong>{deleting?.name}</strong>
+          {deleting?.sku ? <span className="font-mono text-xs text-pf-muted"> ({deleting.sku})</span> : null}?
+        </p>
+        <p className="mt-2 text-sm text-pf-text-tertiary">
+          Si ya tiene ventas, compras o traslados, no se borra: se desactiva para que salga del catálogo sin perder el historial.
+        </p>
+        {deleteErr ? (
+          <p role="alert" className="mt-3 rounded-lg bg-pf-danger-soft px-3 py-2 text-sm font-medium text-pf-danger">
+            {deleteErr}
+          </p>
+        ) : null}
       </Modal>
 
       <NewProductModal
