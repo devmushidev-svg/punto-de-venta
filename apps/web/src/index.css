@@ -357,10 +357,10 @@ html:not([data-pf-theme]) {
 [data-pf-theme="night"] {
   color-scheme: dark;
 
-  --pf-primary: #df8665;
-  --pf-primary-hover: #ee9b79;
-  --pf-primary-mid: #c9694c;
-  --pf-primary-soft: #3c2620;
+  --pf-primary: #7cc8a3;
+  --pf-primary-hover: #98d8b8;
+  --pf-primary-mid: #4f9e7a;
+  --pf-primary-soft: #1d3a2e;
   --pf-primary-foreground: #171a18;
 
   --pf-surface: #101614;
@@ -379,17 +379,17 @@ html:not([data-pf-theme]) {
   --pf-sky-soft: #183343;
   --pf-lilac-soft: #2d2940;
 
-  --pf-text: #f3f0e8;
-  --pf-text-secondary: #dedad1;
-  --pf-text-tertiary: #bbb6ad;
-  --pf-text-soft: #a8a29a;
+  --pf-text: #eef2ee;
+  --pf-text-secondary: #d8ded9;
+  --pf-text-tertiary: #b4bcb6;
+  --pf-text-soft: #a0a8a2;
   --pf-text-on-brand: #171a18;
 
   --pf-glass-border: rgb(91 107 99 / 0.62);
   --pf-modal-scrim-from: rgb(4 8 6 / 0.82);
   --pf-modal-scrim-via: rgb(4 8 6 / 0.7);
   --pf-modal-scrim-to: rgb(4 8 6 / 0.58);
-  --pf-focus-ring: rgb(223 134 101 / 0.42);
+  --pf-focus-ring: rgb(124 200 163 / 0.42);
 
   --pf-success: #6ed19f;
   --pf-success-soft: #183c2d;
@@ -404,22 +404,22 @@ html:not([data-pf-theme]) {
   --pf-shadow-card: 0 12px 28px -18px rgb(0 0 0 / 0.66);
   --pf-shadow-sm: 0 2px 5px rgb(0 0 0 / 0.35);
   --pf-shadow-lg: 0 24px 48px -20px rgb(0 0 0 / 0.72);
-  --pf-shadow-btn-primary: 0 10px 22px -12px rgb(223 134 101 / 0.55);
-  --pf-shadow-btn-primary-hover: 0 12px 28px -12px rgb(223 134 101 / 0.66);
+  --pf-shadow-btn-primary: 0 10px 22px -12px rgb(124 200 163 / 0.4);
+  --pf-shadow-btn-primary-hover: 0 12px 28px -12px rgb(124 200 163 / 0.5);
   --pf-shadow-btn-soft: 0 8px 16px -12px rgb(0 0 0 / 0.55);
   --pf-theme-color: #101614;
 
   --pf-hero-bg-1: #202a26;
   --pf-hero-bg-2: #1b2420;
   --pf-hero-bg-3: #17201d;
-  --pf-hero-title-1: #f3f0e8;
-  --pf-hero-title-2: #f3f0e8;
-  --pf-hero-title-3: #dedad1;
+  --pf-hero-title-1: #eef2ee;
+  --pf-hero-title-2: #eef2ee;
+  --pf-hero-title-3: #d8ded9;
 
-  --pf-mesh-1: rgb(93 47 34 / 0.34);
+  --pf-mesh-1: rgb(26 71 56 / 0.3);
   --pf-mesh-2: rgb(26 71 56 / 0.28);
   --pf-mesh-3: rgb(25 61 76 / 0.24);
-  --pf-mesh-4: rgb(49 38 74 / 0.2);
+  --pf-mesh-4: rgb(20 48 40 / 0.2);
   --pf-mesh-base-1: #101614;
   --pf-mesh-base-2: #111916;
   --pf-mesh-base-3: #0d1311;
@@ -430,20 +430,20 @@ html:not([data-pf-theme]) {
   --pf-table-border: rgb(83 100 92 / 0.62);
   --pf-table-body: #1b2420;
   --pf-row-hover-from: #25322d;
-  --pf-row-selected-from: #3c2620;
+  --pf-row-selected-from: #1d3a2e;
   --pf-row-selected-to: #2d362f;
 
-  --pf-nav-ink-from: #f3f0e8;
-  --pf-nav-ink-via: #f3f0e8;
-  --pf-nav-ink-to: #dedad1;
+  --pf-nav-ink-from: #eef2ee;
+  --pf-nav-ink-via: #eef2ee;
+  --pf-nav-ink-to: #d8ded9;
   --pf-nav-shell-bg: #151d1a;
   --pf-nav-shell-border: #34413c;
   --pf-nav-shell-shadow: 0 10px 26px -20px rgb(0 0 0 / 0.82);
   --pf-tab-shell-bg: #151d1a;
   --pf-tab-shell-border: #34413c;
   --pf-tab-active-bg: #26332d;
-  --pf-tab-active-ink: #f3f0e8;
-  --pf-tab-idle-ink: #bbb6ad;
+  --pf-tab-active-ink: #eef2ee;
+  --pf-tab-idle-ink: #b4bcb6;
   --pf-tab-hover-bg: #202a26;
   --pf-tab-active-border: #596b62;
 
@@ -455,25 +455,25 @@ html:not([data-pf-theme]) {
   --pf-ribbon-active-border: #557466;
   --pf-ribbon-hover-bg: #202a26;
   --pf-ribbon-tile-icon-bg: #26332d;
-  --pf-ribbon-tile-icon-ink: #dedad1;
+  --pf-ribbon-tile-icon-ink: #d8ded9;
   --pf-ribbon-tile-icon-ring: #40554c;
-  --pf-sale-tab-bg: #3c2620;
-  --pf-sale-tab-border: #c9694c;
-  --pf-sale-tab-ink: #f5c1ad;
+  --pf-sale-tab-bg: #1d3a2e;
+  --pf-sale-tab-border: #4f9e7a;
+  --pf-sale-tab-ink: #bfe8d2;
 
   --pf-sidebar-bg: #131a17;
   --pf-sidebar-border: #34413c;
-  --pf-sidebar-ink: #c5c1b8;
+  --pf-sidebar-ink: #bfc6c1;
   --pf-sidebar-hover-bg: #202a26;
-  --pf-sidebar-active-bg: #32231e;
-  --pf-sidebar-active-ink: #f3c0ac;
-  --pf-sidebar-rail: #df8665;
+  --pf-sidebar-active-bg: #1d3a2e;
+  --pf-sidebar-active-ink: #bfe8d2;
+  --pf-sidebar-rail: #7cc8a3;
   --pf-sidebar-section-ink: #9aa39b;
 
   --pf-shadow-warm-sm: 0 10px 18px -14px rgb(0 0 0 / 0.56);
   --pf-shadow-warm-md: 0 18px 32px -18px rgb(0 0 0 / 0.68);
   --pf-shadow-warm-xl: 0 30px 58px -24px rgb(0 0 0 / 0.8);
-  --pf-nav-pill-warm-to: #df8665;
+  --pf-nav-pill-warm-to: #7cc8a3;
 
   --pf-control-bg: #151e1a;
   --pf-control-bg-soft: #1c2722;
@@ -481,6 +481,23 @@ html:not([data-pf-theme]) {
   --pf-control-border-hover: #64786d;
   --pf-control-placeholder: #929d95;
   --pf-control-shadow: inset 0 1px 0 rgb(255 255 255 / 0.035);
+  --pf-control-focus-bg: #1a2520;
+  --pf-disabled-bg: #242e29;
+  --pf-disabled-ink: #8f9892;
+  --pf-disabled-border: #3a4741;
+}
+
+/* Teléfonos y tabletas sin ratón ni teclado: los atajos no sirven y solo ocupan lugar. */
+@media not (any-pointer: fine) {
+  kbd,
+  .pf-keyboard-hint {
+    display: none !important;
+  }
+}
+
+/* El logo es verde Tinta y negro: sobre el fondo oscuro se pinta en Papel. */
+[data-pf-theme="night"] .pf-brand-lockup {
+  filter: brightness(0) invert(0.95);
 }
 
 [data-pf-theme="night"] ::selection {
@@ -891,9 +908,10 @@ body {
   &:focus {
     outline: none;
     border-color: var(--pf-primary);
-    background-color: #ffffff;
+    /* En Nocturno el fondo blanco dejaba invisible el texto claro al escribir. */
+    background-color: var(--pf-control-focus-bg, #ffffff);
     box-shadow:
-      0 0 0 3px rgb(14 77 58 / 0.34),
+      0 0 0 3px var(--pf-focus-ring),
       inset 0 0 0 1px var(--pf-primary);
   }
 }

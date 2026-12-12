@@ -181,7 +181,7 @@ export function CustomersPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-pf-text">Clientes</h1>
           <p className="mt-1 text-sm text-pf-text-tertiary">
-            {counts.active} {counts.active === 1 ? "cliente activo" : "clientes activos"} en directorio · Use ↓ ↑ y Enter para editar rápido
+            {counts.active} {counts.active === 1 ? "cliente activo" : "clientes activos"} en directorio<span className="pf-keyboard-hint"> · Use ↓ ↑ y Enter para editar rápido</span>
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

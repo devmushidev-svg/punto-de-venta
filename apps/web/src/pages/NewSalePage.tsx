@@ -3727,7 +3727,7 @@ export function NewSalePage() {
                 ) : null}
               </div>
             ) : null}
-            <p className="mt-2.5 text-xs font-medium text-pf-text-tertiary">
+            <p className="pf-keyboard-hint mt-2.5 text-xs font-medium text-pf-text-tertiary">
               Teclado: <kbd className="rounded border border-pf-control-border bg-pf-surface px-1.5 py-0.5 font-sans">↓</kbd>{" "}
               <kbd className="rounded border border-pf-control-border bg-pf-surface px-1.5 py-0.5 font-sans">↑</kbd> mover ·{" "}
               <kbd className="rounded border border-pf-control-border bg-pf-surface px-1.5 py-0.5 font-sans">Enter</kbd> elegir ·{" "}
@@ -4063,7 +4063,7 @@ export function NewSalePage() {
               </tbody>
             </table>
           </div>
-          <p className="mt-2.5 text-xs font-medium text-pf-text-tertiary">
+          <p className="pf-keyboard-hint mt-2.5 text-xs font-medium text-pf-text-tertiary">
             Teclado: <kbd className="rounded border border-pf-control-border bg-pf-surface px-1.5 py-0.5 font-sans">↓</kbd>{" "}
             <kbd className="rounded border border-pf-control-border bg-pf-surface px-1.5 py-0.5 font-sans">↑</kbd> mover ·{" "}
             <kbd className="rounded border border-pf-control-border bg-pf-surface px-1.5 py-0.5 font-sans">Enter</kbd> agregar a la venta ·{" "}

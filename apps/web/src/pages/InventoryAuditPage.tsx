@@ -1257,7 +1257,7 @@ export function InventoryAuditPage() {
           }}
         >
           <p className="text-xs text-pf-text-tertiary">
-            Se tomará una fotografía de las existencias actuales del sistema para comparar contra el conteo físico. No cambia el stock hasta que pulse Finalizar.
+            Cada producto se compara con la existencia del sistema en el momento de contarlo, así que puede seguir vendiendo y comprando mientras cuenta. No cambia el stock hasta que pulse Finalizar.
           </p>
           <Field label="Nombre de la auditoría (opcional)">
             <Input

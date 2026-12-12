@@ -78,11 +78,11 @@ cuando el caso es de pantalla, también en el navegador.
 | C26 | Borrador de venta por usuario | 🔧 |
 | C27 | Imprimir con F8 | ✅ |
 | C28 | Factura carta en impresora real | ⚠️ falta probar en el equipo real |
-| C29 | Límite de crédito del cliente | ⚠️ se guarda pero no se aplica |
+| C29 | Límite de crédito del cliente | ✅ el cajero recibe 400 al pasarse (L 60 con límite L 50); el administrador puede pasarlo a propósito |
 | C30 | Numeración SAR: consecutiva, se detiene al llegar al tope y con la fecha límite vencida | 🔧 una fecha SAR vencida bloqueaba ventas con la numeración SAR apagada |
 | C31 | «Pedir el vendedor en cada venta» activado: sin vendedor se rechaza | ✅ |
 | C32 | «Pedir contraseña de administrador para editar o cancelar» apagado y encendido | 🔧 la etiqueta decía «cancelar» pero eliminar siempre pide la clave; texto corregido |
-| C33 | Devolver un solo producto de una venta (devolución parcial) | ⚠️ no existe: solo se elimina la venta completa |
+| C33 | Devolver un solo producto de una venta (devolución parcial) | ✅ ver DV1 a DV9 |
 
 ## D. Productos
 
@@ -111,7 +111,7 @@ cuando el caso es de pantalla, también en el navegador.
 | E7 | Recibir dos veces; cancelar después de recibido | ✅ ambos rechazados |
 | E8 | Traslado con más de lo que hay | ✅ rechazado |
 | E9 | Bodega con código repetido | ✅ sin importar mayúsculas |
-| E10 | Vender mientras hay una toma de inventario abierta | ⚠️ lo vendido durante la toma se vuelve a contar |
+| E10 | Vender o comprar mientras hay una toma de inventario abierta | 🔧 lo vendido después de contar volvía al inventario y una compra recibida durante la toma se borraba (10 → 4); ahora cada línea guarda la existencia de cuando se contó |
 
 ## F. Compras, proveedores y cuentas por pagar
 
@@ -134,7 +134,7 @@ cuando el caso es de pantalla, también en el navegador.
 
 | # | Caso | Estado |
 |---|------|--------|
-| G1 | Crear cliente; RTN repetido o mal escrito | ⚠️ el RTN no se valida y puede repetirse |
+| G1 | Crear cliente; RTN repetido o mal escrito | ✅ ver VL3 |
 | G2 | Borrar cliente con ventas | ✅ se desactiva |
 | G3 | Abono parcial, abono mayor al saldo | ✅ |
 | G4 | Recibo de abono con número y forma de pago | 🔧 |
@@ -216,7 +216,7 @@ cuando el caso es de pantalla, también en el navegador.
 | M5 | Operadores de Prisma (`{"not": ""}`) en el login y en ids del cuerpo | ✅ login 🔧 una cotización aceptaba `productId: {"in": [...]}`; ahora se rechaza en toda la API |
 | M6 | Asignación masiva: mandar `organizationId`, `role`, saldo o id propio | ✅ se ignoran; la existencia del catálogo sí se edita a propósito y queda como ajuste |
 | M7 | Probar claves sin parar (clave de admin y desbloqueo de pantalla) | ✅ admin 🔧 el desbloqueo no tenía límite; ahora 429 después de varios intentos |
-| M8 | Cabeceras de seguridad (nosniff, no se deja enmarcar) | ✅ ⚠️ sin Content-Security-Policy |
+| M8 | Cabeceras de seguridad (nosniff, no se deja enmarcar) | ✅ con Content-Security-Policy (ver CSP) |
 | M9 | Un nombre que empieza con «=» no se vuelve fórmula al exportar a Excel | ✅ |
 | M10 | CORS: otro sitio no puede usar la API con la sesión | ✅ |
 | M11 | Empresa B con los ids de la empresa A en las 65 rutas con id (ver, editar, borrar, abonos, pagos) | ✅ todas 404/403/400 y los datos de A quedaron iguales |
@@ -228,7 +228,7 @@ cuando el caso es de pantalla, también en el navegador.
 | N1 | Las 33 pantallas abren sin errores en consola (admin) | ✅ 30 rutas sin errores |
 | N2 | Las pantallas que el cajero no puede usar lo mandan al inicio | ✅ 12 pantallas lo mandan al inicio; proveedores y empresa solo de lectura |
 | N3 | Página que no existe | ✅ manda al inicio |
-| N4 | Ancho de teléfono | ✅ ⚠️ se ven atajos de teclado |
+| N4 | Ancho de teléfono | ✅ 🔧 los atajos de teclado se ocultan en pantallas sin ratón |
 
 ## Ronda 4: otras fallas encontradas
 
@@ -304,3 +304,14 @@ Una devolución se guarda como una venta en negativo que apunta a la original: l
 | PI14 | Cambiar el usuario a uno que ya existe / con espacios | ✅ 409 «ya existe» / 400 |
 | PI15 | Después del cambio: entrar con el usuario nuevo (mayúsculas o minúsculas), con el correo y con el viejo | ✅ 200 / 200 / 401 |
 | PI16 | Usuarios → Editar: el usuario ya se puede cambiar (para el propio, pide la contraseña y vuelve a entrar) | ✅ |
+
+## Revisión del 11 de diciembre de 2026
+
+| # | Caso | Estado |
+|---|------|--------|
+| E10a | Contar 7 (sistema 8), vender 3 después, finalizar | 🔧 queda en 4; antes volvía a 7 |
+| E10b | Contar con el lector en dos escaneos y vender 1 entre ellos | 🔧 queda en 9; antes 10 |
+| E10c | Contar 4 exactos y recibir 6 antes de finalizar | 🔧 queda en 10; antes se borraba la compra y quedaba en 4 |
+| E10d | «Poner sin contar en 0» guarda la existencia de ese momento | 🔧 |
+| T1 | Tema Nocturno: escribir en un campo | 🔧 el fondo pasaba a blanco con letra clara y no se veía lo escrito |
+| T2 | Tema Nocturno: colores de la marca | 🔧 botones, barra lateral y pestañas seguían en terracota; el logo no se veía |
