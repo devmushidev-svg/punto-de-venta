@@ -73,7 +73,7 @@ import { DECLARED_ROUTES } from "./lib/authorizationManifest.js";
 import { getProductMovements } from "./lib/productMovements.js";
 import { filterExactPosProductMatches, matchesExactProductCode } from "./lib/productLookup.js";
 import { buildSaleComprobantePdf, normalizeComprobantePaperFormat } from "./lib/saleComprobantePdf.js";
-import { summarizeInventoryAudit } from "./lib/inventoryAudit.js";
+import { auditFinalizeDelta, shouldSnapshotSystemStock, summarizeInventoryAudit } from "./lib/inventoryAudit.js";
 import {
   effectivePermissionList,
   parsePermissionsJson,
@@ -7135,6 +7135,18 @@ api.patch("/inventory-audits/:id/lines", requireAdmin, async (c) => {
 
   try {
     await prisma.$transaction(async (tx) => {
+      // Existencia del sistema en el momento de contar: lo que se venda después no se vuelve a contar.
+      const touched = body.lines
+        .map((item) => (item.lineId ? byLineId.get(item.lineId) : item.productId ? byProductId.get(item.productId) : undefined))
+        .filter((l): l is NonNullable<typeof l> => Boolean(l));
+      const stockNow = new Map(
+        (
+          await tx.product.findMany({
+            where: { id: { in: touched.map((l) => l.productId) }, organizationId: jwt.orgId },
+            select: { id: true, stock: true },
+          })
+        ).map((p) => [p.id, p.stock]),
+      );
       for (const item of body.lines) {
         const existing = item.lineId ? byLineId.get(item.lineId) : item.productId ? byProductId.get(item.productId) : undefined;
         if (!existing) continue;
@@ -7148,10 +7160,14 @@ api.patch("/inventory-audits/:id/lines", requireAdmin, async (c) => {
           }
           nextCount = mode === "increment" ? Math.max(0, Math.round(((existing.countedStock ?? 0) + num) * 10000) / 10000) : num;
         }
+        const snapshot = shouldSnapshotSystemStock(mode, existing.countedStock, nextCount)
+          ? stockNow.get(existing.productId)
+          : undefined;
         await tx.inventoryAuditLine.update({
           where: { id: existing.id },
           data: {
             countedStock: nextCount,
+            ...(snapshot !== undefined ? { systemStock: snapshot } : {}),
             ...(item.notes !== undefined ? { notes: strOrEmpty(item.notes).slice(0, 300) || null } : {}),
           },
         });
@@ -7180,10 +7196,14 @@ api.post("/inventory-audits/:id/zero-uncounted", requireAdmin, async (c) => {
   if (audit.status !== "EN_PROCESO") {
     return c.json({ error: "La auditoría ya no está en proceso." }, 400);
   }
-  const updated = await prisma.inventoryAuditLine.updateMany({
-    where: { auditId: id, countedStock: null },
-    data: { countedStock: 0 },
-  });
+  // Cada línea guarda la existencia del sistema de este momento, igual que un conteo escrito a mano.
+  // Una sola sentencia: un conteo completo puede tener miles de líneas.
+  const count = await prisma.$executeRaw`
+    UPDATE "InventoryAuditLine" AS l
+    SET "countedStock" = 0, "systemStock" = p."stock"
+    FROM "Product" AS p
+    WHERE p."id" = l."productId" AND l."auditId" = ${id} AND l."countedStock" IS NULL`;
+  const updated = { count };
   const refreshed = await prisma.inventoryAudit.findFirst({
     where: { id, organizationId: jwt.orgId },
     include: inventoryAuditInclude,
@@ -7221,13 +7241,9 @@ api.post("/inventory-audits/:id/finalize", requireAdmin, async (c) => {
       for (const line of counted) {
         const prod = stockMap.get(line.productId);
         if (!prod || line.countedStock === null) continue;
-        const delta = Math.round((line.countedStock - prod.stock) * 10000) / 10000;
-        if (Math.abs(prod.stock - line.systemStock) > 1e-6) {
-          await tx.inventoryAuditLine.update({
-            where: { id: line.id },
-            data: { systemStock: prod.stock },
-          });
-        }
+        // systemStock es la existencia de cuando se contó; antes se pisaba con la de ahora y lo
+        // vendido con el conteo abierto volvía al inventario.
+        const delta = auditFinalizeDelta(line.countedStock, line.systemStock, prod.stock);
         if (Math.abs(delta) > 1e-6) {
           adjLines.push({ productId: line.productId, qtyDelta: delta });
         }

@@ -69,3 +69,28 @@ export function summarizeInventoryAudit(lines: AuditLineLike[]): InventoryAuditS
     netDiffValue: round2(surplusValue - missingValue),
   };
 }
+
+/**
+ * ¿Hay que tomar de nuevo la existencia del sistema al guardar este conteo?
+ * «Poner» (escribir la cantidad) toma la foto en ese momento; al sumar con el lector solo se toma
+ * en el primer escaneo, para que lo vendido entre un escaneo y otro no se cuente dos veces.
+ */
+export function shouldSnapshotSystemStock(
+  mode: "set" | "increment",
+  previousCount: number | null,
+  nextCount: number | null,
+): boolean {
+  if (nextCount === null) return false;
+  return mode === "set" || previousCount === null;
+}
+
+/**
+ * Ajuste al finalizar: lo contado menos lo que decía el sistema cuando se contó, aplicado a la
+ * existencia de ahora. Así lo vendido o comprado con el conteo abierto se respeta en vez de
+ * volverse a contar. Nunca deja la existencia en negativo.
+ */
+export function auditFinalizeDelta(countedStock: number, stockAtCount: number, currentStock: number): number {
+  const raw = countedStock - stockAtCount;
+  const floor = -Math.max(0, currentStock);
+  return Math.round(Math.max(raw, floor) * 10000) / 10000;
+}
