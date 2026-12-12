@@ -1084,7 +1084,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
                     className={({ isActive }) =>
                       `inline-flex min-h-9 shrink-0 items-center rounded-lg px-2.5 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--pf-primary-mid)] ${
                         isActive
-                          ? "bg-pf-primary-soft text-[color:var(--pf-sidebar-active-ink)]"
+                          ? "bg-pf-primary-soft text-[color:var(--pf-sidebar-active-ink)] shadow-[inset_0_-2px_0_var(--pf-primary)]"
                           : "text-pf-text-secondary hover:bg-pf-surface hover:text-pf-text"
                       }`
                     }

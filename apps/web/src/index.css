@@ -173,7 +173,19 @@
      al leer (ayuda con la dislexia). Se calcula del texto y el cuerpo, así sirve en cualquier tema. */
   --pf-row-stripe: color-mix(in srgb, var(--pf-text) 6%, var(--pf-table-body));
 
+  /* Marcador: el amarillo de la marca, solo para resaltar (nunca de fondo grande). */
+  --pf-marker: #e8d44d;
+  --pf-marker-ink: #0b3328;
+
   --radius-pf: 0.625rem;
+}
+
+/* Acentos que son solo del tema Cabal (sin data-pf-theme): los temas alternos no los heredan. */
+html:not([data-pf-theme]) {
+  --pf-table-head-1: #e3eee7;
+  --pf-table-head-2: #e3eee7;
+  --pf-table-head-3: #e3eee7;
+  --pf-table-head-ink: #0b3328;
 }
 
 /* Preset alterno: sobrio y neutro. */
@@ -768,7 +780,7 @@ body {
   font-size: 0.8125rem;
   line-height: 1.125rem;
   font-weight: 700;
-  color: var(--pf-text);
+  color: var(--pf-table-head-ink, var(--pf-text));
   box-shadow: inset 0 -1px 0 rgb(20 24 22 / 0.1);
 }
 
