@@ -18,8 +18,8 @@ export function PublicHelpPage() {
             ← Volver al inicio de sesión
           </Link>
           <div className="flex items-center gap-2 text-pf-text">
-            <BrandLogo size={32} title="MultiPOS" />
-            <span className="font-semibold tracking-tight">MultiPOS</span>
+            <BrandLogo size={32} title="Cabal" />
+            <span className="font-semibold tracking-tight">Cabal</span>
           </div>
         </div>
         <HelpPage />

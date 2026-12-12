@@ -265,7 +265,7 @@ export function SaleTicketPage() {
       >
         <div className="text-center uppercase">
           {!plainStyle && company?.logoUrl ? <img src={company.logoUrl} alt="" className="mx-auto mb-1 max-h-[22mm] max-w-[45mm] object-contain grayscale" /> : null}
-          <h1 className={`${plainStyle ? "text-[12px]" : "text-[14px]"} font-bold leading-tight text-black`}>{company?.name ?? organization?.name ?? "MultiPOS"}</h1>
+          <h1 className={`${plainStyle ? "text-[12px]" : "text-[14px]"} font-bold leading-tight text-black`}>{company?.name ?? organization?.name ?? "Cabal"}</h1>
           {company?.slogan ? <p>{company.slogan}</p> : null}
           {address ? <p>{address}</p> : null}
           {company?.email ? <p>{company.email}</p> : null}

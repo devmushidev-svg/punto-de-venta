@@ -41,7 +41,7 @@ export async function sendRecoveryEmail(
     const lines = orgs.map((o) => ({ name: o.name, link: companyLink(appUrl, o.slug) }));
     await sendMail({
       to: email,
-      subject: "El enlace de su empresa en MultiPOS",
+      subject: "El enlace de su empresa en Cabal",
       text: `Use este enlace para entrar a su empresa:\n\n${lines.map((l) => `${l.name}: ${l.link}`).join("\n")}\n\nGuárdelo en favoritos o instale la app desde ahí.`,
       html: `<p>Use este enlace para entrar a su empresa:</p><ul>${lines
         .map((l) => `<li><strong>${escapeHtml(l.name)}</strong>: <a href="${escapeHtml(l.link)}">${escapeHtml(l.link)}</a></li>`)
@@ -64,7 +64,7 @@ export async function sendRecoveryEmail(
   }));
   await sendMail({
     to: email,
-    subject: "Cambiar su contraseña de MultiPOS",
+    subject: "Cambiar su contraseña de Cabal",
     text: `Para poner una contraseña nueva abra el enlace (vale 30 minutos y una sola vez):\n\n${items
       .map((i) => `${i.org} · usuario ${i.username}: ${i.link}`)
       .join("\n")}\n\nSi usted no lo pidió, ignore este correo: su contraseña no cambia.`,

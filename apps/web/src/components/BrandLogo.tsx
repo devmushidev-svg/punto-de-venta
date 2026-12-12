@@ -8,35 +8,26 @@ type BrandLogoProps = {
   withShadow?: boolean;
 };
 
-/**
- * Isotipo MultiPOS (punto + líneas “flujo”). Misma geometría que /favicon.svg y /brand-logo.svg.
- * Para usar un logo de Photoshop: sustituye `public/brand-logo.svg` o cambia este componente a `<img src="/brand-logo.svg" alt="..." />`.
- */
+/** Icono de Cabal: la «c» que se cierra en un visto, sobre el verde de la marca. Mismo dibujo que /brand-logo.svg. */
 export function BrandLogo({ size = 40, className = "", title, withShadow = false }: BrandLogoProps) {
   return (
-    <svg
+    <img
+      src="/brand-logo.svg"
       width={size}
       height={size}
-      viewBox="0 0 48 48"
+      alt={title ?? ""}
+      aria-hidden={title ? undefined : true}
+      draggable={false}
       className={`shrink-0 ${withShadow ? "drop-shadow-md" : ""} ${className}`.trim()}
-      role={title ? "img" : "presentation"}
-      aria-label={title}
-    >
-      {title ? <title>{title}</title> : null}
-      <rect width="48" height="48" rx="14" fill="#b4502f" />
-      <circle cx="16" cy="24" r="5" fill="#fffdf9" />
-      <path
-        d="M24 18h12a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H24M24 26h10a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H24"
-        stroke="#fffdf9"
-        strokeWidth="2.25"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
+    />
   );
 }
 
-/** Lockup horizontal: isotipo + nombre (cabecera escritorio) */
+/** Proporción y margen interno del archivo /cabal-logo.svg (símbolo de 300 de alto dentro de 402). */
+const LOGO_RATIO = 1340.21 / 402;
+const LOGO_PAD = 51 / 402;
+
+/** Logo horizontal de Cabal: símbolo y palabra, en verde. `size` es el alto aproximado del símbolo. */
 export function BrandLockup({
   size = 36,
   className = "",
@@ -46,17 +37,22 @@ export function BrandLockup({
   className?: string;
   showTagline?: boolean;
 }) {
+  const h = Math.round(size * 1.15);
+  const m = -Math.round(h * LOGO_PAD);
   return (
-    <span className={`inline-flex items-center gap-2.5 min-w-0 ${className}`.trim()}>
-      <BrandLogo size={size} withShadow />
-      <span className="flex min-w-0 flex-col leading-tight">
-        <span className="truncate text-[15px] font-semibold tracking-tight text-pf-text">MultiPOS</span>
-        {showTagline ? (
-          <span className="truncate text-[10px] font-medium text-pf-muted">
-            Punto de venta
-          </span>
-        ) : null}
-      </span>
+    <span className={`inline-flex min-w-0 items-center gap-3 ${className}`.trim()}>
+      <img
+        src="/cabal-logo.svg"
+        alt="Cabal"
+        width={Math.round(h * LOGO_RATIO)}
+        height={h}
+        draggable={false}
+        className="block max-w-none shrink-0"
+        style={{ margin: m }}
+      />
+      {showTagline ? (
+        <span className="hidden truncate border-l border-pf-border pl-3 text-xs font-medium text-pf-muted sm:inline">Sistema de caja</span>
+      ) : null}
     </span>
   );
 }

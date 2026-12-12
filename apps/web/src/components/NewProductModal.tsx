@@ -989,7 +989,7 @@ export function NewProductModal({
               </div>
             </section>
 
-            {/* 2. PRECIO FINAL Y MARGEN (Diseño propio MultiPOS: precio principal protagonista + listas secundarias en tarjetas) */}
+            {/* 2. PRECIO FINAL Y MARGEN (Diseño propio Cabal: precio principal protagonista + listas secundarias en tarjetas) */}
             <section className="rounded-xl border border-pf-border bg-pf-surface-elevated px-3.5 py-3">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h3 className="text-sm font-semibold text-pf-text">Precio de venta y margen</h3>

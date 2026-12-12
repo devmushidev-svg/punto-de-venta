@@ -342,7 +342,7 @@ export function AccountsReceivablePage() {
       setPayFor(null);
       if (printThermal) {
         printPaymentReceiptInHiddenFrame({
-          orgName: organization?.name ?? "MultiPOS",
+          orgName: organization?.name ?? "Cabal",
           customerName: targetRow.customer?.name ?? "Cliente",
           invoiceNumber: targetRow.invoiceNumber ?? targetRow.saleId.slice(0, 8),
           amount,

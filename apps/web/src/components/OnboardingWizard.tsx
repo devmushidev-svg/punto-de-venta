@@ -1013,7 +1013,7 @@ function AccountStep({
         Tu usuario para entrar
       </h2>
       <p className="mt-2 text-sm leading-6 text-pf-text-tertiary">
-        Tú eres el <strong className="text-pf-text">administrador</strong>: el dueño de esta caja. Con este usuario y contraseña entras a MultiPOS en
+        Tú eres el <strong className="text-pf-text">administrador</strong>: el dueño de esta caja. Con este usuario y contraseña entras a Cabal en
         cualquier computadora, también en el programa de Windows.
       </p>
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -1156,7 +1156,7 @@ function DownloadStep({ headingRef }: { headingRef: RefObject<HTMLHeadingElement
   return (
     <>
       <h2 id="pf-ob-title" ref={headingRef} tabIndex={-1} className="mt-1 text-2xl font-semibold tracking-tight text-pf-text outline-none">
-        {inDesktop ? "Ya tienes MultiPOS para Windows" : "Descarga MultiPOS para Windows"}
+        {inDesktop ? "Ya tienes Cabal para Windows" : "Descarga Cabal para Windows"}
       </h2>
       {inDesktop ? (
         <p className="mt-2 text-sm leading-6 text-pf-text-tertiary">Estás usando el programa: imprime tickets directo, sin ventanas de impresión.</p>
@@ -1170,7 +1170,7 @@ function DownloadStep({ headingRef }: { headingRef: RefObject<HTMLHeadingElement
             download
             className="pf-btn-primary-gradient mt-4 inline-flex min-h-11 items-center gap-2 rounded-lg px-5 text-sm font-semibold"
           >
-            <Download className="size-4" aria-hidden /> Descargar MultiPOS
+            <Download className="size-4" aria-hidden /> Descargar Cabal
           </a>
           <ol className="mt-5 space-y-2 text-sm text-pf-text-secondary">
             <li>1. Abre el archivo descargado e instálalo.</li>
@@ -1222,7 +1222,7 @@ function DownloadArt() {
           <Download className="size-5" />
         </span>
       </div>
-      <p className="mt-5 text-sm font-semibold text-pf-text">MultiPOS para Windows</p>
+      <p className="mt-5 text-sm font-semibold text-pf-text">Cabal para Windows</p>
     </div>
   );
 }

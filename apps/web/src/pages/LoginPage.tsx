@@ -132,7 +132,7 @@ export function LoginPage() {
     const slug = parseCompanyInput(orgCode);
     if (!orgCode.trim()) return;
     if (!slug) {
-      setError("Ese enlace no es de MultiPOS. Pegue el enlace que le dio su administrador o escriba el código.");
+      setError("Ese enlace no es de Cabal. Pegue el enlace que le dio su administrador o escriba el código.");
       return;
     }
     if (company?.slug !== slug) void resolveCompany(slug);
@@ -184,7 +184,7 @@ export function LoginPage() {
     e.preventDefault();
     const code = parseCompanyInput(orgCode);
     if (orgCode.trim() && !code) {
-      setError("Ese enlace no es de MultiPOS. Pegue el enlace que le dio su administrador o déjelo vacío.");
+      setError("Ese enlace no es de Cabal. Pegue el enlace que le dio su administrador o déjelo vacío.");
       orgInputRef.current?.focus();
       return;
     }
@@ -529,7 +529,7 @@ export function LoginPage() {
               </div>
             </form>
             <div className="mt-5 rounded-xl border border-pf-border-soft bg-pf-surface-elevated px-4 py-3 text-sm">
-              <span className="text-pf-text-tertiary">¿Primera vez en MultiPOS? </span>
+              <span className="text-pf-text-tertiary">¿Primera vez en Cabal? </span>
               <Link to="/crear-empresa" className="font-semibold text-pf-primary-hover hover:underline">
                 Crear mi empresa
               </Link>
@@ -543,7 +543,7 @@ export function LoginPage() {
                 </kbd>{" "}
                 avanza y entra
               </span>
-              <span className="font-mono">MultiPOS</span>
+              <span className="font-mono">Cabal</span>
             </div>
           </section>
         </div>

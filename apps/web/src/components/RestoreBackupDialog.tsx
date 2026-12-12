@@ -45,7 +45,7 @@ export function RestoreBackupDialog({
   return (
     <Modal open={open} title="Restaurar respaldo completo" onClose={busy ? () => {} : onClose}>
       {!preview ? (
-        <p className="text-sm text-pf-danger">El archivo no es un respaldo válido de MultiPOS.</p>
+        <p className="text-sm text-pf-danger">El archivo no es un respaldo válido de Cabal.</p>
       ) : (
         <div className="space-y-4 text-sm">
           <div className="flex gap-2 rounded-lg border border-pf-danger/30 bg-pf-danger-soft px-3 py-2 text-pf-danger">

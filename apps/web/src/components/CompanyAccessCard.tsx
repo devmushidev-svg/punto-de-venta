@@ -37,7 +37,7 @@ export function CompanyAccessCard({ slug, companyName }: { slug: string; company
     }
   }
 
-  const whatsapp = `https://wa.me/?text=${encodeURIComponent(`Enlace para entrar a ${companyName} en MultiPOS: ${link}`)}`;
+  const whatsapp = `https://wa.me/?text=${encodeURIComponent(`Enlace para entrar a ${companyName} en Cabal: ${link}`)}`;
 
   return (
     <Card className="p-5">

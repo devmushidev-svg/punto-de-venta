@@ -277,7 +277,7 @@ export function ExcelImportButton({
                 ) : null}
                 {kind === "products" ? (
                   <p className="text-xs text-pf-text-tertiary">
-                    Si un código ya existe en MultiPOS, ese producto se actualiza con lo que trae el archivo (incluida la existencia); lo que no
+                    Si un código ya existe en Cabal, ese producto se actualiza con lo que trae el archivo (incluida la existencia); lo que no
                     venga en el archivo no se toca. Sin código, se le asigna uno.
                   </p>
                 ) : null}

@@ -14,8 +14,8 @@ export type PfThemePreset = {
 export const PF_THEME_PRESETS: Record<PfThemeId, PfThemePreset> = {
   default: {
     id: "default",
-    label: "Cobre",
-    fallbackThemeColor: "#fff7ed",
+    label: "Cabal",
+    fallbackThemeColor: "#eef1ee",
   },
   slate: {
     id: "slate",

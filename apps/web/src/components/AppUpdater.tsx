@@ -48,7 +48,7 @@ export function AppUpdater() {
       role="status"
       className="fixed bottom-4 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-full border border-pf-border bg-pf-surface-elevated px-4 py-2 text-sm text-pf-text shadow-lg print:hidden"
     >
-      <span>Hay una versión nueva de MultiPOS. Se aplicará al salir de esta pantalla.</span>
+      <span>Hay una versión nueva de Cabal. Se aplicará al salir de esta pantalla.</span>
       <button
         type="button"
         onClick={() => void updateServiceWorker(true)}
